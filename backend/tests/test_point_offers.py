@@ -194,7 +194,7 @@ def service_quote(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     start = open_day(store)
     cart = buyer.get("/api/cart").json()
-    cart = buyer.post(
+    added = buyer.post(
         "/api/cart/services",
         headers=headers,
         json={
@@ -204,7 +204,9 @@ def service_quote(
             "store_id": store,
             "starts_at": start.isoformat(),
         },
-    ).json()
+    )
+    assert added.status_code == 201, added.text
+    cart = added.json()
     quoted = buyer.post(
         "/api/quotes",
         headers=headers,

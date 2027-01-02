@@ -152,8 +152,13 @@ test("admin can open role and currency revenue screens", async ({ page }) => {
   const menu = page.getByRole("button", { name: "Mở menu" });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name: "Doanh thu" }).click();
-  await expect(page.getByRole("heading", { name: "VND" })).toBeVisible();
-  await expect(page.getByText("Doanh thu ròng")).toBeVisible();
+  const currency = page.getByRole("heading", { name: "VND", exact: true });
+  const totals = page.locator("section").filter({ has: currency });
+  await expect(currency).toBeVisible();
+  await expect(totals.getByRole("term").filter({ hasText: /^Doanh thu ròng$/ })).toBeVisible();
+  await expect(totals.getByRole("definition").filter({
+    hasText: new Intl.NumberFormat("vi", { style: "currency", currency: "VND" }).format(100000),
+  })).toBeVisible();
 });
 
 test("staff announce a pickup order and its customer sees that it is ready", async ({ page, browser, baseURL }, info) => {

@@ -55,7 +55,7 @@ export function PhoneMenu({ locale }: { locale: Locale }) {
 }
 
 /** The search field, laid over the header by the browser's own popover, so nothing below it moves. */
-export function SearchBar({ locale }: { locale: Locale }) {
+export function SearchBar({ locale, scanLabel }: { locale: Locale; scanLabel: string }) {
   const vi = locale === "vi";
   const bar = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -90,6 +90,7 @@ export function SearchBar({ locale }: { locale: Locale }) {
         aria-label={vi ? "Tên, hãng hoặc mã hàng (SKU)" : "Name, brand or SKU"} placeholder={vi ? "Tên, hãng hoặc mã hàng (SKU)" : "Name, brand or SKU"} />
       <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
       <Button variant="outline" onClick={() => bar.current?.hidePopover()}>{vi ? "Đóng" : "Close"}</Button>
+      <Link to="/scan" className="search-scan-link" onClick={() => bar.current?.hidePopover()}>{scanLabel}</Link>
     </form>, document.body)}
   </>;
 }

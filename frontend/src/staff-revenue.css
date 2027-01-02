@@ -1,6 +1,13 @@
 .revenue-demo { margin-bottom: 1rem; gap: .75rem; }
 .revenue-demo label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; }
 
+.revenue-question { display: grid; gap: var(--s-2); margin-block: var(--s-3); min-width: 0; }
+.revenue-question > label { font-weight: 700; }
+.revenue-question p { margin: 0; }
+.revenue-question-controls { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.revenue-question-controls input { flex: 1 1 15rem; min-width: 0; }
+.revenue-question [role="status"]:empty { margin-top: calc(-1 * var(--s-2)); }
+
 .revenue-report { display: grid; gap: var(--s-3); min-width: 0; }
 .revenue-report > * { min-width: 0; }
 .revenue-report h3 { margin: 0 0 .5rem; font-size: var(--h-3); }

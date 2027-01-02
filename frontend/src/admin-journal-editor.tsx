@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { Locale } from "./api";
+import { AdminJournalBody } from "./admin-journal-body";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -97,6 +98,10 @@ function Editor({ locale, initial }: { locale: Locale; initial: JournalPost }) {
         {(["vi", "en"] as const).map((language) => <fieldset key={language} lang={language} className="min-w-0">
           <legend>{language === "vi" ? "Tiếng Việt" : "English"}</legend>
           {fields.map(({ name, limit, ...label }) => {
+            if (name === "body") return <AdminJournalBody key={name} language={language} limit={limit}
+              readOnly={!editable || busy} value={draft[language].body} onChange={(body) => setDraft((current) => ({
+                ...current, [language]: { ...current[language], body },
+              }))} />;
             const id = `journal-${language}-${name}`;
             const control = {
               id, maxLength: limit, readOnly: !editable || busy, value: draft[language][name],
@@ -106,7 +111,7 @@ function Editor({ locale, initial }: { locale: Locale; initial: JournalPost }) {
             };
             return <div key={name} className="mb-3">
               <Label htmlFor={id}>{label[language]}</Label>
-              {name === "title" ? <Input {...control} /> : <Textarea {...control} rows={name === "body" ? 6 : 2} />}
+              {name === "title" ? <Input {...control} /> : <Textarea {...control} rows={2} />}
             </div>;
           })}
         </fieldset>)}

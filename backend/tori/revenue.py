@@ -506,5 +506,9 @@ def report(
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         staff_user(request, db, admin_only=True)
-        today = database_time(db).astimezone(local_time).date()
-        return revenue_report(db, today, period, demo)
+        return current_revenue_report(db, period, demo)
+
+
+def current_revenue_report(db: Session, period: Period, demo: bool) -> RevenueReport:
+    today = database_time(db).astimezone(local_time).date()
+    return revenue_report(db, today, period, demo)
