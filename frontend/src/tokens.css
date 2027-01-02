@@ -553,3 +553,5 @@ summary::-webkit-details-marker { display: none; }
 summary::after { content: ""; flex: none; width: .55rem; height: .55rem; margin: 0 .3rem .25rem 0; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; }
 details[open] > summary::after { margin-bottom: -.25rem; rotate: 225deg; }
 @media (prefers-reduced-motion: no-preference) { summary::after { transition: rotate .2s; } }
+/* A heading that takes focus after a step is a place to read from, not a control. */
+:is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
