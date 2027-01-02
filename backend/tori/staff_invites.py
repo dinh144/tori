@@ -20,7 +20,13 @@ from tori.account import (
     lock_proof,
     proof_query,
 )
-from tori.account_mail import invite_lifetime, paths, queue_proof, recipient_allowed
+from tori.account_mail import (
+    invite_lifetime,
+    paths,
+    queue_proof,
+    recipient_allowed,
+    suppressed_recipient,
+)
 from tori.account_security import lock_account
 from tori.admin_audit import Changes, audit_change, changed, store_names
 from tori.auth import issue_session, passwords, rate_limit, token_hash
@@ -109,7 +115,11 @@ def invite(
             raise conflict("already_staff")
         end_invites(db, MailProof.email == data.email)
         link = None
-        if os.environ.get("TORI_MAIL_ON"):
+        if (
+            os.environ.get("TORI_MAIL_ON") == "1"
+            and os.environ.get("TORI_SMTP_CONFIGURED") == "1"
+            and not suppressed_recipient(data.email)
+        ):
             if not recipient_allowed(db, data.email, "invite"):
                 raise HTTPException(429, "Too many requests", {"Retry-After": "1800"})
             proof_id = queue_proof(db, purpose, data.email)

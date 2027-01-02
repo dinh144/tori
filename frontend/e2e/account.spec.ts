@@ -19,7 +19,7 @@ test("signup and verification wait for deliberate submission", async ({ page }) 
   await page.goto("/account/signup");
   await page.getByLabel("Email address").fill("test@example.test");
   await page.getByLabel("Email address").press("Enter");
-  await expect(page.getByRole("status")).toContainText("a link will arrive");
+  await expect(page.getByRole("status")).toContainText("we’ll try to send a link");
   await page.goto(`/account/verify#token=${token}`);
   await expect(page).toHaveURL(/\/account\/verify$/);
   expect(submitted).toBe(0);
@@ -31,8 +31,8 @@ test("signup and verification wait for deliberate submission", async ({ page }) 
 });
 
 for (const [locale, field, send, sent, wait, again, repeated, later, change, rule] of [
-  ["vi", "Địa chỉ email", "Gửi email", "Nếu địa chỉ này chưa có tài khoản, một liên kết sẽ được gửi đến lan@exmaple.test.", "Gửi lại được sau 30 giây", "Gửi lại email", "Đã yêu cầu gửi lại.", "hãy thử lại sau 30 phút", "Dùng địa chỉ khác", "Mật khẩu cần ít nhất 12 ký tự."],
-  ["en", "Email address", "Send email", "If this address has no account yet, a link will arrive at lan@exmaple.test.", "Send again in 30 seconds", "Send the email again", "Requested again.", "try again in 30 minutes", "Use another address", "The password needs at least 12 characters."],
+  ["vi", "Địa chỉ email", "Gửi email", "Nếu địa chỉ này chưa có tài khoản, chúng tôi sẽ cố gắng gửi liên kết đến lan@exmaple.test.", "Gửi lại được sau 30 giây", "Gửi lại email", "Đã yêu cầu gửi lại.", "hãy thử lại sau 30 phút", "Dùng địa chỉ khác", "Mật khẩu cần ít nhất 12 ký tự."],
+  ["en", "Email address", "Send email", "If this address has no account yet, we’ll try to send a link to lan@exmaple.test.", "Send again in 30 seconds", "Send the email again", "Requested again.", "try again in 30 minutes", "Use another address", "The password needs at least 12 characters."],
 ] as const) test(`sign-up names the address, sends again after a wait and shows the password rule (${locale})`, async ({ page }) => {
   await page.clock.install();
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
@@ -107,6 +107,30 @@ for (const [locale, address, order_, words] of [
   });
 }
 
+for (const [locale, theme, email, notice] of [
+  ["vi", "dark", "Địa chỉ email", "Hãy kiểm tra thư rác và yêu cầu liên kết mới nếu sau 30 phút bạn vẫn chưa nhận được."],
+  ["en", "light", "Email address", "Check your spam folder and request a new link if you haven’t received one after 30 minutes."],
+] as const) for (const [width, height] of [[390, 844], [1440, 900]] as const) {
+  test(`reset gives the same retry guidance for every address (${locale}, ${width}px)`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await page.route("**/api/auth/email/forgot", (route) => route.fulfill({ status: 202 }));
+    const answers = [];
+    for (const address of ["member@example.test", "unknown@example.test"]) {
+      await page.goto("/account/forgot");
+      const field = page.getByLabel(email, { exact: true });
+      await field.fill(address);
+      await field.press("Enter");
+      const status = page.getByRole("status").filter({ hasText: notice });
+      await expect(status).toBeVisible();
+      answers.push(await status.textContent());
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    expect(answers[0]).toEqual(answers[1]);
+  });
+}
+
 test("reset and guest recovery work without exposing tokens during navigation", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
@@ -122,7 +146,7 @@ test("reset and guest recovery work without exposing tokens during navigation", 
   await page.goto("/account/forgot");
   await page.getByLabel("Địa chỉ email").fill("test@example.test");
   await page.getByRole("button", { name: "Gửi email" }).click();
-  await expect(page.getByRole("status")).toContainText("Nếu thông tin khớp");
+  await expect(page.getByRole("status")).toContainText("Hãy kiểm tra thư rác");
   await page.goto(`/account/reset#token=${token}`);
   await page.getByLabel("Mật khẩu mới", { exact: true }).fill("a fresh test password");
   await page.getByRole("button", { name: "Tiếp tục" }).click();

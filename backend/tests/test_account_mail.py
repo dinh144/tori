@@ -1,8 +1,13 @@
 import json
 import os
+import smtplib
+import ssl
 from collections import deque
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from email import policy
+from email.headerregistry import Address
+from email.parser import BytesParser
 from email.utils import format_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
@@ -11,6 +16,7 @@ from typing import Any, Literal
 from unittest.mock import Mock
 from uuid import uuid4
 
+import httpx
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import Engine, delete, func, select, update
@@ -20,9 +26,15 @@ from sqlalchemy.orm import Session
 from tori.account import Mailbox
 from tori.account_mail import (
     Locale,
+    MailAccessDenied,
     MailMessage,
+    MailOutcomeUnknown,
+    MailRejected,
+    MailSkipped,
+    MailThrottled,
     MailtrapSandbox,
     MailUnavailable,
+    SmtpSender,
     account_mail_text,
     confirm_order_text,
     deliver_mail,
@@ -39,7 +51,16 @@ from tori.account_mail import (
 )
 from tori.booking_api import AssessmentRequest
 from tori.db import engine_for
-from tori.models import Checkout, GuestSession, MailProof, Order, OutboxJob, Quote
+from tori.models import (
+    Checkout,
+    GuestSession,
+    LoginLimit,
+    MailProof,
+    Order,
+    OutboxJob,
+    Quote,
+    User,
+)
 from tori.order_access import guest_order
 from tori.orders import PayRequest
 
@@ -110,7 +131,7 @@ def queued_mail() -> Iterator[tuple[Engine, str, str]]:
     if "TORI_TEST_DATABASE_URL" not in os.environ:
         pytest.skip("Set TORI_TEST_DATABASE_URL to a migrated disposable database")
     engine = engine_for(os.environ["TORI_TEST_DATABASE_URL"])
-    recipient = f"{uuid4().hex}@example.test"
+    recipient = f"{uuid4().hex}@tori.internal"
     with Session(engine) as db, db.begin():
         # Mail that earlier tests left waiting would be sent in place of this one.
         db.execute(
@@ -132,6 +153,27 @@ def queued_mail() -> Iterator[tuple[Engine, str, str]]:
         with Session(engine) as db, db.begin():
             db.execute(delete(OutboxJob).where(OutboxJob.operation_key == key))
             db.execute(delete(MailProof).where(MailProof.id == proof_id))
+
+
+@pytest.fixture
+def queued_account_mail(
+    queued_mail: tuple[Engine, str, str], purpose: str
+) -> Iterator[tuple[Engine, str, str]]:
+    engine, _, recipient = queued_mail
+    with Session(engine) as db, db.begin():
+        proof = db.scalars(select(MailProof).where(MailProof.email == recipient)).one()
+        proof.purpose = purpose
+        if purpose == "reset":
+            user = User(email=recipient)
+            db.add(user)
+            db.flush()
+            proof.user_id = user.id
+    try:
+        yield queued_mail
+    finally:
+        if purpose == "reset":
+            with Session(engine) as db, db.begin():
+                db.execute(delete(User).where(User.email == recipient))
 
 
 def job_state(engine: Engine, key: str) -> tuple[str, int]:
@@ -241,6 +283,31 @@ def test_mailtrap_classifies_headers_without_reading_body(
     assert job_state(engine, key) == (status, 1)
     assert not deliver_mail(engine, adapter)
     assert len(requests) == 1
+
+
+def test_mailtrap_accepts_test_addresses_but_not_demo_or_staff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests = []
+    client = httpx.AsyncClient
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content)["to"])
+        return httpx.Response(200)
+
+    transport = httpx.MockTransport(receive)
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kwargs: client(transport=transport, **kwargs)
+    )
+    adapter = MailtrapSandbox("test-token", "123")
+    adapter.send(MailMessage("buyer@example.test", "verify", "link"))
+    for recipient, purpose in (
+        ("buyer@demo-activity.test", "verify"),
+        ("buyer@example.test", "staff_invite"),
+    ):
+        with pytest.raises(MailSkipped):
+            adapter.send(MailMessage(recipient, purpose, "link"))
+    assert requests == [[{"email": "buyer@example.test"}]]
 
 
 def test_mailtrap_times_out_despite_slow_progress(
@@ -670,18 +737,14 @@ def test_account_mail_content_is_bilingual_and_sent_to_mailtrap(
     assert data["text"].endswith(f"\n\n{link}")
 
 
-@pytest.mark.parametrize("purpose", [*paths, *notices])
+@pytest.mark.parametrize(
+    "purpose", [purpose for purpose in (*paths, *notices) if purpose != "staff_invite"]
+)
 def test_every_account_mail_speaks_vietnamese_and_english(
-    queued_mail: tuple[Engine, str, str], sandbox: Sandbox, purpose: str
+    queued_account_mail: tuple[Engine, str, str], sandbox: Sandbox, purpose: str
 ) -> None:
-    engine, _, recipient = queued_mail
+    engine, _, _ = queued_account_mail
     adapter, _, requests = sandbox
-    with Session(engine) as db, db.begin():
-        db.execute(
-            update(MailProof)
-            .where(MailProof.email == recipient)
-            .values(purpose=purpose)
-        )
     assert deliver_mail(engine, adapter)
     [(_, _, data)] = requests
     vietnamese, english = data["subject"].split(" / ")
@@ -727,20 +790,13 @@ def test_confirm_order_content_supports_vietnamese_and_english(
     [("verify", "/account/verify#token="), ("reset", "/account/reset#token=")],
 )
 def test_mailtrap_gets_bilingual_account_mail_content(
-    queued_mail: tuple[Engine, str, str],
+    queued_account_mail: tuple[Engine, str, str],
     sandbox: Sandbox,
     purpose: str,
     expected_path: str,
 ) -> None:
-    engine, key, recipient = queued_mail
+    engine, key, recipient = queued_account_mail
     adapter, _, requests = sandbox
-    if purpose != "verify":
-        with Session(engine) as db, db.begin():
-            db.execute(
-                update(MailProof)
-                .where(MailProof.email == recipient)
-                .values(purpose=purpose)
-            )
     assert deliver_mail(engine, adapter)
     assert not deliver_mail(engine, adapter)
     assert job_state(engine, key) == ("done", 1)
@@ -818,3 +874,345 @@ def test_a_guest_order_stored_with_an_ideographic_stop_is_found() -> None:
     # As in a proof the older release wrote.
     assert guest_order(db, order, "buyer@mail.example\uff0etest") is order
     assert guest_order(db, order, "other@mail.example.test") is None
+
+
+def test_smtp_settings_are_all_or_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+
+    for key in ("HOST", "PORT", "USER", "PASSWORD", "FROM"):
+        monkeypatch.delenv(f"TORI_SMTP_{key}", raising=False)
+    assert SmtpSender.from_env() is None
+    monkeypatch.setenv("TORI_SMTP_PASSWORD", "private-test-value")
+    with pytest.raises(ValueError, match="TORI_SMTP") as refused:
+        SmtpSender.from_env()
+    assert "private-test-value" not in str(refused.value)
+
+
+@pytest.fixture
+def smtp(monkeypatch: pytest.MonkeyPatch) -> tuple[SmtpSender, Mock]:
+    server = Mock(spec=smtplib.SMTP)
+    server.sock = None
+    server.ehlo.return_value = (250, b"OK")
+    server.mail.return_value = (250, b"OK")
+    server.rcpt.return_value = (250, b"OK")
+    server.docmd.return_value = (354, b"Send mail")
+    server.getreply.return_value = (250, b"OK")
+    server.has_extn.return_value = True
+    monkeypatch.setattr(smtplib, "SMTP", lambda *args, **kwargs: server)
+    adapter = SmtpSender(
+        "localhost",
+        587,
+        "test",
+        "test",
+        Address(addr_spec="shop@tori.internal"),
+        99999,
+        99999,
+    )
+    return adapter, server
+
+
+def test_smtp_delivers_one_vietnamese_multipart_message(
+    smtp: tuple[SmtpSender, Mock],
+) -> None:
+    adapter, server = smtp
+    adapter.send(
+        MailMessage(
+            "nguyễn@tori.internal",
+            "verify",
+            "https://tori.internal/a?a=1&b=2",
+            "Xác minh tài khoản",
+            "Chào Nguyễn <script>",
+        )
+    )
+    context = server.starttls.call_args.kwargs["context"]
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    assert [call[0] for call in server.method_calls][:3] == [
+        "starttls",
+        "ehlo",
+        "login",
+    ]
+    server.mail.assert_called_once_with(
+        "shop@tori.internal", ("SMTPUTF8", "BODY=8BITMIME")
+    )
+    server.rcpt.assert_called_once_with("nguyễn@tori.internal")
+    server.send.assert_called_once()
+    wire = server.send.call_args.args[0]
+    assert wire.endswith(b"\r\n.\r\n")
+    message = BytesParser(policy=policy.default).parsebytes(wire[:-3])
+    assert message["Subject"] == "Xác minh tài khoản"
+    plain, html = list(message.iter_parts())
+    assert "Chào Nguyễn <script>" in plain.get_content()
+    assert "Chào Nguyễn &lt;script&gt;" in html.get_content()
+    assert "a=1&amp;b=2" in html.get_content()
+
+
+@pytest.mark.parametrize(
+    ("response", "outcome"),
+    [
+        (450, MailThrottled),
+        (550, MailRejected),
+        (None, MailOutcomeUnknown),
+    ],
+)
+def test_smtp_reply_after_data_distinguishes_outcomes(
+    smtp: tuple[SmtpSender, Mock], response: int | None, outcome: type[Exception]
+) -> None:
+    adapter, server = smtp
+    if response is None:
+        server.getreply.side_effect = smtplib.SMTPServerDisconnected("lost after DATA")
+    else:
+        server.getreply.return_value = (response, b"Test reply")
+    with pytest.raises(outcome):
+        adapter.send(MailMessage("buyer@tori.internal", "reset", "link"))
+    server.send.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("recipient", "subject", "outcome"),
+    [
+        ("buyer@demo-activity.test", "Reset", MailSkipped),
+        ("buyer@store.example", "Reset", MailSkipped),
+        ("buyer@store.invalid", "Reset", MailSkipped),
+        ("buyer@localhost", "Reset", MailSkipped),
+        ("buyer@shop.localhost", "Reset", MailSkipped),
+        ("buyer@MAIL.EXAMPLE.COM.", "Reset", MailSkipped),
+        ("buyer@example。com", "Reset", MailSkipped),
+        (
+            "buyer@tori.internal\r\nBcc: other@tori.internal",
+            "Reset",
+            MailRejected,
+        ),
+        (
+            "buyer@tori.internal",
+            "Reset\r\nBcc: other@tori.internal",
+            MailRejected,
+        ),
+    ],
+)
+def test_smtp_refuses_reserved_addresses_and_injected_headers(
+    smtp: tuple[SmtpSender, Mock],
+    recipient: str,
+    subject: str,
+    outcome: type[Exception],
+) -> None:
+    adapter, server = smtp
+    with pytest.raises(outcome):
+        adapter.send(MailMessage(recipient, "reset", "link", subject))
+    assert not server.method_calls
+
+
+def test_smtp_refuses_unverified_tls_before_auth(smtp: tuple[SmtpSender, Mock]) -> None:
+    adapter, server = smtp
+    server.starttls.side_effect = ssl.SSLCertVerificationError("untrusted")
+    with pytest.raises(MailAccessDenied, match="TLS"):
+        adapter.send(MailMessage("buyer@tori.internal", "reset", "link"))
+    server.login.assert_not_called()
+    server.send.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("command", "reply", "outcome"),
+    [
+        ("ehlo", (550, b"Denied"), MailAccessDenied),
+        ("mail", (550, b"Bad sender"), MailAccessDenied),
+        ("mail", (550, b"5.4.5 Daily user sending limit exceeded"), MailThrottled),
+        ("rcpt", (550, b"5.1.1 No such user"), MailRejected),
+        ("rcpt", (421, b"Slow down"), MailThrottled),
+        ("rcpt", (452, b"Slow down"), MailThrottled),
+        ("getreply", (550, b"5.4.5 Daily user sending limit exceeded"), MailThrottled),
+    ],
+)
+def test_smtp_distinguishes_provider_errors_from_bad_recipients(
+    smtp: tuple[SmtpSender, Mock],
+    command: str,
+    reply: tuple[int, bytes],
+    outcome: type[Exception],
+) -> None:
+    adapter, server = smtp
+    getattr(server, command).return_value = reply
+    with pytest.raises(outcome):
+        adapter.send(MailMessage("buyer@tori.internal", "reset", "link"))
+
+
+@pytest.mark.parametrize("submitting", [False, True])
+def test_smtp_has_one_deadline_and_cannot_start_sending_after_it(
+    smtp: tuple[SmtpSender, Mock], monkeypatch: pytest.MonkeyPatch, submitting: bool
+) -> None:
+    adapter, server = smtp
+    monkeypatch.setattr("tori.account_mail.mail_send_deadline", 0.15)
+    release, closed = Event(), Event()
+    command = server.getreply if submitting else server.docmd
+    command.side_effect = lambda *_: (
+        release.wait(2) and (250 if submitting else 354),
+        b"OK",
+    )
+    server.close.side_effect = closed.set
+    try:
+        with pytest.raises(MailOutcomeUnknown if submitting else MailUnavailable):
+            adapter.send(MailMessage("buyer@tori.internal", "reset", "link"))
+    finally:
+        release.set()
+    assert closed.wait(2)
+    assert server.send.call_count == int(submitting)
+
+
+@pytest.mark.parametrize("submitting", [False, True])
+def test_smtp_recovers_only_jobs_that_crashed_before_submission(
+    queued_mail: tuple[Engine, str, str],
+    smtp: tuple[SmtpSender, Mock],
+    submitting: bool,
+) -> None:
+    engine, key, _ = queued_mail
+    adapter, server = smtp
+    # An exception outside the handled send failures simulates a worker crash.
+    if submitting:
+        server.send.side_effect = RuntimeError("stopped")
+    else:
+        server.ehlo.side_effect = RuntimeError("stopped")
+    with pytest.raises(RuntimeError, match="stopped"):
+        deliver_mail(engine, adapter)
+    with Session(engine) as db, db.begin():
+        db.get_one(OutboxJob, key).lease_until = datetime.now(UTC) - timedelta(
+            seconds=1
+        )
+    server.send.reset_mock(side_effect=True)
+    server.ehlo.side_effect = None
+    assert deliver_mail(engine, adapter)
+    assert job_state(engine, key) == (("unknown", 1) if submitting else ("done", 2))
+    assert server.send.call_count == int(not submitting)
+
+
+@pytest.mark.parametrize(
+    ("reply", "status"),
+    [
+        ((550, b"5.4.5 Daily user sending limit exceeded"), "pending"),
+        ((550, b"5.1.1 No such user"), "failed"),
+        (None, "unknown"),
+    ],
+)
+def test_smtp_queue_retries_only_a_temporary_refusal(
+    queued_mail: tuple[Engine, str, str],
+    smtp: tuple[SmtpSender, Mock],
+    reply: tuple[int, bytes] | None,
+    status: str,
+) -> None:
+    engine, key, _ = queued_mail
+    adapter, server = smtp
+    if reply is None:
+        server.getreply.side_effect = smtplib.SMTPServerDisconnected
+    else:
+        server.getreply.return_value = reply
+    assert deliver_mail(engine, adapter)
+    assert job_state(engine, key) == (status, 1)
+    make_due(engine, key)
+    if status == "pending":
+        assert not deliver_mail(engine, adapter)
+        with Session(engine) as db, db.begin():
+            db.execute(delete(LoginLimit).where(LoginLimit.client == "smtp:pause"))
+    server.getreply.side_effect = None
+    server.getreply.return_value = (250, b"Accepted")
+    assert deliver_mail(engine, adapter) == (status == "pending")
+    assert server.send.call_count == (2 if status == "pending" else 1)
+
+
+def test_smtp_skip_is_recorded_in_the_queue(
+    queued_mail: tuple[Engine, str, str],
+    smtp: tuple[SmtpSender, Mock],
+) -> None:
+    engine, key, recipient = queued_mail
+    adapter, server = smtp
+    with Session(engine) as db, db.begin():
+        db.execute(
+            update(MailProof)
+            .where(MailProof.email == recipient)
+            .values(
+                email="buyer@demo-activity.test",
+                purpose="reset",
+            )
+        )
+    assert deliver_mail(engine, adapter)
+    assert job_state(engine, key) == ("skipped", 0)
+    assert not server.method_calls
+
+
+@pytest.mark.parametrize("cap", ["per_minute", "per_day"])
+def test_smtp_quota_prioritizes_order_mail(
+    queued_mail: tuple[Engine, str, str],
+    queued_order_mail: tuple[Engine, str],
+    smtp: tuple[SmtpSender, Mock],
+    cap: str,
+) -> None:
+    from dataclasses import replace
+
+    engine, notice, recipient = queued_mail
+    _, order = queued_order_mail
+    adapter, server = smtp
+    with Session(engine) as db, db.begin():
+        db.execute(delete(LoginLimit).where(LoginLimit.client.startswith("smtp:")))
+        db.execute(
+            update(MailProof)
+            .where(MailProof.email == recipient)
+            .values(purpose="deletion_requested")
+        )
+    make_due(engine, notice, timedelta(minutes=20))
+    make_due(engine, order, timedelta(minutes=1))
+    try:
+        limited = (
+            replace(adapter, per_minute=1)
+            if cap == "per_minute"
+            else replace(adapter, per_day=1)
+        )
+        assert deliver_mail(engine, limited)
+        assert job_state(engine, notice) == ("done", 1)
+        assert not deliver_mail(engine, replace(limited))
+        assert job_state(engine, order) == ("pending", 0)
+        server.send.assert_called_once()
+    finally:
+        with Session(engine) as db, db.begin():
+            db.execute(delete(LoginLimit).where(LoginLimit.client.startswith("smtp:")))
+
+
+def test_smtp_daily_quota_blocks_delivery_through_reset_expiry(
+    queued_mail: tuple[Engine, str, str],
+    smtp: tuple[SmtpSender, Mock],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from dataclasses import replace
+
+    engine, key, recipient = queued_mail
+    adapter, server = smtp
+    adapter = replace(adapter, per_day=1)
+    with Session(engine) as db, db.begin():
+        db.execute(delete(LoginLimit).where(LoginLimit.client.startswith("smtp:")))
+        # This hour is still within the rolling window even across midnight.
+        hour = db.scalars(select(func.clock_timestamp())).one().astimezone(UTC)
+        hour = hour.replace(minute=0, second=0, microsecond=0) - timedelta(hours=23)
+        db.add(
+            LoginLimit(
+                client=f"smtp:hour:{hour.isoformat()}", window_start=hour, attempts=1
+            )
+        )
+        user = User(email=recipient)
+        db.add(user)
+        db.flush()
+        db.execute(
+            update(MailProof)
+            .where(MailProof.email == recipient)
+            .values(purpose="reset", user_id=user.id)
+        )
+    try:
+        assert not deliver_mail(engine, adapter)
+        assert job_state(engine, key) == ("pending", 0)
+        assert "SMTP daily limit reached" in caplog.text
+        with Session(engine) as db, db.begin():
+            db.execute(
+                update(MailProof)
+                .where(MailProof.email == recipient)
+                .values(expires_at=func.clock_timestamp())
+            )
+        assert deliver_mail(engine, adapter)
+        assert job_state(engine, key) == ("skipped", 0)
+        server.send.assert_not_called()
+    finally:
+        with Session(engine) as db, db.begin():
+            db.execute(delete(LoginLimit).where(LoginLimit.client.startswith("smtp:")))
+            db.execute(delete(User).where(User.email == recipient))

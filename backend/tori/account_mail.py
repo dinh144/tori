@@ -1,13 +1,25 @@
 import asyncio
 import logging
 import os
+import re
 import secrets
 import signal
-from collections.abc import Iterable
+import smtplib
+import ssl
+from collections.abc import Callable, Iterable
+from concurrent.futures import Future
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from email.utils import parsedate_to_datetime
-from threading import Event
+from email.errors import HeaderParseError
+from email.headerregistry import Address
+from email.message import EmailMessage
+from email.policy import SMTP, SMTPUTF8
+from email.utils import format_datetime, parsedate_to_datetime
+from html import escape
+from socket import SHUT_RDWR
+from threading import Event, Lock, Thread
+from time import monotonic
 from typing import Literal, Protocol
 from urllib.parse import quote
 from uuid import UUID, uuid4
@@ -17,6 +29,7 @@ from sqlalchemy import (
     ColumnElement,
     DateTime,
     Engine,
+    Uuid,
     cast,
     delete,
     exists,
@@ -28,7 +41,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from tori.address import ascii_domain, normalize_email
+from tori.address import ascii_domain, normalize_email, with_dots
 from tori.auth import count_attempt, half_hour, token_hash
 from tori.availability import variants_in_stock
 from tori.models import (
@@ -38,6 +51,7 @@ from tori.models import (
     DeliveryTrip,
     FitNotice,
     GroupRide,
+    LoginLimit,
     MailProof,
     MailProofToken,
     Order,
@@ -582,13 +596,21 @@ class MailAccessDenied(Exception):
 class MailThrottled(Exception):
     def __init__(self, retry_after: timedelta | None = None) -> None:
         self.retry_after = retry_after
-        super().__init__("Mailtrap is limiting requests")
+        super().__init__("The mail provider is limiting requests")
 
 
 class MailUnavailable(OSError):
     """The provider took nothing: no connection, or its own failure as the answer."""
 
     retry_after: timedelta | None = None
+
+
+class MailOutcomeUnknown(OSError):
+    """The SMTP server may have accepted the message."""
+
+
+class MailSkipped(Exception):
+    """No provider should receive a message addressed to this recipient."""
 
 
 def parse_retry_after(value: str | None) -> timedelta | None:
@@ -664,6 +686,241 @@ def render_message(message: MailMessage) -> tuple[str, str]:
     return message.subject, f"{message.body}\n\n{message.link}"
 
 
+def suppressed_recipient(email: str) -> bool:
+    domain = with_dots(email).rpartition("@")[2].rstrip(".")
+    try:
+        dns = ascii_domain(domain)
+    except UnicodeError:
+        return False
+    reserved = (
+        "test",
+        "example",
+        "invalid",
+        "localhost",
+        "example.com",
+        "example.net",
+        "example.org",
+    )
+    return any(dns == suffix or dns.endswith("." + suffix) for suffix in reserved)
+
+
+def smtp_address(raw: str) -> Address:
+    local, separator, domain = with_dots(raw).rpartition("@")
+    if not separator or not raw.isprintable() or valid_email_address(raw) is None:
+        raise ValueError("Invalid SMTP mailbox")
+    dns = ascii_domain(domain)
+    ascii_local = re.sub(r"[^\x00-\x7f]", "a", local)
+    try:
+        parsed = Address(addr_spec=f"{ascii_local}@{dns}")
+    except HeaderParseError:
+        raise ValueError("Invalid SMTP mailbox") from None
+    if parsed.username != ascii_local or parsed.domain != dns:
+        raise ValueError("Invalid SMTP mailbox")
+    return Address(username=local, domain=dns)
+
+
+def smtp_reply(
+    reply: tuple[int, bytes | str], expected: tuple[int, ...], *, provider: bool = False
+) -> None:
+    code, detail = reply
+    if code in expected:
+        return
+    if isinstance(detail, bytes):
+        detail = detail.decode("ascii", "replace")
+    if "5.4.5" in detail.split():
+        raise MailThrottled(timedelta(minutes=5))
+    if code in (421, 450, 452):
+        raise MailThrottled(timedelta(minutes=1))
+    if 400 <= code < 500:
+        raise MailUnavailable(f"SMTP temporary refusal ({code})")
+    if 500 <= code < 600:
+        if provider:
+            raise MailAccessDenied(
+                "SMTP sender or connection refused. Check TORI_SMTP settings"
+            )
+        raise MailRejected(f"SMTP permanent refusal ({code})")
+    raise OSError("Unexpected SMTP reply")
+
+
+@dataclass(frozen=True)
+class SmtpSender:
+    host: str
+    port: int
+    user: str = field(repr=False)
+    password: str = field(repr=False)
+    sender: Address
+    per_minute: int = 10
+    per_day: int = 100
+
+    @classmethod
+    def from_env(cls) -> "SmtpSender | None":
+        names = ("HOST", "PORT", "USER", "PASSWORD", "FROM")
+        host, port, user, password, sender = (
+            os.environ.get(f"TORI_SMTP_{key}", "") for key in names
+        )
+        if not any((host, port, user, password, sender)):
+            return None
+        if not all(value.strip() for value in (host, port, user, password, sender)):
+            raise ValueError(
+                "Set all five SMTP settings: "
+                + ", ".join(f"TORI_SMTP_{key}" for key in names)
+            )
+        try:
+            port_number = int(port)
+            if (
+                not 1 <= port_number <= 65535
+                or any(c.isspace() or not c.isprintable() for c in host)
+                or not all(v.isascii() and v.isprintable() for v in (user, password))
+            ):
+                raise ValueError
+        except ValueError:
+            raise ValueError(
+                "Invalid SMTP host, port or credentials. Check TORI_SMTP settings"
+            ) from None
+        try:
+            address = smtp_address(sender)
+        except ValueError:
+            raise ValueError("TORI_SMTP_FROM must be one valid email address") from None
+        limits = []
+        for key, default in (("PER_MINUTE", "10"), ("PER_DAY", "100")):
+            try:
+                limit = int(os.environ.get(f"TORI_SMTP_{key}", default))
+                if not 1 <= limit <= 2**31 - 1:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(
+                    f"TORI_SMTP_{key} must be a positive integer"
+                ) from None
+            limits.append(limit)
+        return cls(host, port_number, user, password, address, *limits)
+
+    def send(
+        self, message: MailMessage, *, mark_submitting: Callable[[], None] | None = None
+    ) -> None:
+        deadline = monotonic() + mail_send_deadline
+        result: Future[None] = Future()
+        phase = Lock()
+        submitting = False
+        connection: smtplib.SMTP | None = None
+
+        def connected(server: smtplib.SMTP) -> None:
+            nonlocal connection
+            with phase:
+                if monotonic() >= deadline:
+                    raise MailUnavailable("SMTP send deadline exceeded")
+                connection = server
+
+        def begin_submission() -> None:
+            nonlocal submitting
+            if monotonic() >= deadline:
+                raise MailUnavailable("SMTP send deadline exceeded")
+            if mark_submitting is not None:
+                mark_submitting()
+            with phase:
+                if monotonic() >= deadline:
+                    raise MailUnavailable("SMTP send deadline exceeded")
+                submitting = True
+
+        def send() -> None:
+            try:
+                self._send(message, connected, begin_submission)
+            except BaseException as error:  # noqa: BLE001 - propagate to the waiting caller
+                result.set_exception(error)
+            else:
+                result.set_result(None)
+
+        # Socket timeouts alone cannot bound DNS or a server that trickles replies.
+        Thread(target=send, daemon=True).start()
+        try:
+            result.result(timeout=max(0, deadline - monotonic()))
+        except TimeoutError:
+            with phase:
+                sock = connection.sock if connection is not None else None
+                if sock is not None:
+                    with suppress(OSError):
+                        sock.shutdown(SHUT_RDWR)
+                if submitting:
+                    raise MailOutcomeUnknown("SMTP send deadline exceeded") from None
+            raise MailUnavailable("SMTP send deadline exceeded") from None
+
+    def _send(
+        self,
+        message: MailMessage,
+        connected: Callable[[smtplib.SMTP], None],
+        begin_submission: Callable[[], None],
+    ) -> None:
+        check_recipient(message.recipient, message.purpose, self)
+        try:
+            recipient = smtp_address(message.recipient)
+            if message.subject and not message.subject.isprintable():
+                raise ValueError
+            mail = EmailMessage()
+            mail["From"] = Address("Tori", self.sender.username, self.sender.domain)
+            mail["To"] = recipient
+            mail["Subject"] = message.subject
+            mail["Date"] = format_datetime(datetime.now(UTC))
+            _, plain = render_message(message)
+            mail.set_content(plain, cte="quoted-printable")
+            body = escape(message.body).replace("\n", "<br>\n")
+            link = escape(message.link)
+            mail.add_alternative(
+                f'<p>{body}</p><p><a href="{link}">{link}</a></p>',
+                subtype="html",
+                cte="quoted-printable",
+            )
+        except ValueError:
+            raise MailRejected("Invalid SMTP message headers") from None
+        sender, target = self.sender.addr_spec, recipient.addr_spec
+        international = not (sender + target).isascii()
+        data = mail.as_bytes(policy=SMTPUTF8 if international else SMTP)
+        context = ssl.create_default_context()
+        connection: smtplib.SMTP | None = None
+        submitting = False
+        try:
+            if self.port == 465:
+                connection = smtplib.SMTP_SSL(
+                    self.host, self.port, timeout=5, context=context
+                )
+            else:
+                connection = smtplib.SMTP(self.host, self.port, timeout=5)
+            connected(connection)
+            if self.port != 465:
+                connection.starttls(context=context)
+            smtp_reply(connection.ehlo(), (250,), provider=True)
+            connection.login(self.user, self.password)
+            if international and not connection.has_extn("smtputf8"):
+                raise MailRejected("SMTP provider does not support this address")
+            options = ("SMTPUTF8", "BODY=8BITMIME") if international else ()
+            smtp_reply(connection.mail(sender, options), (250,), provider=True)
+            smtp_reply(connection.rcpt(target), (250, 251, 252))
+            smtp_reply(connection.docmd("DATA"), (354,))
+            wire = re.sub(rb"(?m)^\.", b"..", data)
+            begin_submission()
+            submitting = True
+            connection.send(
+                wire + (b"" if wire.endswith(b"\r\n") else b"\r\n") + b".\r\n"
+            )
+            smtp_reply(connection.getreply(), (250,))
+        except (ssl.SSLCertVerificationError, smtplib.SMTPNotSupportedError):
+            raise MailAccessDenied(
+                "SMTP TLS or authentication unavailable. Check TORI_SMTP settings"
+            ) from None
+        except smtplib.SMTPResponseException as error:
+            if submitting:
+                raise MailOutcomeUnknown("SMTP delivery outcome unknown") from None
+            smtp_reply((error.smtp_code, error.smtp_error), (), provider=True)
+        except MailUnavailable:
+            raise
+        except OSError:
+            if submitting:
+                raise MailOutcomeUnknown("SMTP delivery outcome unknown") from None
+            raise MailUnavailable("SMTP connection unavailable") from None
+        finally:
+            if connection is not None:
+                with suppress(OSError):
+                    connection.close()
+
+
 @dataclass(frozen=True)
 class MailtrapSandbox:
     api_token: str = field(repr=False)
@@ -681,6 +938,7 @@ class MailtrapSandbox:
         return cls(api_token, sandbox_id)
 
     def send(self, message: MailMessage) -> None:
+        check_recipient(message.recipient, message.purpose, self)
         loop = asyncio.new_event_loop()
         try:
             status, retry_after = loop.run_until_complete(self._send(message))
@@ -845,8 +1103,6 @@ def test_ride_recipient(db: Session, booking: Booking) -> str | None:
             if user is not None and user.active
             else None
         )
-    if email is None or is_demo_activity(email):
-        return None
     return email
 
 
@@ -860,7 +1116,7 @@ def queue_test_ride_reminder(
     ):
         return None
     email = test_ride_recipient(db, booking)
-    if email is None:
+    if email is None or is_demo_activity(email):
         return None
     # One that takes the place of an unsent reminder was counted with that one.
     if not replaces_unsent and not recipient_allowed(db, email, "test_ride"):
@@ -1032,7 +1288,6 @@ def ride_message(db: Session, job: OutboxJob, origin: str) -> MailMessage | None
         or db.get(RideSignup, (ride_id, user_id)) is None
         or user is None
         or not user.active
-        or is_demo_activity(user.email)
     ):
         return None
     store = db.get_one(Store, ride.store_id)
@@ -1182,13 +1437,86 @@ def end_stock_alerts(db: Session, which: ColumnElement[bool]) -> None:
 
 def close_stock_alert(db: Session, job: OutboxJob) -> None:
     """Also after a failure: that mail may have arrived, and one is all they asked for."""
-    if job.kind == stock_mail_kind and job.status in ("done", "failed"):
+    if job.kind == stock_mail_kind and job.status in (
+        "done",
+        "failed",
+        "skipped",
+        "unknown",
+    ):
         end_stock_alerts(db, StockAlert.id == UUID(job.payload["alert_id"]))
+
+
+def pause_smtp(db: Session, until: datetime) -> None:
+    pause = insert(LoginLimit).values(
+        client="smtp:pause", window_start=until, attempts=0
+    )
+    db.execute(
+        pause.on_conflict_do_update(
+            index_elements=[LoginLimit.client],
+            set_={"window_start": func.greatest(LoginLimit.window_start, until)},
+        )
+    )
+
+
+def smtp_quota(
+    db: Session, adapter: SmtpSender
+) -> tuple[tuple[str, datetime], ...] | None:
+    now = db.scalars(select(func.clock_timestamp())).one().astimezone(UTC)
+    minute = now.replace(second=0, microsecond=0)
+    hour = minute.replace(minute=0)
+    pause = db.get(LoginLimit, "smtp:pause")
+    if pause is not None and pause.window_start > now:
+        return None
+    minute_count = db.get(LoginLimit, "smtp:minute")
+    if (
+        minute_count is not None
+        and minute_count.window_start >= minute
+        and minute_count.attempts >= adapter.per_minute
+    ):
+        return None
+    # Keep the whole oldest hour, so no rolling 24-hour period can exceed the cap.
+    buckets = LoginLimit.client.startswith("smtp:hour:")
+    cutoff = hour - timedelta(hours=24)
+    db.execute(delete(LoginLimit).where(buckets, LoginLimit.window_start < cutoff))
+    attempts, oldest = db.execute(
+        select(
+            func.coalesce(func.sum(LoginLimit.attempts), 0),
+            func.min(LoginLimit.window_start),
+        ).where(buckets)
+    ).one()
+    if attempts >= adapter.per_day:
+        pause_smtp(db, oldest + timedelta(hours=25))
+        logger.warning("SMTP daily limit reached; queued mail will wait for capacity")
+        return None
+    return (("smtp:minute", minute), (f"smtp:hour:{hour.isoformat()}", hour))
 
 
 def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
     with Session(engine) as db, db.begin():
+        if isinstance(adapter, SmtpSender):
+            # Serialize priority selection and quota reservations across workers.
+            db.execute(select(func.pg_advisory_xact_lock(15052, 0)))
         now = func.clock_timestamp()
+        priority = or_(
+            OutboxJob.kind.in_(("confirm_order", *order_mail_kinds)),
+            exists().where(
+                OutboxJob.kind == mail_kind,
+                MailProof.id == cast(OutboxJob.payload["proof_id"].astext, Uuid),
+                MailProof.purpose.in_(
+                    (
+                        "verify",
+                        "reset",
+                        "access",
+                        "claim",
+                        "social_signup",
+                        "social_existing",
+                        "password_changed",
+                        "deletion_requested",
+                        "staff_invite",
+                    )
+                ),
+            ),
+        )
         job = db.scalar(
             select(OutboxJob)
             .where(
@@ -1209,6 +1537,7 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
                 ),
             )
             .order_by(
+                ~priority,
                 # Many can wait for one product: other mail never stands behind them.
                 OutboxJob.kind == stock_mail_kind,
                 OutboxJob.next_run_at,
@@ -1219,27 +1548,94 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         )
         if job is None:
             return False
+        if job.status == "leased" and job.payload.get("smtp_attempt"):
+            job.status = "unknown"
+            job.lease_until = None
+            close_stock_alert(db, job)
+            return True
         if job.lease_generation - uncounted_sends(job) >= max_mail_attempts:
             job.status = "failed"
             job.lease_until = None
             close_stock_alert(db, job)
             return True
-        message = prepare_message(db, job)
+        if job.kind == mail_kind:
+            proof = db.get(MailProof, UUID(job.payload["proof_id"]))
+            if proof is not None and proof.purpose == "reset" and proof.user_id is None:
+                db.delete(proof)
+                job.status = "skipped"
+                job.lease_until = None
+                return True
+            if isinstance(adapter, SmtpSender) and (
+                proof is None
+                or proof.used_at is not None
+                or proof.expires_at <= db.scalars(select(now)).one()
+            ):
+                job.status = "skipped"
+                job.lease_until = None
+                return True
+        windows: tuple[tuple[str, datetime], ...] = ()
+        if isinstance(adapter, SmtpSender):
+            available = smtp_quota(db, adapter)
+            if available is None:
+                return False
+            windows = available
+        try:
+            message = prepare_message(db, job, adapter)
+            if message is not None:
+                check_recipient(message.recipient, message.purpose, adapter)
+        except MailSkipped:
+            job.status = "skipped"
+            job.lease_until = None
+            close_stock_alert(db, job)
+            return True
         if message is None:
             job.status = "done"
             job.lease_until = None
             return True
+        for quota_key, start in windows:
+            count_attempt(db, quota_key, start)
+        if "smtp_attempt" in job.payload:
+            job.payload = {**job.payload, "smtp_attempt": False}
         job.status = "leased"
         job.lease_until = now + timedelta(minutes=1)
         job.lease_generation += 1
         key, generation = job.operation_key, job.lease_generation
 
+    def mark_submitting() -> None:
+        with Session(engine) as db, db.begin():
+            leased = db.scalar(
+                select(OutboxJob)
+                .where(
+                    OutboxJob.operation_key == key,
+                    OutboxJob.lease_generation == generation,
+                    OutboxJob.status == "leased",
+                    OutboxJob.lease_until > func.clock_timestamp(),
+                )
+                .with_for_update()
+            )
+            if leased is None:
+                raise MailUnavailable("SMTP lease ended before submission")
+            leased.payload = {**leased.payload, "smtp_attempt": True}
+
     error: Exception | None = None
     try:
-        adapter.send(message)
-    except (MailRejected, MailAccessDenied, MailThrottled, OSError) as failure:
+        if isinstance(adapter, SmtpSender):
+            adapter.send(message, mark_submitting=mark_submitting)
+        else:
+            adapter.send(message)
+    except (
+        MailRejected,
+        MailSkipped,
+        MailAccessDenied,
+        MailThrottled,
+        OSError,
+    ) as failure:
         error = failure
     with Session(engine) as db, db.begin():
+        if isinstance(adapter, SmtpSender) and isinstance(error, MailThrottled):
+            now = db.scalars(select(func.clock_timestamp())).one()
+            pause_smtp(db, now + (error.retry_after or first_backoff))
+            logger.warning("SMTP provider throttled delivery; queued mail will wait")
         record_send(db, key, generation, error)
     if isinstance(error, MailAccessDenied):
         raise error
@@ -1266,6 +1662,10 @@ def record_send(
     if job is None:
         return
     job.lease_until = None
+    if isinstance(error, (MailSkipped, MailOutcomeUnknown)):
+        job.status = "skipped" if isinstance(error, MailSkipped) else "unknown"
+        close_stock_alert(db, job)
+        return
     if error is None or isinstance(error, MailRejected):
         job.status = "done" if error is None else "failed"
         close_stock_alert(db, job)
@@ -1320,7 +1720,7 @@ def main() -> None:
     from tori.db import database_engine
 
     try:
-        adapter = MailtrapSandbox.from_env()
+        adapter: MailAdapter = SmtpSender.from_env() or MailtrapSandbox.from_env()
     except ValueError as error:
         raise SystemExit(str(error)) from None
     stop = Event()
@@ -1352,7 +1752,18 @@ def by_demo_customer() -> ColumnElement[bool]:
     )
 
 
-def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
+def check_recipient(email: str, purpose: str, adapter: MailAdapter | None) -> None:
+    if (
+        is_demo_activity(email)
+        or (isinstance(adapter, SmtpSender) and suppressed_recipient(email))
+        or (isinstance(adapter, MailtrapSandbox) and purpose == "staff_invite")
+    ):
+        raise MailSkipped
+
+
+def prepare_message(
+    db: Session, job: OutboxJob, adapter: MailAdapter | None = None
+) -> MailMessage | None:
     origin = os.environ.get("APP_ORIGIN", "http://localhost:5173").rstrip("/")
     if job.kind == "confirm_order" or job.kind in order_mail_kinds:
         assert job.order_id is not None
@@ -1360,8 +1771,9 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         assert order is not None
         contact = order.snapshot.get("contact")
         email = contact.get("email") if isinstance(contact, dict) else None
-        if not isinstance(email, str) or not email or is_demo_activity(email):
+        if not isinstance(email, str) or not email:
             return None
+        check_recipient(email, job.kind, adapter)
         link = f"{origin}/orders/{order.id}"
         if job.kind == "confirm_order":
             # Imported late: fulfilment reaches this module through order_access.
@@ -1396,9 +1808,10 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
             MailProof.expires_at > func.clock_timestamp(),
         )
     )
-    if proof is None or is_demo_activity(proof.email):
+    if proof is None:
         return None
     purpose = proof.purpose
+    check_recipient(proof.email, purpose, adapter)
     if (
         purpose == "social_signup"
         and db.scalar(

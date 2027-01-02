@@ -230,7 +230,10 @@ def rate_limit(
     # Never wait here for rows of other requests: that could deadlock with them.
     expired = (
         select(LoginLimit.client)
-        .where(LoginLimit.window_start < minute - timedelta(minutes=30))
+        .where(
+            LoginLimit.window_start < minute - timedelta(minutes=30),
+            ~LoginLimit.client.startswith("smtp:hour:"),
+        )
         .with_for_update(skip_locked=True)
     )
     db.execute(delete(LoginLimit).where(LoginLimit.client.in_(expired)))
@@ -416,7 +419,10 @@ def login(
     # Counted for every address, known or not, so the cap reveals no account.
     failures, window = failure_key(email), half_hour()
     user = db.scalar(
-        select(User).where(func.lower(User.email) == email).with_for_update()
+        # FOR NO KEY UPDATE still serializes account writers, but lets reset queue.
+        select(User)
+        .where(func.lower(User.email) == email)
+        .with_for_update(key_share=True)
     )
     # Taken for a missing account too, which has no row to lock: parallel
     # guesses then see each other's count either way.

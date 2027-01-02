@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -266,6 +267,13 @@ def test_bad_grants_are_refused(shop: Shop) -> None:
     assert admin.post(invites, json=body).status_code == 422
 
 
+def test_staff_mail_switch_without_smtp_keeps_the_manual_link(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TORI_MAIL_ON", "1")
+    assert invite(shop, f"{uuid4().hex}@tori.internal")
+
+
 def test_a_mailed_link_is_not_shown(
     shop: Shop, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -273,7 +281,9 @@ def test_a_mailed_link_is_not_shown(
     admin, store = shop
     with Session(database_engine()) as db, db.begin():
         db.execute(update(OutboxJob).values(status="done"))
-    email = address()
+    monkeypatch.setenv("TORI_SMTP_CONFIGURED", "1")
+    assert invite(shop, address())
+    email = f"{uuid4().hex}@tori.internal"
     body = {"email": email, "role": "staff", "store_id": store, "reason": "x"}
     assert admin.post(invites, json=body).json() == {"link": None}
     with Session(database_engine()) as db:
@@ -308,13 +318,41 @@ def test_a_lock_ends_everything_and_an_unlock_gives_it_back(shop: Shop) -> None:
     ]
     assert [answer.status_code for answer in tried] == [401, 401]
     assert tried[0].json() == tried[1].json()
+    missing = address()
+    with Session(database_engine()) as db, db.begin():
+        assert not db.scalar(select(MailProof).where(MailProof.email == email))
+        db.execute(
+            update(OutboxJob)
+            .where(OutboxJob.status == "pending")
+            .values(next_run_at=func.clock_timestamp() + timedelta(days=1))
+        )
     forgot = [
         stranger.post("/api/auth/email/forgot", json={"email": who})
-        for who in (email, address())
+        for who in (email, missing)
     ]
     assert [answer.status_code for answer in forgot] == [202, 202]
+    assert [answer.content for answer in forgot] == [b"", b""]
     with Session(database_engine()) as db:
-        assert not db.scalar(select(MailProof).where(MailProof.email == email))
+        proofs = db.scalars(
+            select(MailProof).where(MailProof.email.in_((email, missing)))
+        ).all()
+        assert {proof.email for proof in proofs} == {email, missing}
+        assert all(
+            proof.purpose == "reset" and proof.user_id is None for proof in proofs
+        )
+        assert not db.scalar(
+            select(MailProofToken).where(
+                MailProofToken.proof_id.in_([proof.id for proof in proofs])
+            )
+        )
+    mail = FakeMailtrap()
+    assert deliver_mail(database_engine(), mail)
+    assert deliver_mail(database_engine(), mail)
+    assert not mail.messages
+    with Session(database_engine()) as db:
+        assert not db.scalar(
+            select(MailProof).where(MailProof.email.in_((email, missing)))
+        )
         reasons = db.scalars(
             select(DeskRoleChange.reason).where(DeskRoleChange.user_id == user_id)
         ).all()
