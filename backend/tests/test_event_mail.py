@@ -4,7 +4,7 @@ import os
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import pytest
@@ -217,7 +217,7 @@ def test_a_warranty_answer_is_mailed_once(checkout_data: Data) -> None:
 
 @pytest.mark.parametrize("locale", ["vi", "en"])
 def test_a_warranty_mail_follows_the_language_of_the_order(
-    checkout_data: Data, locale: str
+    checkout_data: Data, locale: Literal["vi", "en"]
 ) -> None:
     order_id, email, move = warranty_asked(checkout_data, locale)
     assert move("requested", "refused") == 200
