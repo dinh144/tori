@@ -16,7 +16,8 @@
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
         android:name=".App"
-        android:theme="@style/Theme.Tori">
+        android:theme="@style/Theme.Tori"
+        android:usesCleartextTraffic="false">
         <meta-data android:name="com.google.ar.core" android:value="optional" />
         <!-- Turning or folding the phone, or its dark theme in the evening, must not build the web checkout anew: a typed form or a running payment would be lost. -->
         <activity
