@@ -1746,7 +1746,8 @@ def test_split_delivery_one_weight_fee_and_store_scoped_dispatch(
         scoped = desk.json()
         assert [row["store_id"] for row in scoped["shipments"]] == [stores[0]]
         assert len(scoped["units"]) == 1
-        assert "total_minor" not in scoped and "net_minor" not in scoped["units"][0]
+        assert scoped["total_minor"] is None
+        assert "net_minor" not in scoped["units"][0]
         # Searched for: the first page is full of other tests' orders by now.
         found = staff.get("/api/admin/orders", params={"q": str(order_id)})
         assert [row["id"] for row in found.json()] == [str(order_id)]
@@ -1764,7 +1765,7 @@ def test_split_delivery_one_weight_fee_and_store_scoped_dispatch(
             )
             assert response.status_code == (200 if store == stores[0] else 404)
             if store == stores[0]:
-                assert "total_minor" not in response.json()
+                assert response.json().get("total_minor") is None
                 assert purposes(order_id) == ["confirm_order", "notify_shipped"]
                 retried = staff.post(
                     f"{shipment_path}/dispatch",

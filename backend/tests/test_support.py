@@ -550,7 +550,8 @@ def test_inbox_is_bounded_and_reads_in_a_fixed_number_of_queries() -> None:
         assert mine in [row["id"] for row in shown if row["assigned"]]
         assert len(own) == 50
         assert own == sorted(own, key=lambda row: str(row["created_at"]))
-        assert staff_queries <= 6 and len(statements) - staff_queries <= 6
+        # One of them looks at the session again once the account is read.
+        assert staff_queries <= 7 and len(statements) - staff_queries <= 7
         with Session(engine) as db, db.begin():
             db.execute(
                 update(SupportThread)

@@ -529,7 +529,8 @@ def booking_detail(
     detail.no_show_refund_minor = booking.net_minor - detail.no_show_fee_minor
     detail.refund_minor = refund_minor
     detail.visit = booking.policy.get("visit")
-    if booking.state == "booked":
+    # The desk shows no reminder; asking for it would be one query a row of its list.
+    if booking.state == "booked" and not staff:
         reminder = db.get(OutboxJob, visit_reminder_key(booking.id, booking.revision))
         if reminder is not None and reminder.status in ("pending", "leased"):
             detail.reminder_at = reminder.next_run_at

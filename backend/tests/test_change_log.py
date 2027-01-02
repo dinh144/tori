@@ -32,6 +32,8 @@ headers = {"Origin": origin}
 without_values = {
     "account.delete",
     "launch.photo",
+    "mail.retry",
+    "staff.two_step_reset",
     "support.claim",
     "support.reply",
     "trip.start",
