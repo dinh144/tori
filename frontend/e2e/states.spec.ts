@@ -156,7 +156,12 @@ test("staff see only the pages of their role", async ({ page, isMobile }) => {
   await page.goto("/admin/orders");
   if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
   const menu = page.getByRole("navigation", { name: "Quản trị" });
-  for (const button of await menu.getByRole("button", { expanded: false }).all()) await button.click();
+  const closed = menu.getByRole("button", { expanded: false });
+  await expect(closed).toHaveCount(5);
+  for (let left = 5; left; left--) {
+    await closed.first().click();
+    await expect(closed).toHaveCount(left - 1);
+  }
   await expect(menu.getByRole("link", { name: "Dữ liệu CSV" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Bán tại quầy" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Trả và đổi hàng" })).toBeVisible();
@@ -365,8 +370,9 @@ for (const colorScheme of ["light", "dark"] as const) test(`the open tab looks d
   await expect.poll(() => fill(0)).toBe(closed);
 });
 
-test("an icon button shows its name to a keyboard user", async ({ page }) => {
+test("an icon button shows its name to a keyboard user", async ({ page, isMobile }) => {
   await page.goto("/stores");
+  if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
   const theme = page.getByRole("switch", { name: "Giao diện tối" });
   // Astryx keeps the switch input itself invisible; the field around it shows the name.
   const name = () => theme.evaluate((node) => getComputedStyle(node.closest(".hint")!, "::after").content);
