@@ -21,10 +21,10 @@ async function signIn(page: Page, baseURL: string) {
   session = await page.context().cookies();
 }
 
-async function createPost(page: Page, baseURL: string, publish = false) {
+async function createPost(page: Page, baseURL: string, publish = false, copy = content) {
   const slug = `journal-test-${randomUUID()}`;
   const headers = { Origin: baseURL };
-  const response = await page.request.post(admin, { headers, data: { slug, ...content } });
+  const response = await page.request.post(admin, { headers, data: { slug, ...copy } });
   expect(response.status()).toBe(201);
   if (publish) {
     const publication = await page.request.post(`${admin}/${slug}/publish`, { headers, data: { revision: 1 } });
@@ -42,6 +42,56 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {
     test.use({ colorScheme: scheme, reducedMotion: "reduce" });
+
+    test("reorders both journal bodies and keeps the order after reopening", async ({ page, baseURL, hasTouch }, info) => {
+      await signIn(page, baseURL!);
+      const slug = await createPost(page, baseURL!, false, {
+        vi: { ...content.vi, body: "\nĐoạn đầu\n\n- Một\n- Hai\n\t\n " },
+        en: { ...content.en, body: "First\n\nSecond\n" },
+      });
+      await page.goto(`/admin/journal/edit/${slug}`);
+      const vietnamese = page.getByRole("list", { name: "Nội dung", exact: true });
+      const english = page.getByRole("list", { name: "Body", exact: true });
+      const first = vietnamese.getByRole("listitem").first();
+      const last = vietnamese.getByRole("listitem").last();
+      await expect(first).toContainText("Đoạn đầu");
+      await expect(first.getByRole("button", { name: "Chuyển lên đoạn 1" })).toBeDisabled();
+      await screenshot(page, info, "journal-paragraphs");
+      await first.getByRole("button", { name: "Chuyển xuống đoạn 1" }).press("Enter");
+      await expect(first.locator("p")).toHaveJSProperty("textContent", "- Một\n- Hai");
+      await expect(last).toBeFocused();
+      await expect(page.locator("[aria-live='polite']").filter({ hasText: "Đã chuyển đoạn 1 đến vị trí 2 trên 2." })).toHaveCount(1);
+
+      await english.scrollIntoViewIfNeeded();
+      const handle = await english.locator("[data-journal-handle]").first().boundingBox();
+      const destination = await english.getByText("Second", { exact: true }).boundingBox();
+      const start = { x: handle!.x + handle!.width / 2, y: handle!.y + handle!.height / 2 };
+      const end = { x: destination!.x + destination!.width / 2, y: destination!.y + destination!.height / 2 };
+      if (hasTouch) {
+        const touch = await page.context().newCDPSession(page);
+        await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [end] });
+        await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await touch.detach();
+      } else {
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(end.x, end.y, { steps: 5 });
+        await page.mouse.up();
+      }
+      await expect(english.getByRole("listitem").first()).toContainText("Second");
+      await expect(english.getByRole("listitem").last()).toBeFocused();
+      await expect(page.locator("[aria-live='polite']").filter({ hasText: "Moved paragraph 1 to position 2 of 2." })).toHaveCount(1);
+      await page.getByRole("button", { name: "Lưu bản nháp" }).click();
+      await expect(page.getByRole("status")).toHaveText("Đã lưu bản nháp.");
+      const stored = await (await page.request.get(`${admin}/${slug}`)).json();
+      expect(stored.vi.body).toBe("\n- Một\n- Hai\n\nĐoạn đầu\n\t\n ");
+      expect(stored.en.body).toBe("Second\n\nFirst\n");
+      await page.goto("/admin/journal");
+      await page.locator(`a[href='/admin/journal/edit/${slug}']`).click();
+      await expect(vietnamese.getByRole("listitem").last()).toContainText("Đoạn đầu");
+      await expect(english.getByRole("listitem").last()).toContainText("First");
+    });
 
     test("admin journal list opens from administration", async ({ page, baseURL }, info) => {
       await signIn(page, baseURL!);
