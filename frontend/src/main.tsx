@@ -240,7 +240,7 @@ function App() {
             <span className="sr-only">{copy.dark}</span>
           </label>
           <NavLink to="/account">{locale === "vi" ? "Tài khoản" : "Account"}</NavLink>
-          <SearchBar locale={locale} />
+          <SearchBar locale={locale} scanLabel={locale === "vi" ? "Quét nhãn" : "Scan a label"} />
           <NoticeBell locale={locale} />
           <CartTray locale={locale} currency={currency} />
           <PhoneMenu locale={locale} />
