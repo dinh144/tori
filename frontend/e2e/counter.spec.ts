@@ -102,6 +102,66 @@ for (const locale of ["vi", "en"] as const) test(`a clerk opens the till, scans,
   await accessible(page, "counter-counted");
 });
 
+test("emptying the basket never sends the first customer's contact with the next sale", async ({ page }) => {
+  await signIn(page, "aftercare-staff@example.test", "en");
+  const store = await closeTill(page);
+  expect((await page.request.post(`/api/admin/till/${store}`, { headers: headers(page), data: { opening_vnd: 0 } })).ok()).toBe(true);
+  await page.goto("/admin/counter");
+  const scan = page.getByLabel(words.en.scan);
+  const cart = page.getByRole("region", { name: words.en.cart });
+  const contact = cart.getByText("Customer contact (optional)");
+  const name = cart.getByLabel("Name", { exact: true });
+  const email = cart.getByLabel("Email", { exact: true });
+  const phone = cart.getByLabel("Phone", { exact: true });
+  const take = cart.getByRole("button", { name: words.en.take });
+  const addItem = async () => {
+    await scan.fill(sku);
+    await scan.press("Enter");
+    await expect(cart.getByRole("button", { name: words.en.exact })).toBeEnabled();
+  };
+  const enterFirstCustomer = async () => {
+    await contact.press("Enter");
+    await name.fill("First customer");
+    await email.fill("first@example.test");
+    await phone.fill("0123456789");
+    await cart.getByRole("button", { name: words.en.exact }).click();
+  };
+  await addItem();
+  await enterFirstCustomer();
+  await cart.getByRole("button", { name: "Empty cart" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Empty cart" }).press("Enter");
+  await addItem();
+  await contact.press("Enter");
+  for (const field of [name, email, phone]) await expect(field).toHaveValue("");
+  await expect(take).toBeDisabled();
+  await contact.press("Enter");
+  await enterFirstCustomer();
+  await cart.getByRole("button", { name: `Remove ${sku}` }).click();
+  await addItem();
+  await contact.press("Enter");
+  for (const field of [name, email, phone]) await expect(field).toHaveValue("");
+  await contact.press("Enter");
+  await enterFirstCustomer();
+  await page.reload();
+  await contact.press("Enter");
+  for (const field of [name, email, phone]) await expect(field).toHaveValue("");
+  await expect(take).toBeDisabled();
+  await name.fill("Second customer");
+  await accessible(page, "counter-new-customer");
+
+  await page.route("**/api/admin/counter/*/sales", async (route) => {
+    const { total_minor: total } = route.request().postDataJSON() as { total_minor: number };
+    await route.fulfill({ json: { order_id: "test-order", total_minor: total, received_minor: total, change_minor: 0 } });
+  });
+  await cart.getByRole("button", { name: words.en.exact }).click();
+  await take.click();
+  const posted = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/sales"));
+  await page.getByRole("alertdialog").getByRole("button", { name: words.en.yes }).press("Enter");
+  expect((await posted).postDataJSON()).toMatchObject({ name: "Second customer", email: "", phone: "" });
+  await expect(page.getByRole("heading", { name: words.en.done })).toBeFocused();
+  await closeTill(page);
+});
+
 test("without a connection the cart stays and no cash is taken; a lost answer is asked for, not sold again", async ({ page, context }) => {
   test.slow();
   await signIn(page, "aftercare-staff@example.test");

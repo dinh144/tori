@@ -35,15 +35,17 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
-test("retry and authentication cannot overlap", async ({ page }) => {
+test("a delayed /me cannot overlap sign-out, and a refused login does not restore the desk", async ({ page }) => {
   const retry = Promise.withResolvers<ReturnType<typeof reply>>();
   const logout = Promise.withResolvers<ReturnType<typeof reply>>();
   const login = Promise.withResolvers<ReturnType<typeof reply>>();
   let reads = 0;
+  let logouts = 0;
+  let logins = 0;
   await start(page, (path) => {
     if (path === "/me") return ++reads === 1 ? reply(first) : retry.promise;
-    if (path === "/logout") return logout.promise;
-    if (path === "/auth/login") return login.promise;
+    if (path === "/logout") { logouts++; return logout.promise; }
+    if (path === "/auth/login") return ++logins === 1 ? reply(null, 401) : login.promise;
     if (path === stores) return reply([]);
     throw new Error(`Unexpected request: ${path}`);
   });
@@ -55,12 +57,16 @@ test("retry and authentication cannot overlap", async ({ page }) => {
   await reconnect.click();
   await expect.poll(() => reads).toBe(2);
   await expect(signOut).toBeDisabled({ timeout: 1_000 });
+  expect(logouts).toBe(0);
   retry.resolve(reply(first));
   await signOut.click();
   await offline();
   await expect(reconnect).toBeDisabled();
   logout.resolve(reply(null, 204));
   await expect(page.getByRole("heading", { name: "Sign in to the counter" })).toBeVisible();
+  await signIn(page);
+  await expect(page.getByRole("alert")).toHaveText("Could not sign in.");
+  await expect(page.getByRole("heading", { name: "Counter sales" })).toHaveCount(0);
   await signIn(page);
   await offline();
   await expect(reconnect).toBeDisabled();
@@ -70,11 +76,12 @@ test("retry and authentication cannot overlap", async ({ page }) => {
 });
 
 for (const store of [1, 2]) test(`a clerk at store ${store} does not inherit a receipt after login`, async ({ page }) => {
+  const logout = Promise.withResolvers<ReturnType<typeof reply>>();
   let currentStore = 1;
   let receiptReads = 0;
   await start(page, (path) => {
     if (path === "/me") return reply(first);
-    if (path === "/logout") return reply(null, 204);
+    if (path === "/logout") return logout.promise;
     if (path === "/auth/login") { currentStore = store; return reply(next); }
     if (path === stores) return reply([{ id: currentStore }]);
     if (path.startsWith("/admin/till/")) return reply({ shift, past: [] });
@@ -89,6 +96,9 @@ for (const store of [1, 2]) test(`a clerk at store ${store} does not inherit a r
   await page.getByRole("link", { name: "Print receipt" }).click();
   await expect(page.getByRole("heading", { name: "Sales receipt" })).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Sales receipt" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Sign in to the counter" })).toHaveCount(0);
+  logout.resolve(reply(null, 204));
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Counter sales", exact: true })).toBeVisible({ timeout: 1_000 });
   expect(receiptReads).toBe(1);
@@ -119,7 +129,7 @@ for (const body of [{ detail: { code: "unavailable" } }, null]) {
   });
 }
 
-test("Retry leaves an unconfirmed sale for Check without replaying payment", async ({ page }) => {
+for (const recorded of [true, false]) test(`Retry does not replay a 503 payment (${recorded ? "recorded" : "not recorded"})`, async ({ page }) => {
   const salePath = "/admin/counter/1/sales";
   const mutations: string[] = [];
   await start(page, (path, method) => {
@@ -129,18 +139,27 @@ test("Retry leaves an unconfirmed sale for Check without replaying payment", asy
     if (path.startsWith("/admin/till/")) return reply({ shift, past: [] });
     if (path.startsWith("/admin/counter/1/quote?")) return reply({ total_minor: 100, units: { TEST: 100 } });
     if (path === salePath) return reply(null, 503);
-    if (path === `${salePath}/${order}`) return reply(sale);
+    if (path === `${salePath}/${order}`) return recorded ? reply(sale) : reply({ detail: { code: "sale_not_found" } }, 404);
     throw new Error(`Unexpected request: ${path}`);
   }, false);
   await page.getByRole("button", { name: "Exact cash" }).click();
+  await page.getByText("Customer contact (optional)").press("Enter");
+  await page.getByLabel("Email", { exact: true }).fill("first-customer@example.test");
   await page.getByRole("button", { name: "Take payment" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Cash received" }).click();
   const check = page.getByRole("button", { name: "Check", exact: true });
   await expect(check).toBeVisible();
+  await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Retry connection" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeEnabled();
   await expect(check).toBeVisible();
   await check.click();
-  await expect(page.getByRole("heading", { name: "Sale recorded" })).toBeVisible();
+  if (recorded) await expect(page.getByRole("heading", { name: "Sale recorded" })).toBeVisible();
+  else {
+    await expect(page.getByText(/The last sale was not recorded/).first()).toBeVisible();
+    await page.getByText("Customer contact (optional)").press("Enter");
+    await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
+    await expect(page.getByRole("button", { name: "Take payment" })).toBeDisabled();
+  }
   expect(mutations).toEqual([salePath]);
 });

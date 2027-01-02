@@ -10,7 +10,7 @@ import { Label } from "./components/ui/label";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { ConfirmButton } from "./confirm-button";
 import { CashInput } from "./cash-input";
-import { cashDigits, emptyCart, groupDigits, loadCart, maxLines, maxQuantity, saveCart, withItem, type CounterCart, type CounterItem } from "./counter-cart";
+import { cashDigits, emptyCart, groupDigits, loadCart, maxLines, maxQuantity, saveCart, withItem, withSaleCart, type CounterCart, type CounterItem } from "./counter-cart";
 import { NoNamesHint } from "./no-names-hint";
 import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -163,11 +163,14 @@ function PastShifts({ locale, shifts }: { locale: Locale; shifts: Shift[] }) {
 function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale; store: number; place: string; admin: boolean; reload: () => void; desktop: boolean }) {
   const vi = locale === "vi";
   const online = useOnline();
-  const [cart, setCart] = useState<CounterCart>(() => loadCart(place));
+  const [{ cart, received, contact }, setDraft] = useState(() => withSaleCart(undefined, loadCart(place)));
+  const setCart = useCallback((change: (cart: CounterCart) => CounterCart) => {
+    setDraft((draft) => withSaleCart(draft, change(draft.cart)));
+  }, []);
+  const setReceived = (received: string) => setDraft((draft) => ({ ...draft, received }));
+  const setContact = (contact: { name: string; email: string; phone: string }) => setDraft((draft) => ({ ...draft, contact }));
   const [price, setPrice] = useState<Price>();
   const [tries, setTries] = useState(0);
-  const [received, setReceived] = useState("");
-  const [contact, setContact] = useState({ name: "", email: "", phone: "" });
   const [asking, setAsking] = useState(false);
   const [looking, setLooking] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -181,10 +184,15 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
   useEffect(() => saveCart(place, cart), [place, cart]);
   // Two tabs show one cart: with a key each kept from before, the sale of the second would count as the first one again.
   useEffect(() => {
-    const changed = (event: StorageEvent) => { if (event.key === place) setCart(loadCart(place)); };
+    const changed = (event: StorageEvent) => {
+      if (event.key !== place && event.key !== null) return;
+      const stored = loadCart(place);
+      setAsking(false);
+      setCart(() => stored);
+    };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, [place]);
+  }, [place, setCart]);
   useEffect(() => { if (sold) done.current?.focus(); }, [sold]);
   useEffect(() => {
     if (!cart.lines.length || cart.sent || !online) return;
@@ -202,6 +210,7 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
   const paid = Number(cashDigits(received));
   const change = total === undefined || !received ? undefined : paid - total;
   const cut = !online || !!now?.lost;
+  const canPay = !cut && !busy && !cart.sent && looking === 0 && change !== undefined && change >= 0;
   const money = (value: number) => formatPrice(value, locale, "VND");
 
   // From the newest cart: a scan may have been added since the page was drawn.
@@ -212,7 +221,7 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
     // The sum changes, so the question about the cash is an old one.
     setAsking(false);
     setCart((old) => old.sent ? old : withItem(old, item));
-  }, []);
+  }, [setCart]);
   /** A scan without an answer yet: a sale now would leave its item unpaid. */
   const look = useCallback((change: 1 | -1) => {
     setLooking((count) => count + change);
@@ -221,9 +230,7 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
 
   function finish(result: Sold) {
     setSold(result);
-    setCart(emptyCart());
-    setReceived("");
-    setContact({ name: "", email: "", phone: "" });
+    setCart(emptyCart);
     setProblem("");
     reload();
   }
@@ -244,7 +251,7 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
   }
 
   async function pay() {
-    if (sending.current || total === undefined) return;
+    if (sending.current || !canPay || total === undefined) return;
     sending.current = true;
     setAsking(false);
     setBusy(true);
@@ -252,7 +259,7 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
     const sent = { ...cart, sent: true };
     // Before the request: a page closed now must still ask what became of it.
     saveCart(place, sent);
-    setCart(sent);
+    setCart(() => sent);
     try {
       finish(await request<Sold>(`/admin/counter/${store}/sales`, {
         method: "POST", headers: { "Idempotency-Key": cart.key },
@@ -261,7 +268,7 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
     } catch (failure) {
       if (failure instanceof RequestError && failure.code === "counter_sale_recorded") await check();
       else if (failure instanceof RequestError && failure.status < 500) {
-        setCart({ ...cart, sent: false });
+        setCart(() => ({ ...cart, sent: false }));
         setProblem(problemText(failure.code, locale));
         setTries((value) => value + 1);
         if (failure.code === "till_closed") reload();
@@ -298,7 +305,10 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
             <label><span className="sr-only">{vi ? "Số lượng" : "Quantity"} {line.sku}</span><NativeSelect value={line.quantity} disabled={cart.sent} onChange={(event) => { const quantity = Number(event.target.value); edit((old) => ({ ...old, lines: old.lines.map((row) => row.sku === line.sku ? { ...row, quantity } : row) })); }}>
               {Array.from({ length: maxQuantity }, (_, index) => <NativeSelectOption key={index} value={index + 1}>{index + 1}</NativeSelectOption>)}
             </NativeSelect></label>
-            <Button variant="outline" disabled={cart.sent} aria-label={`${vi ? "Bỏ" : "Remove"} ${line.sku}`} onClick={() => edit((old) => ({ ...old, lines: old.lines.filter((row) => row.sku !== line.sku) }))}>{vi ? "Bỏ" : "Remove"}</Button>
+            <Button variant="outline" disabled={cart.sent} aria-label={`${vi ? "Bỏ" : "Remove"} ${line.sku}`} onClick={() => edit((old) => {
+              const lines = old.lines.filter((row) => row.sku !== line.sku);
+              return lines.length ? { ...old, lines } : emptyCart();
+            })}>{vi ? "Bỏ" : "Remove"}</Button>
           </li>)}</ul>
           {cart.over && <p role="alert">{vi ? `${cart.over.join(", ")} không được thêm: một đơn có tối đa ${maxLines} món khác nhau, mỗi món ${maxQuantity} cái. Hãy bán phần còn lại ở đơn sau.` : `${cart.over.join(", ")} was not added: one order holds at most ${maxLines} different items and ${maxQuantity} of each. Sell the rest in another order.`}</p>}
           {cart.lines.length === maxLines && <p>{vi ? `Một đơn có tối đa ${maxLines} món khác nhau.` : `One order holds at most ${maxLines} different items.`}</p>}
@@ -306,7 +316,7 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
           {now?.problem && <p role="alert">{now.problem}</p>}
           {!!now?.discount_minor && <p>{vi ? "Giảm giá" : "Discount"} −{money(now.discount_minor)}</p>}
           <p className="counter-total" aria-live="polite">{vi ? "Tổng" : "Total"} <strong>{total === undefined ? "…" : money(total)}</strong></p>
-          <form onSubmit={(event) => { event.preventDefault(); setAsking(true); }}>
+          {!cart.sent && <form onSubmit={(event) => { event.preventDefault(); if (canPay) setAsking(true); }}>
             <div className="staff-actions">
               <CashInput locale={locale} name="received" label={vi ? "Khách đưa (₫)" : "Cash received (₫)"} value={received} setValue={setReceived} />
               <Button type="button" variant="outline" disabled={total === undefined} onClick={() => setReceived(groupDigits(String(total), locale))}>{vi ? "Đưa đủ" : "Exact cash"}</Button>
@@ -320,10 +330,10 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
               <Label>{vi ? "Điện thoại" : "Phone"}<Input type="tel" value={contact.phone} maxLength={40} autoComplete="off" onChange={(event) => setContact({ ...contact, phone: event.target.value })} /></Label>
             </details>
             <div className="staff-actions">
-              <WaitButton type="submit" busy={busy} disabled={cut || cart.sent || looking > 0 || change === undefined || change < 0} error={problem}>{vi ? "Thu tiền" : "Take payment"}</WaitButton>
-              <ConfirmButton locale={locale} disabled={busy || cart.sent} label={vi ? "Xóa giỏ" : "Empty cart"} title={vi ? "Xóa giỏ hàng này?" : "Empty this cart?"} text={vi ? "Chưa có gì được bán." : "Nothing has been sold."} onConfirm={() => { edit(emptyCart); setReceived(""); }} />
+              <WaitButton type="submit" busy={busy} disabled={!canPay} error={problem}>{vi ? "Thu tiền" : "Take payment"}</WaitButton>
+              <ConfirmButton locale={locale} disabled={busy || cart.sent} label={vi ? "Xóa giỏ" : "Empty cart"} title={vi ? "Xóa giỏ hàng này?" : "Empty this cart?"} text={vi ? "Chưa có gì được bán." : "Nothing has been sold."} onConfirm={() => edit(emptyCart)} />
             </div>
-          </form>
+          </form>}
         </>}
         {problem && !busy && <p role="alert">{problem}</p>}
       </section>
@@ -336,7 +346,7 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{vi ? "Hủy" : "Cancel"}</AlertDialogCancel>
-          <AlertDialogAction type="button" onClick={() => void pay()}>{vi ? "Đã nhận tiền" : "Cash received"}</AlertDialogAction>
+          <AlertDialogAction type="button" disabled={!canPay} onClick={() => void pay()}>{vi ? "Đã nhận tiền" : "Cash received"}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
