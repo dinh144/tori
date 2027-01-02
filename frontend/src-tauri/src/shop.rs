@@ -64,13 +64,20 @@ impl Shop {
     }
 
     fn client(origin: &str) -> Result<Self, &'static str> {
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .redirect(Policy::none())
             .cookie_store(true)
             .no_proxy()
-            .timeout(Duration::from_secs(15))
-            .build()
-            .map_err(|_| "configuration")?;
+            .timeout(Duration::from_secs(15));
+        // Installer smoke builds use an ephemeral CA for the loopback fixture.
+        if let Some(pem) = option_env!("TORI_COUNTER_SMOKE_CA") {
+            if origin != "https://127.0.0.1:18912" {
+                return Err("configuration");
+            }
+            let ca = reqwest::Certificate::from_pem(pem.as_bytes()).map_err(|_| "configuration")?;
+            builder = builder.tls_built_in_root_certs(false).add_root_certificate(ca);
+        }
+        let client = builder.build().map_err(|_| "configuration")?;
         Ok(Self { origin: origin.into(), client })
     }
 
