@@ -64,7 +64,7 @@ test("axe finds no WCAG A or AA fault in the menus, the cart tray, the chat and 
   await scan(page);
   await page.goto("/checkout");
   await page.getByRole("button", { name: "Tiếp tục" }).press("Enter");
-  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toBeFocused();
+  await expect(page.locator(".checkout-contact-errors")).toBeFocused();
   await scan(page);
 });
 
@@ -149,6 +149,7 @@ for (const path of [
     await signIn(page, baseURL!, "delivery-admin@example.test");
     await check(page, path.replace(":id", id));
     // The desk itself, not its sign-in form.
+    await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
     await expect(page.getByText("delivery-admin@example.test").first()).toBeVisible();
   });
 }
@@ -192,6 +193,7 @@ test("axe finds no WCAG A or AA fault on the staff sign-in and a staff member's 
   await check(page, "/admin");
   await signIn(page, baseURL!, "aftercare-staff@example.test");
   await check(page, "/admin/orders");
+  await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
   await expect(page.getByText("aftercare-staff@example.test").first()).toBeVisible();
 });
 

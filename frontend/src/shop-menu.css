@@ -1,13 +1,13 @@
 /* The close button is the last menu item, one step up from the first; it stands on the top line. */
-.phone-menu .phone-menu-popup:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-16); }
-.phone-menu-popup > * { grid-column: 1 / -1; }
-.phone-menu-popup > .menu-title { grid-area: 1 / 1; align-self: center; color: var(--muted); font-size: var(--small); font-weight: 600; }
-.phone-menu-popup > .menu-close { grid-area: 1 / 2; }
+.phone-menu-popup > [role="menu"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-16); }
+.phone-menu-popup > [role="menu"] > * { grid-column: 1 / -1; }
+.phone-menu-popup .menu-title { grid-area: 1 / 1; align-self: center; color: var(--muted); font-size: var(--small); font-weight: 600; }
+.phone-menu-popup .menu-close { grid-area: 1 / 2; }
 .menu-shop { display: grid; }
-.phone-menu-popup > .phone-sound { justify-content: flex-start; }
-.phone-menu-popup > .menu-shop > a:nth-child(-n+3) { font-size: 1.5rem; }
+.phone-menu-popup .phone-sound { justify-content: flex-start; }
+.phone-menu-popup .menu-shop > a:nth-child(-n+3) { font-size: 1.5rem; }
 .menu-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); column-gap: var(--space-16); margin-top: var(--space-8); border-top: 1px solid var(--line); padding-top: var(--space-8); }
-.phone-menu-popup > .menu-more > a[role] { font: inherit; }
+.phone-menu-popup .menu-more > a[role] { font: inherit; }
 
 form.search-bar { padding: var(--space-12) max(var(--edge), 50% - 26.25rem); }
 .search-bar > div.search-field { position: relative; flex: 1 1 14rem; min-width: 0; }

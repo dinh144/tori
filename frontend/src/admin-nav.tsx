@@ -1,15 +1,14 @@
 import { Boxes, ChevronDown, ClipboardList, LayoutDashboard, LifeBuoy, Menu, Package, PanelLeft, RotateCcw, Search, Settings, ShoppingBag, Store, Truck, Wrench, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router";
-import { orderCode, type Locale } from "./api";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, NavLink, useLocation } from "react-router";
+import type { Locale } from "./api";
 import { BrandLink } from "./bird-mark";
 import { Badge } from "./components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "./components/ui/breadcrumb";
-import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./components/ui/command";
 import { Sidebar, SidebarContent, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "./components/ui/sidebar";
-import { useAdminData } from "./staff-request";
+import { lazyPage, PartBoundary } from "./lazy-page";
 
-type Item = [path: string, vi: string, en: string, adminOnly?: boolean];
+export type Item = [path: string, vi: string, en: string, adminOnly?: boolean];
 
 const groups: { vi: string; en: string; items: Item[] }[] = [
   { vi: "Hằng ngày", en: "Daily", items: [
@@ -77,26 +76,25 @@ type Props = { locale: Locale; role: string | undefined; counts: Record<string, 
 
 const dailyIcons = [LayoutDashboard, ClipboardList, Store, ShoppingBag, Package, Boxes, RotateCcw, LifeBuoy];
 const groupIcons = [ShoppingBag, Wrench, Truck, Package, Settings];
-const address = (path: string) => path ? "/admin/" + path : "/admin";
+export const address = (path: string) => path ? "/admin/" + path : "/admin";
 
 export function pagesFor(role?: string) {
   if (role !== "admin" && role !== "staff") return [];
   return groups.map(group => ({ ...group, items: group.items.filter(item => role === "admin" || (!!item[0] && !item[3])) }));
 }
 
+const DeskPalette = lazyPage(async () => (await import("./desk-palette")).DeskPalette);
+
 function PageSearch({ pages, locale }: { pages: Item[]; locale: Locale }) {
   const vi = locale === "vi";
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState("");
-  const [term, setTerm] = useState("");
-  const navigate = useNavigate();
+  const [opened, setOpened] = useState(false);
   const { setOpenMobile } = useSidebar();
   const label = vi ? "Tìm trang hoặc đơn hàng" : "Find a page or order";
   function toggle(next: boolean) {
     setOpenMobile(false);
     setOpen(next);
-    setValue("");
-    setTerm("");
+    setOpened(true);
   }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -108,38 +106,13 @@ function PageSearch({ pages, locale }: { pages: Item[]; locale: Locale }) {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, [open, setOpenMobile]);
-  useEffect(() => {
-    const timer = setTimeout(() => setTerm(value.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [value]);
-  const query = open && term && term === value.trim() ? new URLSearchParams({ q: term, limit: "6" }) : null;
-  const orders = useAdminData<{ id: string; customer_name?: string; demo?: boolean }[]>(query ? "/admin/orders?" + query : null);
-  function go(path: string) {
-    toggle(false);
-    navigate(address(path));
-  }
-  const fold = (word: string) => word.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
   return <>
-    <button className="desk-search" aria-label={label} aria-keyshortcuts="Control+k Meta+k" onClick={() => toggle(true)}>
+    <button className="desk-search" aria-keyshortcuts="Control+k Meta+k" onClick={() => toggle(true)}>
       <Search aria-hidden="true" /> <span>{label}</span><kbd aria-hidden="true" />
     </button>
-    <CommandDialog open={open} onOpenChange={toggle} title={label} description={vi ? "Dùng phím mũi tên để chọn." : "Use the arrow keys to select."}>
-      <Command label={label} shouldFilter={false} className="desk-palette">
-        <CommandInput data-autofocus="" aria-label={label} placeholder={label} value={value} maxLength={320} onValueChange={setValue} />
-        <CommandList>
-          <CommandEmpty>{orders.error ? (vi ? "Không tải được đơn hàng." : "Could not load orders.") : value.trim() && !orders.data ? (vi ? "Đang tìm…" : "Searching…") : (vi ? "Không có kết quả." : "No results.")}</CommandEmpty>
-          <CommandGroup heading={vi ? "Trang" : "Pages"}>
-            {pages.filter(item => fold(item.slice(0, 3).join(" ")).includes(fold(value.trim()))).map(([path, vn, en]) =>
-              <CommandItem key={path} value={address(path)} onSelect={() => go(path)}>{vi ? vn : en}</CommandItem>)}
-          </CommandGroup>
-          {!!orders.data?.length && <CommandGroup heading={vi ? "Đơn hàng" : "Orders"}>
-            {orders.data.map(row => <CommandItem key={row.id} value={row.id} onSelect={() => go("orders/" + encodeURIComponent(row.id))}>
-              {orderCode(row.id)} {row.customer_name} {row.demo && (vi ? "Dữ liệu mẫu" : "Demo data")}
-            </CommandItem>)}
-          </CommandGroup>}
-        </CommandList>
-      </Command>
-    </CommandDialog>
+    {opened && <PartBoundary message={vi ? "Không tải được phần tìm kiếm. Hãy tải lại trang." : "The search could not load. Reload the page."}><Suspense fallback={null}>
+      <DeskPalette open={open} toggle={toggle} pages={pages} locale={locale} label={label} />
+    </Suspense></PartBoundary>}
   </>;
 }
 

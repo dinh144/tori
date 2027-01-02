@@ -44,7 +44,7 @@ test("a disabled or loading button sends nothing and says why", async ({ page })
   await expect(page.getByRole("form", { name: "open" }).getByRole("status")).toHaveCount(0);
 });
 
-test("the main action and the plain button wear Tori's colours", async ({ page }) => {
+test("the main action and the plain button wear Tori's colours", async ({ page, isMobile }) => {
   const worn = (name: string) => page.getByRole("button", { name, exact: true }).evaluate((button) => {
     const probe = document.body.appendChild(document.createElement("i"));
     const colour = (token: string) => { probe.style.color = `var(${token})`; return getComputedStyle(probe).color; };
@@ -54,8 +54,8 @@ test("the main action and the plain button wear Tori's colours", async ({ page }
   });
   expect(await worn("Gửi")).toEqual({ main: true, plain: false });
   expect(await worn("Cất bài")).toEqual({ main: false, plain: true });
-  // Only the main action is this tall.
-  expect((await page.getByRole("button", { name: "Gửi", exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(52);
+  // DESIGN.md: controls are at least 48 px high on compact screens and 44 px on desktop.
+  for (const name of ["Gửi", "Cất bài"]) expect((await page.getByRole("button", { name, exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(isMobile ? 48 : 44);
 });
 
 test("a field shows and announces its error, and a group sends each box", async ({ page }) => {

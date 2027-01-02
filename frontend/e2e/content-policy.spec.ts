@@ -73,7 +73,7 @@ test("sign-in, checkout and the workspace run under the content policy", async (
   await page.getByLabel("Email").fill("delivery-admin@example.test");
   await page.getByLabel("Mật khẩu").fill("aftercare-fixture");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await expect(page).toHaveURL(/\/admin\/orders$/);
+  await expect(page).toHaveURL(/\/admin$/);
   for (const path of ["/admin/revenue", "/admin/products", "/admin/products/giant-escape-disc-2/photos"]) await visit(page, path);
 });
 

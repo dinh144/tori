@@ -46,8 +46,11 @@ test("the basket never hides a price while a line leaves", async ({ page }) => {
   await lines.first().getByRole("button", { name: /^Xóa/ }).click();
   await expect(lines).toHaveCount(1);
   expect(await glides(page)).toBeGreaterThan(0);
-  expect(await page.locator(".cart-deal > strong").evaluate((price) => getComputedStyle(price).opacity)).toBe("1");
-  await expect(page.locator(".cart-deal > strong")).toContainText("₫");
+  // One item shows its unit price, the summary the total.
+  for (const price of [page.locator(".cart-unit-price"), page.locator("dd.cart-subtotal")]) {
+    expect(await price.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
+    await expect(price).toContainText("₫");
+  }
   expect(await fits(page)).toBe(true);
   expect(found).toEqual([]);
 });

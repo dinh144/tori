@@ -26,7 +26,10 @@ for (const locale of ["vi", "en"] as const) {
     await page.setViewportSize({ width: 390, height: 844 });
     const menu = page.getByRole("button", { name: vi ? "Mở menu" : "Open menu" });
     await menu.press("Enter");
-    const popup = page.getByRole("menu");
+    const popup = page.locator(".phone-menu-popup");
+    await expect(popup.getByRole("menu").getByRole("menuitem").last()).toHaveText(vi ? "Đóng" : "Close");
+    // A menu may hold only menu items, so the preferences stand beside it.
+    await expect(popup.getByRole("menu").locator("select, [role=switch]")).toHaveCount(0);
     await expect(popup.getByRole("combobox", { name: vi ? "Ngôn ngữ" : "Language" })).toBeVisible();
     await expect(popup.getByRole("switch")).toBeVisible();
     expect((await popup.boundingBox())!.y).toBeLessThan((await page.locator("main").boundingBox())!.y);
