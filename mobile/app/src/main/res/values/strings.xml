@@ -60,7 +60,8 @@
     <string name="pickup_from">from %1$s, %2$s</string>
     <string name="pickup_none">no open time for this item yet</string>
     <string name="delivery">Delivery</string>
-    <string name="delivery_none">no delivery area open yet</string>
+    <string name="delivery_none">Delivery dates are unavailable for this item.</string>
+    <string name="delivery_range">Estimated delivery %1$s to %2$s. Check your area at checkout.</string>
     <string name="returns">Changed your mind</string>
     <string name="returns_text">return it within 7 days of receipt, except items the workshop fitted for you</string>
     <string name="facts">Inside the bike</string>
@@ -295,10 +296,6 @@
     <string name="photo_bad">A photo could not be read. Choose another one. The request was not sent.</string>
     <string name="photo_limit">Too many photos were sent. Try again in a minute, or send the request without photos.</string>
     <string name="photo_not_sent">The photos could not be sent. The request was not sent either, try again.</string>
-    <plurals name="delivery_from">
-        <item quantity="one">ready from %1$d day, the fee depends on your area at checkout</item>
-        <item quantity="other">ready from %1$d days, the fee depends on your area at checkout</item>
-    </plurals>
     <plurals name="bikes_count">
         <item quantity="one">%1$d bike</item>
         <item quantity="other">%1$d bikes</item>

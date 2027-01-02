@@ -1,0 +1,11 @@
+appId: vn.tori.shop
+---
+- runFlow: shared/open-bike.yaml
+- scrollUntilVisible:
+    element: "(Add to cart|Thêm vào giỏ)"
+- assertVisible: "(Add to cart|Thêm vào giỏ)"
+- scrollUntilVisible:
+    element: "^(Store pickup|Nhận tại cửa hàng).*$"
+- scrollUntilVisible:
+    element: "(Book a free test ride|Đặt lịch thử xe miễn phí)"
+- assertVisible: "(Book a free test ride|Đặt lịch thử xe miễn phí)"

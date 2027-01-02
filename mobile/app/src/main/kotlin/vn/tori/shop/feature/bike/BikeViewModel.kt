@@ -67,7 +67,7 @@ class BikeViewModel(private val api: ToriApi, private val slug: String, private 
         nearbyJob?.cancel()
         mutableState.update { it.copy(nearby = Load.Loading) }
         nearbyJob = viewModelScope.launch {
-            val nearby = load { nearby(api, sku, bike = !gear) }
+            val nearby = load { nearby(api, sku, bike = !gear, locale = locale ?: "vi") }
             mutableState.update { it.copy(nearby = nearby) }
         }
     }

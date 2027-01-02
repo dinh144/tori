@@ -1,6 +1,5 @@
 package vn.tori.shop
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -96,28 +95,37 @@ class BikeTest {
     fun `parts get one name, and what the maker did not say is left out`() {
         val specs = json("""{"Khung":" Nhôm ","FRAME":"Alu","Củ đề sau":["Shimano","Altus"],"Weight":1234.5,"Phanh":null,"Bell":true,"Box":{}}""")
         assertEquals(listOf("Khung" to "Alu", "Bộ đề" to "Shimano, Altus"), mainParts(specs, true))
-        assertEquals(listOf("Khung", "FRAME", "Củ đề sau", "Weight", "Bell"), allSpecs(specs, true).map { it.first })
-        assertTrue("Weight" to "1.234,5" in allSpecs(specs, true) && "Bell" to "Yes" in allSpecs(specs, false))
+        assertEquals(listOf("Khung", "Khung", "Đề sau", "Khối lượng", "Chuông"), allSpecs(specs, true).map { it.first })
+        assertTrue("Khối lượng" to "1.234,5" in allSpecs(specs, true) && "Bell" to "Yes" in allSpecs(specs, false))
     }
 
     @Test
-    fun `pickup is the first free time a day ahead at a store that has the bike`() = runBlocking {
+    fun `pickup and delivery use the stores that have the bike and delivery honours refusals`() = runBlocking {
         answers["/api/stores"] = """[{"id":1,"code":"hcmc","name_vi":"Thành phố Hồ Chí Minh","name_en":"HCMC"},{"id":2,"code":"hanoi","name_vi":"Hà Nội","name_en":"Hanoi"}]"""
         answers["/api/stock?store=hcmc&sku=x"] = """{"entries":[{"sku":"x","available":2}]}"""
         answers["/api/stock?store=hanoi&sku=x"] = """{"entries":[]}"""
         answers["/api/pickup-slots?store_id=1"] = """[{"starts_at":"soon","available":1},{"starts_at":"2026-12-23T07:59:00Z","available":1},
             {"starts_at":"2026-12-23T09:00:00Z","available":0},{"starts_at":"2026-12-24T16:00:00+07:00","available":3}]"""
         answers["/api/pickup-slots?store_id=2"] = """[{"starts_at":"2026-12-23T08:00:00Z","available":1}]"""
-        answers["/api/zones"] = """[{"lead_days":3},{"lead_days":2}]"""
+        answers["/api/zones"] = """[{"lead_days":3,"locality":"south","store_id":1,"name_en":"South","name_vi":"Miền Nam"},
+            {"lead_days":2,"locality":"north","store_id":2,"name_en":"North","name_vi":"Miền Bắc"}]"""
+        val slower = "/api/delivery-estimate?sku=x&locality=south"
+        answers[slower] = """{"estimate":{"earliest":"2026-12-27","latest":"2026-12-30"},"refusal":null}"""
+        answers["/api/delivery-estimate?sku=x&locality=north"] = """{"refusal":"stock_unavailable","estimate":null}"""
         val now = Instant.parse("2026-12-22T08:00:00Z")
         val all = nearby(api, "x", now)
         assertEquals(listOf(2, 0), all.stores.map { it.count })
         assertEquals("hcmc" to Instant.parse("2026-12-24T09:00:00Z"), all.soonest!!.let { it.store.code to it.slot })
-        assertEquals(2, all.leadDays)
+        assertEquals("2026-12-27", all.delivery?.earliest)
+        assertEquals("2026-12-30", all.delivery?.latest)
+        answers[slower] = """{"estimate":null,"refusal":"delivery_weight_unserved"}"""
+        assertNull(nearby(api, "x", now).delivery)
+        answers[slower] = "null"
+        assertNull(nearby(api, "x", now).delivery)
 
         answers -= listOf("/api/zones", "/api/stock?store=hcmc&sku=x")
         val less = nearby(api, "x", now)
-        assertNull(less.leadDays)
+        assertNull(less.delivery)
         assertNull(less.stores[0].count)
         assertNull(less.soonest)
     }

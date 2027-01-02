@@ -13,6 +13,7 @@ import vn.tori.shop.data.StoreStock
 import vn.tori.shop.data.api.Aftercare
 import vn.tori.shop.data.api.BikeCard
 import vn.tori.shop.data.api.BikeDetail
+import vn.tori.shop.data.api.DeliveryEstimate
 import vn.tori.shop.data.api.Booking
 import vn.tori.shop.data.api.Both
 import vn.tori.shop.data.api.Cart
@@ -102,7 +103,7 @@ val bike = BikeDetail(
 
 val nearby = Nearby(
     listOf(StoreStock(stores[0], 2, Instant.parse("2026-12-28T03:00:00Z")), StoreStock(stores[1], 0, null)),
-    leadDays = 3,
+    delivery = DeliveryEstimate("2026-12-28", "2026-12-30"),
 )
 
 fun bikeState() = BikeState(Load.Ready(bike), bike.variants[0], nearby = Load.Ready(nearby))

@@ -37,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -320,7 +319,20 @@ private fun Promises(nearby: Nearby, pickupOnly: Boolean, passedLimit: Long?) {
     )
     if (passedLimit != null) Promise(R.string.pickup_only, stringResource(R.string.deposit_rule, formatVnd(passedLimit, vi)))
     else if (pickupOnly) Promise(R.string.pickup_only, stringResource(R.string.pickup_only_text))
-    else Promise(R.string.delivery, nearby.leadDays?.let { pluralStringResource(R.plurals.delivery_from, it, it) } ?: stringResource(R.string.delivery_none))
+    else {
+        val estimate = nearby.delivery
+        val earliest = estimate?.earliest?.let(::deliveryDate)
+        val latest = estimate?.latest?.let(::deliveryDate)
+        Promise(R.string.delivery, if (earliest != null && latest != null) {
+            stringResource(R.string.delivery_range, earliest, latest)
+        } else stringResource(R.string.delivery_none))
+    }
+}
+
+private fun deliveryDate(raw: String): String? = try {
+    java.time.LocalDate.parse(raw).format(java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy"))
+} catch (_: java.time.format.DateTimeParseException) {
+    null
 }
 
 @Composable

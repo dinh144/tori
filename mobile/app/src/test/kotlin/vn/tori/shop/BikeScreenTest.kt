@@ -63,7 +63,15 @@ class BikeScreenTest {
         rule.onNodeWithText("Hanoi: none").performScrollTo().assertIsDisplayed()
         // The shop's clock: 03:00 UTC is 10:00 in Ho Chi Minh City.
         rule.onNodeWithText("from Mon 28/12, 10:00, Ho Chi Minh City").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("ready from 3 days, the fee depends on your area at checkout").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Estimated delivery 28/12/2026 to 30/12/2026. Check your area at checkout.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "+vi-night")
+    fun `without an estimate delivery dates are unavailable and pickup still shows`() {
+        show(bikeState().copy(nearby = Load.Ready(nearby.copy(delivery = null))))
+        rule.onNodeWithText("Chưa có ngày giao dự kiến cho sản phẩm này.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Nhận tại cửa hàng").performScrollTo().assertIsDisplayed()
     }
 
     @Test

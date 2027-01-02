@@ -15,6 +15,16 @@
     "/api/cart": {
       "$ref": "#/components/schemas/CartView"
     },
+    "/api/delivery-estimate": {
+      "anyOf": [
+        {
+          "$ref": "#/components/schemas/ProductDelivery"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "/api/me": {
       "$ref": "#/components/schemas/Profile"
     },
@@ -147,6 +157,10 @@
       "booking_id": true
     },
     "/api/cart": {},
+    "/api/delivery-estimate": {
+      "locality": true,
+      "sku": true
+    },
     "/api/me": {},
     "/api/me/orders": {},
     "/api/orders/{order_id}": {
@@ -1806,6 +1820,51 @@
         "starts_at",
         "ready"
       ],
+      "type": "object"
+    },
+    "ProductDelivery": {
+      "properties": {
+        "estimate": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeliveryEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fee_usd_minor": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fee_vnd": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
       "type": "object"
     },
     "Profile": {

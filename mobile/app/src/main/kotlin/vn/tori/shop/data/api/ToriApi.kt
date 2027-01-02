@@ -10,6 +10,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
+import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.create
@@ -74,6 +75,9 @@ interface ToriApi {
 
     @GET("api/zones")
     suspend fun zones(): List<DeliveryZone>
+
+    @GET("api/delivery-estimate")
+    suspend fun deliveryEstimate(@Query("sku") sku: String, @Query("locality") locality: String): Response<ProductDelivery?>
 
     @GET("api/cart")
     suspend fun cart(): Cart
@@ -224,7 +228,19 @@ data class StockEntry(val sku: String, val available: Int)
 data class PickupSlot(@SerialName("starts_at") val startsAt: String, val available: Int)
 
 @Serializable
-data class DeliveryZone(@SerialName("lead_days") val leadDays: Int)
+data class DeliveryZone(
+    val locality: String,
+    @SerialName("store_id") val storeId: Int,
+    @SerialName("lead_days") val leadDays: Int,
+    @SerialName("name_vi") val nameVi: String?,
+    @SerialName("name_en") val nameEn: String?,
+)
+
+@Serializable
+data class ProductDelivery(val estimate: DeliveryEstimate? = null, val refusal: String? = null)
+
+@Serializable
+data class DeliveryEstimate(val earliest: String, val latest: String)
 
 @Serializable
 data class Cart(

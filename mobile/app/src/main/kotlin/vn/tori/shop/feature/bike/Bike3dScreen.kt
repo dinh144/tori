@@ -70,7 +70,7 @@ private fun Model(model: String, name: String, onRetry: () -> Unit, onOpenAr: ()
     val loader = rememberModelLoader(engine)
     val load = rememberModelLoadState(loader, model)
     if (load is ModelLoadState.Failed) {
-        LaunchedEffect(load) { Log.w("Tori3d", "Could not load $model", load.error) }
+        LaunchedEffect(load) { logModelLoadFailure(model) }
         ErrorWithRetry(LoadError.OFFLINE, onRetry)
         return@Column
     }
@@ -128,4 +128,9 @@ private fun ArNotice() {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+internal fun logModelLoadFailure(model: String) {
+    // Loader exceptions can contain the original URL too.
+    Log.w("Tori3d", "Could not load ${model.substringBefore('?').substringBefore('#')}")
 }
