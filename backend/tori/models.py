@@ -22,7 +22,7 @@ from sqlalchemy import (
     literal_column,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
@@ -1655,7 +1655,7 @@ class ReturnPhoto(Base):
         ForeignKey("return_claims.id"), index=True
     )
     trade_in_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("trade_ins.id"), index=True
+        ForeignKey("trade_ins.id", ondelete="CASCADE"), index=True
     )
     warranty_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("warranty_requests.id"), index=True
@@ -1703,6 +1703,8 @@ class TradeIn(Base):
     request_key: Mapped[str] = mapped_column(Text)
     bike: Mapped[str] = mapped_column(Text)
     condition: Mapped[str] = mapped_column(Text)
+    # Null without consent. An empty list means there are no findings to show.
+    photo_findings: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     status: Mapped[str] = mapped_column(Text)
     credit_vnd: Mapped[int | None] = mapped_column(BigInteger)
     note: Mapped[str | None] = mapped_column(Text)
