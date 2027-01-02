@@ -199,6 +199,7 @@ const claimText = {
     confirm: "Thêm đơn vào tài khoản",
     confirming: "Đang thêm đơn…",
     failedRequest: "Chưa gửi được yêu cầu thêm đơn. Kiểm tra email và mã đơn đầy đủ.",
+    failedConfirm: "Chưa thêm được đơn hàng. Hãy thử lại.",
     failedProof: "Không thêm được đơn hàng.",
     newProof: "Yêu cầu liên kết mới",
   },
@@ -218,6 +219,7 @@ const claimText = {
     confirm: "Link order",
     confirming: "Linking order…",
     failedRequest: "Could not request a link. Check your purchase email and full order ID.",
+    failedConfirm: "Could not link the order. Try again.",
     failedProof: "Could not link order.",
     newProof: "Request a new link",
   },
@@ -442,7 +444,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
         latestClaimCheck.current++;
         setClaimStatus("guest");
       }
-      else if (mode === "claim" && token && refused(error) === "error") setFailed("invalidClaimProof");
+      else if (mode === "claim" && token && (error === 400 || error === 422)) setFailed("invalidClaimProof");
       else if (passwordProof && (error === 400 || error === 422 && token?.length !== 43)) setFailed("invalidPasswordProof");
       else setFailed(mode !== "login" ? refused(error) : fromTradeIn && error === 429 ? "tooMany" : error === 401 ? "wrongLogin" : "failedLogin");
     } finally {
@@ -487,7 +489,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
               <p role="alert" tabIndex={-1} ref={orderStatus}>{text.failedProof}</p>
               <Button render={<Link replace to="/account/claim" />}>{text.newProof}</Button>
             </> : <form onSubmit={submit}>
-              {failed && <p role="alert">{failed === "tooMany" ? copy.tooMany : text.failedRequest}</p>}
+              {failed && <p role="alert">{failed === "tooMany" ? copy.tooMany : token ? text.failedConfirm : text.failedRequest}</p>}
               {!token && <OrderMailboxFields locale={locale} orderId={orderId} setOrderId={setOrderId} />}
               <WaitButton type="submit" busy={busy}>{token ? busy ? text.confirming : text.confirm : busy ? text.sending : text.send}</WaitButton>
             </form>}

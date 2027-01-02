@@ -17,6 +17,7 @@ const messages = {
     waiting: "Chưa thể mở thanh toán bằng thẻ. Hãy kiểm tra lại phiên này hoặc xem trạng thái đơn hàng. Không đặt lại đơn.",
     open: "Mở phiên thanh toán", retry: "Kiểm tra lại phiên thanh toán", status: "Xem trạng thái đơn hàng",
     checkout: "Thanh toán", pending: "Bạn có đơn đang chờ thanh toán", blocked: "Giỏ hiện tại chưa được đặt. Hãy xem đơn trước khi tiếp tục.",
+    checking: "Đang kiểm tra thanh toán. Đừng thanh toán lại.",
     unavailable: "Không thể mở đơn hàng. Hãy xem trạng thái đơn hàng.", total: "Tổng đơn hàng", deposit: "Đặt cọc bằng thẻ", cart: "Về giỏ hàng",
   },
   en: {
@@ -24,6 +25,7 @@ const messages = {
     waiting: "Card payment is not available yet. Check this session again or view your order status. Do not place the order again.",
     open: "Open payment session", retry: "Check payment session again", status: "View order status",
     checkout: "Checkout", pending: "You have an order awaiting payment", blocked: "Your current cart has not been ordered. Review the existing order before continuing.",
+    checking: "We’re checking your payment. Don’t pay again.",
     unavailable: "Could not open this order. View the order status.", total: "Order total", deposit: "Card deposit", cart: "Back to cart",
   },
 };
@@ -59,9 +61,8 @@ export function PendingCheckout({ orderId, locale, embedded = false }: { orderId
     <Link to="/cart" reloadDocument={embedded}>← {text.cart}</Link>
     {!embedded && <h1>{text.checkout}</h1>}
     <div role="status">
-      <p>{order && !["pending", "checking"].includes(order.state) ? text.blocked : text.pending}</p>
+      <p>{order?.state === "checking" ? text.checking : order && order.state !== "pending" ? text.blocked : text.pending}</p>
       {embedded && <p>{text.reference}: <strong>{orderId}</strong></p>}
-      {embedded && order?.state === "checking" && <p>{locale === "vi" ? "Chưa xác nhận thanh toán. Đừng thanh toán lại." : "Payment unconfirmed. Don’t pay again."}</p>}
       <p>{order ? <>{text.total} <strong>{formatPrice(order.total_minor, locale, order.currency)}</strong></> : order === null ? text.unavailable : text.loading}</p>
       {order && ["pending", "checking"].includes(order.state) && <p>{text.blocked}</p>}
     </div>

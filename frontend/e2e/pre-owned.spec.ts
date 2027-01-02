@@ -142,8 +142,15 @@ test("no pre-owned stock hides the filters, a filter without a match keeps them"
   rows = [{ name: "Xe thử", slug: "xe-thu", available: 1, from_price_vnd: 7500000, brand: null, sizes: [],
     pre_owned: { unit_code: "USED-1", condition_grade: "good", warranty_months: 6, store_id: 1 } }];
   await page.reload();
+  const bikes = main.getByRole("link", { name: "Xem xe đạp" });
+  const tradeIn = main.getByRole("link", { name: "Thu cũ đổi mới" });
+  await expect(main.getByRole("link", { name: /^Xem xe: Xe thử/ })).toBeVisible();
+  await expect(bikes).toHaveAttribute("href", "/bikes");
+  await expect(tradeIn).toHaveAttribute("href", "/account/trade-in");
   await grade.selectOption("fair");
   await expect(main.getByText("Không có xe cũ phù hợp.")).toBeVisible();
+  await expect(bikes).toBeVisible();
+  await expect(tradeIn).toBeVisible();
   await main.getByRole("button", { name: "Xóa bộ lọc" }).click();
   await expect(main.getByRole("link", { name: /^Xem xe: Xe thử/ })).toBeVisible();
 });

@@ -109,6 +109,21 @@ test("empty Android checkout has a direct cart link and no steps", async ({ page
   await expect(page.locator(".checkout-steps")).toHaveCount(0);
 });
 
+test("web checkout warns against paying again while payment is checked", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "fixture", revision: 1, usd_rate: null, lines: [], services: [], pending_order_id: "checking-order",
+  } }));
+  await page.route("**/api/orders/checking-order", (route) => route.fulfill({ json: {
+    state: "checking", currency: "USD", total_minor: 10000,
+  } }));
+  await page.goto("/checkout");
+  const status = page.getByRole("main").getByRole("status");
+  await expect(status).toContainText("We’re checking your payment. Don’t pay again.");
+  await expect(status).not.toContainText("awaiting payment");
+  await expect(page.getByRole("link", { name: "View order status" })).toBeVisible();
+});
+
 test("fills contact from the account and preserves a checkout draft", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
   let profile = { name: "Nguyễn Hà", phone: "0901234567" };
@@ -132,7 +147,7 @@ test("fills contact from the account and preserves a checkout draft", async ({ p
 async function enterContact(page: Page, checkWhitespace = false) {
   await page.goto("/cart");
   await page.getByRole("link", { name: "Tiếp tục thanh toán" }).click();
-  await expect(page.getByRole("heading", { name: "Thanh toán", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Liên hệ", exact: true })).toBeVisible();
   const name = page.getByRole("textbox", { name: "Họ và tên" });
   await page.getByRole("textbox", { name: "Email" }).fill("buyer@example.test");
   await page.getByRole("textbox", { name: "Điện thoại" }).fill("0900000000");
@@ -478,6 +493,19 @@ test("a build without a card key cannot place a card order but still places a fr
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByRole("button", { name: "Đặt đơn không cần thanh toán" }).click();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
+});
+
+test("Android checkout keeps the test-mode notice when reviewing and confirming a free order", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tori-locale", "vi");
+    sessionStorage.setItem("tori-embedded", "android");
+  });
+  await reviewPickup(page, true);
+  const disclosure = page.getByRole("main").getByText("Chế độ thử: không trừ tiền thật.", { exact: true });
+  await expect(disclosure).toBeVisible();
+  await page.getByRole("button", { name: "Đặt đơn không cần thanh toán" }).click();
+  await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
+  await expect(disclosure).toBeVisible();
 });
 
 paymentTest("a server without a card key refuses the order and lets the customer go back", async ({ page }) => {
@@ -831,20 +859,36 @@ for (const leave of ["back", "cart"] as const) {
   });
 }
 
-test("a saved discount code does not reach a checkout with workshop services only", async ({ page }) => {
+test("hidden goods choices stay out of workshop-only quotes and payment changes", async ({ page }) => {
   const services = [{ id: "fixture", service: "Tune-up", service_revision: 1, store_id: 1, starts_at: "2099-01-01T02:00:00Z", ends_at: "2099-01-01T03:00:00Z", net_vnd: 200000 }];
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
   await page.route("**/api/cart", (route) => route.fulfill({ json: { checkout_id: "fixture", revision: 3, usd_rate: null, lines: [], services } }));
-  await page.route("**/api/quotes", (route) => route.fulfill({ status: 503, json: {} }));
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: {
+    card: false, bank_transfer: true, cash_sign_in_required: false, cash_methods: [],
+  } }));
+  await page.route("**/api/quotes/preview", (route) => route.fulfill({ json: { total_minor: 200000 } }));
+  await page.route("**/api/quotes", (route) => route.fulfill({ json: {
+    checkout_id: "fixture", cart_revision: 3, quote_id: "quote", currency: "VND", expires_at: "2099-01-01T01:00:00Z",
+    total_minor: 200000, fee_minor: 0, discount_minor: 0, services: [], allocations: [], delivery_routes: [],
+    payment_method: route.request().postDataJSON().payment_method,
+  } }));
   await page.goto("/");
   await page.evaluate(() => sessionStorage.setItem("tori-checkout", JSON.stringify({ checkout_id: "fixture", draft: {
     contact: { name: "Buyer", email: "buyer@example.test", phone: "0900000000" }, ready: true, method: "pickup",
-    store: "", province: "", ward: null, address: "", codes: ["NOT-A-CODE"], slots: [], slot: "",
+    store: "1", province: "79", ward: null, address: "123 Main Street", codes: ["NOT-A-CODE"], points: "100", slots: [], slot: "7",
   } })));
   await page.goto("/checkout?step=2");
   await expect(page.getByText("NOT-A-CODE")).toHaveCount(0);
   const asked = page.waitForRequest("**/api/quotes");
+  const preview = page.waitForRequest("**/api/quotes/preview");
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
-  expect((await asked).postDataJSON().discount_codes).toEqual([]);
+  const base = { checkout_id: "fixture", revision: 3, locale: "vi", discount_codes: [] };
+  expect((await asked).postDataJSON()).toEqual(base);
+  const bank = { ...base, payment_method: "bank_transfer" };
+  expect((await preview).postDataJSON()).toEqual(bank);
+  const payment = page.waitForRequest("**/api/quotes");
+  await page.getByRole("radio", { name: /Chuyển khoản bằng mã VietQR/ }).click();
+  expect((await payment).postDataJSON()).toEqual(bank);
 });
 
 test("a checkout opened before a release needs no other file to list the provinces", async ({ page }) => {

@@ -44,10 +44,15 @@ export function PreOwnedPage({ locale, currency }: Display) {
 
   const clear = () => { setGrade(""); setStoreId(""); setInStockOnly(false); };
   const clearButton = (main: boolean) => <Button variant={main ? "default" : "ghost"} onClick={clear}>{vi ? "Xóa bộ lọc" : "Clear filters"}</Button>;
+  const onward = <div className="toolbar">
+    <Button variant="outline" render={<Link to="/bikes" />}>{vi ? "Xem xe đạp" : "Shop bikes"}</Button>
+    <Link className="link" to="/account/trade-in">{vi ? "Thu cũ đổi mới" : "Trade in your bike"}</Link>
+  </div>;
 
   return <section className="pre-owned-page" aria-label={vi ? "Xe cũ đã kiểm tra" : "Inspected pre-owned bikes"}>
     <PageHeader title={vi ? "Xe cũ đã kiểm tra" : "Inspected pre-owned bikes"}
-      description={vi ? "Xưởng Tori kiểm tra 5 hạng mục và ghi rõ tình trạng từng xe." : "Tori checks five items and records each bike’s condition."} />
+      description={vi ? "Xưởng Tori kiểm tra 5 hạng mục và ghi rõ tình trạng từng xe." : "Tori checks five items and records each bike’s condition."}
+      action={onward} />
 
     {cards === undefined && <p role="status">{vi ? "Đang tải xe cũ…" : "Loading pre-owned bikes…"}</p>}
     {!!cards?.length && <div className="pre-owned-filters">
@@ -71,10 +76,7 @@ export function PreOwnedPage({ locale, currency }: Display) {
     {cards === null && <ErrorState title={vi ? "Không tải được xe cũ." : "Couldn’t load pre-owned bikes."}
       action={<Button onClick={() => retry(attempt + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />}
     {cards === undefined && <CardShapes count={4} />}
-    {visible && !visible.length && <Nothing next={cards?.length ? clearButton(true) : <div className="toolbar">
-      <Button render={<Link to="/bikes" />}>{vi ? "Xem xe đạp" : "Shop bikes"}</Button>
-      <Link className="link" to="/account/trade-in">{vi ? "Thu cũ đổi mới" : "Trade in your bike"}</Link>
-    </div>}><span role="status">{cards?.length ? (vi ? "Không có xe cũ phù hợp." : "No matching pre-owned bikes.") : (vi ? "Hiện chưa có xe cũ mở bán." : "No pre-owned bikes are on sale right now.")}</span></Nothing>}
+    {visible && !visible.length && <Nothing next={cards?.length ? clearButton(true) : undefined}><span role="status">{cards?.length ? (vi ? "Không có xe cũ phù hợp." : "No matching pre-owned bikes.") : (vi ? "Hiện chưa có xe cũ mở bán." : "No pre-owned bikes are on sale right now.")}</span></Nothing>}
 
     {!!visible?.length && <ul className="shop-list" aria-label={vi ? "Danh sách xe cũ đã kiểm tra" : "Inspected pre-owned bikes list"}>
       {visible.map((card, index) => {

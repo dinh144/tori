@@ -307,7 +307,7 @@ test("finds a bike from home, filters the catalogue and compares two bikes", asy
   await page.goBack();
   await page.getByRole("listitem").filter({ hasText: "Giant Defy Advanced 2" }).getByRole("link", { name: "So sánh", exact: true }).click();
   const secondBike = page.getByRole("combobox", { name: "Chọn xe thứ hai" });
-  await expect(page.getByRole("table", { name: "So sánh xe đạp." })).toHaveCount(0);
+  await expect(page.getByRole("table", { name: "So sánh xe đạp." }).getByRole("columnheader", { name: "Giant Defy Advanced 2" })).toBeVisible();
   await expect(secondBike.getByRole("option", { name: "Giant Defy Advanced 2" })).toBeDisabled();
   await secondBike.focus();
   await expect(secondBike).toBeFocused();
@@ -803,7 +803,11 @@ test("comparison starts with one choice and the available demo pair", async ({ p
     expect(second.height).toBe(first.height);
     expect(second.width).toBeCloseTo(first.width, 0);
   }
-  await expect(comparison.getByRole("table")).toHaveCount(0);
+  const table = comparison.getByRole("table");
+  await expect(table.getByRole("rowheader", { name: "Giá từ" })).toBeVisible();
+  const rows = await table.getByRole("row").count();
+  await comparison.getByRole("switch", { name: "Hiện mọi thông số của hãng" }).click();
+  await expect.poll(() => table.getByRole("row").count()).toBeGreaterThan(rows);
 });
 
 test("retries only the failed comparison bike and keeps the selection", async ({ page }) => {
