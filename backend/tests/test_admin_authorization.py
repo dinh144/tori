@@ -119,6 +119,14 @@ def test_admin_authorization(
             ).status_code
             == 404
         )
+        assert (
+            admin.put(
+                "/api/admin/stores/2147483647",
+                headers=headers,
+                json={"address": "1 Main Street", "map_url": None},
+            ).status_code
+            == 404
+        )
         with Session(database_engine()) as db, db.begin():
             row = db.get(Store, store)
             assert row is not None
