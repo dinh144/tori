@@ -7,8 +7,8 @@ const stores = [{ id: 1, code: "hanoi", name_vi: "Tori Hà Nội", name_en: "Tor
 const visit = (code: string, extra: object) => ({ id: "visit", state: "booked", service_code: code, name: code, revision: 1, store_id: 2, store_name_en: "Tori HCMC", store_name_vi: "Tori TP. HCM", starts_at: slot, ends_at: "2099-06-01T08:30:00+07:00", ...extra });
 
 /** Only the API answers given here; every other request fails, so nothing reaches the network. */
-async function mock(page: Page, baseURL: string | undefined, answer: (path: string, method: string, body: unknown, headers: Record<string, string>) => object | undefined) {
-  await page.addInitScript(() => { localStorage.setItem("tori-locale", "en"); });
+async function mock(page: Page, baseURL: string | undefined, answer: (path: string, method: string, body: unknown, headers: Record<string, string>) => object | undefined, locale: "en" | "vi" = "en") {
+  await page.addInitScript((lang) => { localStorage.setItem("tori-locale", lang); }, locale);
   await page.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
   await page.route("**/api/**", (route) => {
     const request = route.request();
@@ -269,8 +269,47 @@ test("asks for a trade-in quote with a photo and sees the quoted credit", async 
   expect(asked).toEqual([{ store_id: 1, bike: "Old Trek", condition: "Scratched", photo_ids: ["photo"] }]);
 });
 
-test("store staff quote a trade-in credit", async ({ page, baseURL }, testInfo) => {
-  const row = { id: "t1", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "requested", credit_vnd: null, note: null, order_id: null, requested_at: slot, updated_at: slot, revision: 1, photo_ids: ["photo"], usable: false, customer_email: "buyer@example.test" };
+for (const [width, height, theme, locale] of [[390, 844, "light", "vi"], [390, 844, "dark", "en"], [1440, 900, "light", "en"], [1440, 900, "dark", "vi"]] as const) {
+  test(`trade-in photo consent is optional and keyboard accessible (${width}, ${theme})`, async ({ page, baseURL }, testInfo) => {
+    const bodies: unknown[] = [];
+    const vi = locale === "vi";
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await mock(page, baseURL, (path, method, body) => {
+      if (path === "/me") return { json: { email: "buyer@example.test", role: "customer" } };
+      if (path === "/me/orders" || path === "/me/trade-ins") return { json: [] };
+      if (path === "/stores") return { json: stores };
+      if (path === "/trade-in-photos") return { status: 201, json: { id: "photo" } };
+      if (path === "/trade-ins" && method === "POST") {
+        bodies.push(body);
+        return { status: 201, json: {} };
+      }
+    }, locale);
+    await page.goto("/account");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const consent = page.getByRole("checkbox", { name: vi ? /Cho phép AI xem ảnh/ : /Let AI review my photos/ });
+    await expect(consent).not.toBeChecked();
+    await expect(consent).toHaveAccessibleDescription(/Anthropic/);
+    await consent.focus();
+    await page.keyboard.press("Space");
+    await expect(consent).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: vi ? "Chọn ảnh" : "Choose photos" })).toBeFocused();
+    await page.getByLabel(vi ? "Xe cũ (hãng, mẫu, năm)" : "Old bike (brand, model, year)").fill("Old Trek");
+    await page.getByLabel(vi ? "Tình trạng" : "Condition", { exact: true }).fill("Scratched");
+    await page.getByLabel(vi ? "Ảnh xe cũ" : "Photos of the old bike").setInputFiles("e2e/sirrus.jpg");
+    const form = consent.locator("xpath=ancestor::form");
+    await expect.poll(() => form.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("trade-in-photo-consent.png") });
+    await page.getByRole("button", { name: vi ? "Gửi yêu cầu báo giá" : "Ask for a quote" }).press("Enter");
+    await expect(page.getByText(vi ? "Đã gửi yêu cầu. Báo giá của cửa hàng sẽ hiện ở đây." : "Request sent. The store's quote will show here.")).toBeVisible();
+    await expect(consent).not.toBeChecked();
+    expect(bodies).toEqual([{ store_id: 1, bike: "Old Trek", condition: "Scratched", photo_ids: ["photo"], photo_review: true }]);
+  });
+}
+
+test("store staff review the photo note and quote a trade-in credit", async ({ page, baseURL }, testInfo) => {
+  const row = { id: "t1", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "requested", credit_vnd: null, note: null, order_id: null, requested_at: slot, updated_at: slot, revision: 1, photo_ids: ["photo"], photo_findings: ["scratches", "rust", "500 VND"], usable: false, customer_email: "buyer@example.test" };
   const decided: unknown[] = [];
   await mock(page, baseURL, (path, _method, body) => {
     if (path === "/me") return { json: { role: "staff", email: "staff@example.test" } };
@@ -280,6 +319,11 @@ test("store staff quote a trade-in credit", async ({ page, baseURL }, testInfo) 
   await page.goto("/admin/trade-ins");
   await expect(page.getByText("buyer@example.test")).toBeVisible();
   await expect(page.getByRole("img", { name: "Photo 1" })).toHaveAttribute("src", "/api/admin/trade-ins/t1/photos/photo");
+  await expect(page.getByText("AI photo note")).toBeVisible();
+  await expect(page.getByText(/These observations may be wrong/)).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: /^Rust$/ })).toBeVisible();
+  await expect(page.getByText("500 VND")).toHaveCount(0);
+  await expect(page.getByLabel("Credit (VND)")).toHaveValue("");
   await page.getByLabel("Credit (VND)").fill("2000000");
   await painted(page);
   await page.screenshot({ path: testInfo.outputPath("trade-in-desk.png") });

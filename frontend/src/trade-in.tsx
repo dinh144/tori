@@ -19,6 +19,12 @@ const PreOwnedDesk = lazy(async () => ({ default: (await import("./admin-pre-own
 
 
 const states: Record<TradeIn["status"], [string, string]> = { requested: ["Waiting for a quote", "Đang chờ báo giá"], quoted: ["Quoted", "Đã báo giá"], declined: ["Declined", "Đã từ chối"] };
+const photoFindings: Record<string, [string, string]> = {
+  scratches: ["Scratches", "Vết trầy xước"],
+  rust: ["Rust", "Vết gỉ sét"],
+  worn_tyres: ["Worn tyres", "Lốp mòn"],
+  missing_parts: ["Missing parts", "Thiếu bộ phận"],
+};
 const failures: Record<string, [string, string]> = {
   trade_in_open_limit: ["You already have three requests waiting for a quote.", "Bạn đang có ba yêu cầu chờ báo giá."],
   photo_unavailable: ["A photo could not be attached. Choose the photos again.", "Không đính kèm được ảnh. Hãy chọn lại ảnh."],
@@ -78,6 +84,7 @@ export function TradeIns({ locale }: { locale: Locale }) {
   const stores = useStores();
   const [rows, setRows] = useState<TradeIn[]>();
   const [photos, setPhotos] = useState<File[]>([]);
+  const [photoReview, setPhotoReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const uploads = useRef(new Map<File, string>());
@@ -98,9 +105,9 @@ export function TradeIns({ locale }: { locale: Locale }) {
       try {
         // A photo that arrived is kept for the next try.
         for (const file of photos) if (!uploads.current.has(file)) uploads.current.set(file, await upload(file));
-        await shopRequest("/trade-ins", "POST", { store_id: Number(form.get("store")), bike: form.get("bike"), condition: form.get("condition"), photo_ids: photos.map((file) => uploads.current.get(file)) }, { "Idempotency-Key": key.current });
+        await shopRequest("/trade-ins", "POST", { store_id: Number(form.get("store")), bike: form.get("bike"), condition: form.get("condition"), photo_ids: photos.map((file) => uploads.current.get(file)), ...(photoReview && { photo_review: true }) }, { "Idempotency-Key": key.current });
         key.current = crypto.randomUUID();
-        target.reset(); setPhotos([]);
+        target.reset(); setPhotos([]); setPhotoReview(false); uploads.current.clear();
         setNotice(text("Request sent. The store's quote will show here.", "Đã gửi yêu cầu. Báo giá của cửa hàng sẽ hiện ở đây."));
         await load();
       } catch (cause) { setNotice(failure(cause, locale)); } finally { setBusy(false); }
@@ -110,9 +117,14 @@ export function TradeIns({ locale }: { locale: Locale }) {
       </NativeSelect></label>
       <label>{text("Old bike (brand, model, year)", "Xe cũ (hãng, mẫu, năm)")}<Input name="bike" required maxLength={200} /></label>
       <label>{text("Condition", "Tình trạng")}<Textarea name="condition" required maxLength={1000} /></label>
+      <p id="trade-in-photo-sharing">{text("Tori shares these photos with staff at the store reviewing your bike and the store handing over your new bike. If you opt in below, Anthropic also receives the photos with camera and location metadata removed. Photograph only the bike. Tori keeps attached photos for at most as long as the trade-in request.", "Tori chia sẻ ảnh với nhân viên ở cửa hàng kiểm tra xe cũ và cửa hàng giao xe mới. Nếu bạn đồng ý bên dưới, Anthropic cũng nhận ảnh đã xóa thông tin máy ảnh và vị trí chụp. Chỉ chụp xe đạp. Tori chỉ lưu ảnh đã đính kèm tối đa đến khi xóa yêu cầu thu cũ.")}</p>
+      <label className="flex items-start gap-2">
+        <input className="mt-1" type="checkbox" checked={photoReview} disabled={busy} aria-describedby="trade-in-photo-sharing" onChange={(event) => setPhotoReview(event.target.checked)} />
+        <span>{text("Let AI review my photos for visible wear (optional)", "Cho phép AI xem ảnh để gợi ý tình trạng hao mòn nhìn thấy (không bắt buộc)")}</span>
+      </label>
       <FileDrop accept="image/jpeg,image/png" label={text("Photos of the old bike", "Ảnh xe cũ")} button={text("Choose photos", "Chọn ảnh")} disabled={busy}
-        onFiles={(files) => setPhotos([...photos, ...files].slice(0, 3))}>{text("1 to 3 JPEG or PNG photos. Only you, this store and the store where you collect the new bike can see them.", "1 đến 3 ảnh JPEG hoặc PNG. Chỉ bạn, cửa hàng này và cửa hàng giao xe mới xem được.")}</FileDrop>
-      {photos.length > 0 && <p>{photos.map((file) => file.name).join(", ")} <Button type="button" variant="ghost" onClick={() => setPhotos([])}>{text("Remove photos", "Bỏ ảnh")}</Button></p>}
+        onFiles={(files) => setPhotos([...photos, ...files].slice(0, 3))}>{text("1 to 3 JPEG or PNG photos.", "Từ 1 đến 3 ảnh JPEG hoặc PNG.")}</FileDrop>
+      {photos.length > 0 && <p className="wrap-anywhere">{photos.map((file) => file.name).join(", ")} <Button type="button" variant="ghost" disabled={busy} onClick={() => { setPhotos([]); uploads.current.clear(); }}>{text("Remove photos", "Bỏ ảnh")}</Button></p>}
       <p role="status">{notice}</p>
       <WaitButton type="submit" busy={busy} disabled={!photos.length || !stores?.length}>{text("Ask for a quote", "Gửi yêu cầu báo giá")}</WaitButton>
     </form>
@@ -155,6 +167,11 @@ export function TradeInDesk({ locale, admin }: { locale: Locale; admin: boolean 
       {rows?.map((row) => <article key={`${row.id}:${row.revision}`} className="bike-item">
         <p>{row.customer_email}</p>
         <Details row={row} locale={locale} photo={(id) => `/api/admin/trade-ins/${row.id}/photos/${id}`} />
+        {!!row.photo_findings?.length && <div className="notice" data-tone="info">
+          <p><strong>{text("AI photo note", "Ghi chú từ AI về ảnh")}</strong></p>
+          <p>{text("These observations may be wrong. Check the photos and make your own decision.", "Nhận xét này có thể sai. Hãy kiểm tra ảnh và tự quyết định.")}</p>
+          <ul>{row.photo_findings.map((finding) => Object.hasOwn(photoFindings, finding) && <li key={finding}>{text(...photoFindings[finding])}</li>)}</ul>
+        </div>}
         {row.received_order_id && (row.resale_code && row.resale_slug ? <p className="notice" data-tone="info">
           {text("Listed for resale as", "Đã đăng bán lại với mã")} <strong>{row.resale_code}</strong> ·{" "}
           <Link className="link" to={`/bikes/${encodeURIComponent(row.resale_slug)}`}>{text("View listing", "Xem trang bán")}</Link> ·{" "}
