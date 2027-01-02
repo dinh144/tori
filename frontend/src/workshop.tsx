@@ -350,7 +350,11 @@ function AssessmentEditor({ locale, admin, refused, initial, onChange }: { local
     {quote?.work_state === "booked" && <form key={quote.version} className="workshop-panel workshop-form" onSubmit={(event) => {
       event.preventDefault(); const fields = new FormData(event.currentTarget);
       const finished = fields.has("finished");
-      if (!finished && !window.confirm(text("Pause this repair? The customer must approve a new quote before work resumes.", "Tạm dừng sửa xe? Khách cần duyệt báo giá mới trước khi xưởng làm tiếp."))) return;
+      const parts = quote.held_parts.map((part, index) => `${partIdentity(part, text)}: ${text("used", "đã dùng")} ${Number(fields.get(`used-${index}`))}/${part.quantity}`);
+      if (!window.confirm([finished
+        ? text("Finish this repair? The customer can then pay, and no new quote can be sent.", "Hoàn tất sửa xe? Sau đó khách có thể trả tiền và không gửi thêm báo giá được.")
+        : text("Pause this repair? The customer must approve a new quote before work resumes.", "Tạm dừng sửa xe? Khách cần duyệt báo giá mới trước khi xưởng làm tiếp."),
+      ...parts].join("\n"))) return;
       const used_parts = quote.held_parts.flatMap((part, index) => {
         const quantity = Number(fields.get(`used-${index}`));
         return Array.from({ length: Math.ceil(quantity / 100) }, (_, chunk) => ({ ...part, quantity: Math.min(100, quantity - chunk * 100) }));
@@ -361,7 +365,7 @@ function AssessmentEditor({ locale, admin, refused, initial, onChange }: { local
       <label>{text("Minutes worked", "Số phút đã làm")}<Input name="minutes" type="number" min={0} max={quote.minutes_remaining} defaultValue={0} required /></label>
       {quote.held_parts.length === 0 && <p>{text("No parts currently held for this work.", "Không có phụ tùng nào đang được giữ cho công việc này.")}</p>}
       {quote.held_parts.map((part, index) => <label key={JSON.stringify([part.variant_id, part.lot])}>{text("Used quantity", "Số lượng đã dùng")} · {partIdentity(part, text)} · {text("Held", "Đang giữ")} ×{part.quantity}<Input name={`used-${index}`} type="number" min={0} max={part.quantity} defaultValue={0} /></label>)}
-      <label><span><input type="checkbox" name="finished" defaultChecked /> {text("Repair finished (otherwise pause)", "Đã sửa xong (bỏ chọn để tạm dừng)")}</span></label>
+      <label><span><input type="checkbox" name="finished" /> {text("Repair finished (otherwise pause)", "Đã sửa xong (không chọn thì tạm dừng)")}</span></label>
       <WaitButton busy={busy} type="submit">{text("Record work", "Lưu công việc")}</WaitButton>
     </form>}
     {editable && <form className="workshop-panel workshop-form" onSubmit={(event) => {

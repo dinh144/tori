@@ -364,7 +364,7 @@ for (const finished of [true, false]) test(`resumed repair records work with fin
   const quote = {
     version: 5, reason: "Resume work", starts_at: "2099-06-01T09:00:00+07:00", minutes_remaining: 35, total_vnd: 150000,
     previous_accepted_version: 4, lines: [{ kind: "part", description: "Brake cable", amount_vnd: 50000, part, fit_evidence_id: 101 }],
-    added: [], removed: [], complete: true, decision: "accepted", work_state: "booked", held_parts: [], consumed_parts: [part],
+    added: [], removed: [], complete: true, decision: "accepted", work_state: "booked", held_parts: finished ? [part] : [], consumed_parts: [part],
   };
   await page.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
   let writes = 0;
@@ -375,7 +375,7 @@ for (const finished of [true, false]) test(`resumed repair records work with fin
     if (path.endsWith("/quote")) return route.fulfill({ json: quote });
     if (path.endsWith("/repair-work")) {
       writes++;
-      expect(route.request().postDataJSON()).toEqual({ version: 5, minutes_worked: 15, finished, used_parts: [] });
+      expect(route.request().postDataJSON()).toEqual({ version: 5, minutes_worked: 15, finished, used_parts: finished ? [part] : [] });
       return route.fulfill({ json: { ...quote, work_state: "paused", minutes_remaining: 20 } });
     }
     return route.fulfill({ status: 404 });
@@ -389,22 +389,22 @@ for (const finished of [true, false]) test(`resumed repair records work with fin
   await expect(page.getByText("The customer approved this version.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Parts already consumed" })).toBeVisible();
   await expect(page.getByText("Variant #41 · Lot CABLE-A · ×1", { exact: true })).toBeVisible();
-  await expect(page.getByText("No parts currently held for this work.")).toBeVisible();
-  await expect(page.getByLabel(/Used quantity/)).toHaveCount(0);
+  await expect(page.getByText("No parts currently held for this work.")).toHaveCount(finished ? 0 : 1);
+  await expect(page.getByLabel(/Used quantity/)).toHaveCount(finished ? 1 : 0);
   await page.getByLabel("Minutes worked").fill("15");
   const save = page.getByRole("button", { name: "Record work" });
   const checkbox = page.getByRole("checkbox", { name: /Repair finished/ });
-  await expect(checkbox).toBeChecked();
-  if (!finished) {
-    await checkbox.uncheck();
-    page.once("dialog", async (dialog) => {
-      expect(dialog.message()).toContain("Pause this repair?");
-      await dialog.dismiss();
-    });
-    await save.click();
-    expect(writes).toBe(0);
-    page.once("dialog", (dialog) => dialog.accept());
-  }
+  await expect(checkbox).not.toBeChecked();
+  if (finished) await checkbox.check();
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain(finished ? "Finish this repair?" : "Pause this repair?");
+    if (finished) expect(dialog.message()).toContain("Variant #41 · Lot CABLE-A: used 0/1");
+    await dialog.dismiss();
+  });
+  await save.click();
+  expect(writes).toBe(0);
+  if (finished) await page.getByLabel(/Used quantity/).fill("1");
+  page.once("dialog", (dialog) => dialog.accept());
   await save.click();
   await expect(page.getByText(/20 min remaining/)).toBeVisible();
   expect(writes).toBe(1);
@@ -436,6 +436,7 @@ for (const [locale, save, answers] of [
   });
   await page.goto("/admin/workshop/assessments");
   await page.getByRole("button", { name: /0901234567/ }).click();
+  page.on("dialog", (dialog) => dialog.accept());
   for (const answer of answers) {
     await page.getByRole("button", { name: save }).click();
     await expect(page.getByRole("alert").filter({ hasText: answer })).toBeVisible();
