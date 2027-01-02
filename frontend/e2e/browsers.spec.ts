@@ -15,7 +15,7 @@ test("the two price fields of the filter sheet stand side by side under their ti
   test.skip(!isMobile, "the sheet is for phones");
   await page.goto("/bikes");
   await page.getByRole("button", { name: /^Bộ lọc/ }).click();
-  const price = page.getByRole("dialog", { name: "Bộ lọc" }).getByRole("group", { name: "Giá (VND)" });
+  const price = page.getByRole("dialog", { name: "Lọc xe đạp" }).getByRole("group", { name: "Giá (VND)" });
   await expect(price).toBeVisible();
   const [title, from, to] = await price.evaluate((group) => [group.querySelector("legend")!, ...group.querySelectorAll("input")].map((part) => {
     const { top, bottom } = part.getBoundingClientRect();

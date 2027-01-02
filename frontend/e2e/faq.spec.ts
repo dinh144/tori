@@ -73,9 +73,9 @@ test("an empty list offers all products, the common questions and the assistant 
   await page.route("**/api/chat/stream", (route) => { asked += 1; return route.abort(); });
   await page.goto("/bikes?min_price_vnd=900000000");
   const empty = page.locator("[data-slot=empty]");
-  await expect(empty.getByRole("button", { name: "Xem tất cả" })).toBeVisible();
+  await expect(empty.getByRole("button", { name: "Xóa bộ lọc" })).toBeVisible();
   await expect(empty.getByRole("link", { name: "Câu hỏi thường gặp" })).toHaveAttribute("href", "/faq");
-  const ask = empty.getByRole("button", { name: "Hỏi trợ lý AI" });
+  const ask = empty.getByRole("button", { name: "Hỏi Tori" });
   await ask.press("Enter");
   const question = page.getByRole("dialog").getByRole("textbox", { name: "Câu hỏi cho AI" });
   await expect(question).toHaveValue(/^Xe đạp: Từ 900\.000\.000\s₫\. Tori có sản phẩm nào gần với yêu cầu này không\?$/);
@@ -94,7 +94,7 @@ test("an empty list offers all products, the common questions and the assistant 
 test("a prepared question changes with the list, a question of the visitor's own stays", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/bikes?min_price_vnd=900000000");
-  const ask = page.locator("[data-slot=empty]").getByRole("button", { name: "Hỏi trợ lý AI" });
+  const ask = page.locator("[data-slot=empty]").getByRole("button", { name: "Hỏi Tori" });
   await ask.press("Enter");
   const question = page.getByRole("dialog").getByRole("textbox", { name: "Câu hỏi cho AI" });
   await expect(question).toHaveValue(/^Xe đạp: /);
@@ -103,7 +103,7 @@ test("a prepared question changes with the list, a question of the visitor's own
   const open = (path: string) => page.evaluate((next) => { history.pushState(null, "", next); dispatchEvent(new PopStateEvent("popstate")); }, path);
   await open("/riding-gear?min_price_vnd=900000000");
   await expect(page.getByRole("heading", { level: 1, name: "Đồ đi xe" })).toBeVisible();
-  await ask.press("Enter");
+  await page.locator("[data-slot=empty]").getByRole("button", { name: "Hỏi trợ lý AI" }).press("Enter");
   await expect(question).toHaveValue(/^Đồ đi xe: /);
   await question.fill("Mũ nào hợp với trẻ em?");
   await page.keyboard.press("Escape");

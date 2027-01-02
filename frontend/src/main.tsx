@@ -101,12 +101,10 @@ function FitPrompt({ locale, children }: { locale: Locale; children: string }) {
     <span className="sr-only">{locale === "vi" ? "Tìm cỡ xe" : "Find my fit"}</span></Link>;
 }
 
-// One bike per type stands on the wheel of the list, smallest to largest load.
-// The names here show until the shop's own category names arrive.
 const bikeGroups = [
-  ["kids", "trek-precaliber-20-7-speed", "Trẻ em", "Kids"], ["city", "trek-fx-2-gen-4", "Thành phố", "City"], ["road", "giant-defy-advanced-2", "Đường trường", "Road"],
-  ["gravel", "canyon-grizl-6", "Đường sỏi", "Gravel"], ["mtb", "giant-talon-1", "Địa hình", "Trail"], ["folding", "brompton-c-line-4-speed", "Xe gấp", "Folding"],
-  ["e-bike", "canyon-precede-on-comfort-5", "Xe điện", "E-bike"],
+  ["kids", "Trẻ em", "Kids"], ["city", "Thành phố", "City"], ["road", "Đường trường", "Road"],
+  ["gravel", "Đường sỏi", "Gravel"], ["mtb", "Địa hình", "Trail"], ["folding", "Xe gấp", "Folding"],
+  ["e-bike", "Xe điện", "E-bike"],
 ];
 
 function Catalogue({ locale, currency }: Display) {
@@ -116,16 +114,18 @@ function Catalogue({ locale, currency }: Display) {
   const categories = useResource(useCallback((signal) => getBikeCategories(locale, signal), [locale]));
   const names = categories.status === "ready" ? categories.data : [];
   const groups = [
-    ...bikeGroups.map(([key, cutout, nameVi, nameEn]) => ({ key, cutout, name: names.find(({ code }) => code === key)?.name ?? (vi ? nameVi : nameEn) })),
+    ...bikeGroups.map(([key, nameVi, nameEn]) => ({ key, cutout: "", name: names.find(({ code }) => code === key)?.name ?? (vi ? nameVi : nameEn) })),
     ...names.filter(({ code }) => !bikeGroups.some(([key]) => key === code)).map(({ code, name }) => ({ key: code, cutout: "", name })),
   ];
-  return <ProductList title={vi ? "Khám phá xe đạp." : "Shop bikes."} groupBy="category" load={load} locale={locale} currency={currency}
+  return <ProductList title={vi ? "Xe đạp" : "Bikes"} groupBy="category" load={load} locale={locale} currency={currency}
     groups={groups}
+    bikes={{
+      fit: <FitPrompt locale={locale}>{vi ? "Bạn cần giúp chọn cỡ xe?" : "Need help choosing which size to filter for?"}</FitPrompt>,
+      preOwned: <Link to="/pre-owned" className="link">{vi ? "Xe cũ đã kiểm tra" : "Inspected pre-owned bikes"}</Link>,
+    }}
     stockLabel={vi ? "Còn hàng" : "In stock"} count={(items) => vi ? `${items} xe` : `${items} ${items === 1 ? "bike" : "bikes"}`} stock={messages[locale].stock} show={vi ? "Xem xe" : "Show bikes"}
-    path={({ slug }) => `/bikes/${encodeURIComponent(slug)}`} tag={({ category, category_name, pre_owned }) => pre_owned ? `${vi ? "Xe cũ đã kiểm tra" : "Inspected pre-owned"} · ${pre_owned.unit_code}` : category_name ?? category} transitionName={transitionName}
+    path={({ slug }) => `/bikes/${encodeURIComponent(slug)}`} tag={({ category, category_name, pre_owned }) => pre_owned ? `${vi ? "Xe cũ đã kiểm tra" : "Inspected pre-owned"} · ${pre_owned.unit_code}` : category_name ?? groups.find(({ key }) => key === category)?.name ?? (vi ? "Xe đạp" : "Bike")} transitionName={transitionName}
     actions={({ slug }) => <Link className="shop-compare" to={`/compare?bike=${encodeURIComponent(slug)}`}>{vi ? "So sánh" : "Compare"}</Link>}>
-    <FitPrompt locale={locale}>{vi ? "Bạn cần giúp chọn cỡ xe?" : "Need help choosing which size to filter for?"}</FitPrompt>
-    <Link to="/pre-owned" className="fit-prompt"><strong>Tori</strong><span>{vi ? "Xem riêng xe cũ đã kiểm tra" : "Browse inspected pre-owned bikes"}</span><span aria-hidden="true">↗</span><span className="sr-only">{vi ? "Xe cũ đã kiểm tra" : "Inspected pre-owned bikes"}</span></Link>
     <p><Link className="link" to="/bike-scale-demo">{vi ? "Xem xe mẫu ở kích thước thật" : "Explore a life-size demo bike"}</Link></p>
   </ProductList>;
 }

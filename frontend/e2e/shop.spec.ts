@@ -98,22 +98,19 @@ test("sorts catalogue prices and restores the choice from the address", async ({
   const open = async () => {
     if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
   };
-  await open();
-  const sort = (isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page)
-    .getByRole("combobox", { name: "Sắp xếp" });
+  const sort = page.getByRole("combobox", { name: "Sắp xếp" });
   await sort.selectOption("price_desc");
   await expect(page).toHaveURL(/sort=price_desc/);
-  if (isMobile) await page.getByRole("button", { name: /Xem xe/ }).click();
   await page.reload();
-  await open();
   await expect(sort).toHaveValue("price_desc");
   await sort.selectOption("price_asc");
   await expect(page).toHaveURL(/sort=price_asc/);
   await sort.selectOption("default");
   await expect(page).not.toHaveURL(/sort=/);
-  const filters = isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page;
+  await open();
+  const filters = isMobile ? page.getByRole("dialog", { name: "Lọc xe đạp" }) : page;
   await filters.getByRole("textbox", { name: "Giá tối đa (VND)" }).fill("1");
-  if (isMobile) await filters.getByRole("button", { name: /Xem xe/ }).click();
+  if (isMobile) await filters.getByRole("button", { name: /^Xem (?:\d+ )?xe$/ }).click();
   const empty = page.getByRole("region", { name: "Không có xe phù hợp." });
   await expect(empty).toBeVisible();
   await expect(empty.getByText(/Đang lọc theo.*Đến/)).toBeVisible();
@@ -145,13 +142,11 @@ for (const locale of ["vi", "en"] as const) {
         if (isMobile) await page.getByRole("button", { name: new RegExp(`^${filterName}`) }).click();
       };
 
-      const filters = isMobile ? page.getByRole("dialog", { name: filterName }) : page;
+      const filters = isMobile ? page.getByRole("dialog", { name: vi ? "Lọc xe đạp" : "Filter bikes" }) : page;
 
       for (const direction of ["price_desc", "price_asc"] as const) {
-        await open();
-        await filters.getByRole("combobox", { name: vi ? "Sắp xếp" : "Sort by" }).selectOption(direction);
-
-        if (isMobile) await filters.getByRole("button", { name: vi ? /Xem xe/ : /Show bikes/ }).click();
+        const sort = page.getByRole("combobox", { name: vi ? "Sắp xếp" : "Sort by" });
+        await sort.selectOption(direction);
 
         await expect(page).toHaveURL(new RegExp(`sort=${direction}`));
 
@@ -177,13 +172,7 @@ for (const locale of ["vi", "en"] as const) {
         }).toBe(true);
 
         await page.reload();
-        await open();
-
-        await expect(
-          filters.getByRole("combobox", { name: vi ? "Sắp xếp" : "Sort by" })
-        ).toHaveValue(direction);
-
-        if (isMobile) await filters.getByRole("button", { name: vi ? /Xem xe/ : /Show bikes/ }).click();
+        await expect(sort).toHaveValue(direction);
 
         await expect(list).toBeVisible();
         await expect(list).not.toHaveAttribute("aria-busy", "true");
@@ -196,7 +185,7 @@ for (const locale of ["vi", "en"] as const) {
         name: vi ? "Giá tối đa (VND)" : "Maximum price (VND)",
       }).fill("1");
 
-      if (isMobile) await filters.getByRole("button", { name: vi ? /Xem xe/ : /Show bikes/ }).click();
+      if (isMobile) await filters.getByRole("button", { name: vi ? /^Xem (?:\d+ )?xe$/ : /^Show bikes/ }).click();
 
       const empty = page.getByRole("region", {
         name: vi ? "Không có xe phù hợp." : "No matching bikes.",
@@ -224,7 +213,7 @@ for (const locale of ["vi", "en"] as const) {
   });
 }
 
-test("the list and a bike's page load the first photo before everything else", async ({ page, isMobile }) => {
+test("the list and a bike's page load the first photo before everything else", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (request) => asked.push(new URL(request.url()).pathname));
   const times = (path: string) => asked.filter((item) => item === path).length;
@@ -233,9 +222,7 @@ test("the list and a bike's page load the first photo before everything else", a
   await expect(cards.nth(1)).toHaveAttribute("fetchpriority", "high");
   await expect(cards.nth(1)).toHaveAttribute("loading", "eager");
   await expect(cards.nth(2)).toHaveAttribute("loading", "lazy");
-  const wheel = page.locator('img[fetchpriority="low"]');
-  await expect(wheel).toHaveCount(7);
-  if (isMobile) for (const photo of await wheel.all()) await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.currentSrc)).toContain("-280.webp");
+  await expect(page.getByRole("group", { name: "Loại sản phẩm" }).locator("img")).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   // Once, early: the filters take their sizes from the same answer.
   expect(times("/api/bikes")).toBe(1);
@@ -296,10 +283,10 @@ test("finds a bike from home, filters the catalogue and compares two bikes", asy
   } else {
     await page.getByRole("link", { name: "Xe đạp", exact: true }).click();
   }
-  await expect(page.getByRole("heading", { name: "Khám phá xe đạp." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Xe đạp" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Giant Escape Disc 2" })).toBeVisible();
   const filtersTrigger = page.getByRole("button", { name: /^Bộ lọc/ });
-  const filtersSheet = page.getByRole("dialog", { name: "Bộ lọc" });
+  const filtersSheet = page.getByRole("dialog", { name: "Lọc xe đạp" });
   if (isMobile) {
     await filtersTrigger.click();
     await expect(filtersSheet).toBeVisible();
@@ -308,7 +295,7 @@ test("finds a bike from home, filters the catalogue and compares two bikes", asy
   await filters.getByRole("button", { name: "Đường trường", exact: true }).click();
   await filters.getByRole("checkbox", { name: "Còn hàng" }).check();
   if (isMobile) {
-    await filters.getByRole("button", { name: "Xem xe" }).click();
+    await filters.getByRole("button", { name: /^Xem (?:\d+ )?xe$/ }).click();
     await expect(filtersSheet).toBeHidden();
     await expect(filtersTrigger).toHaveAccessibleName("Bộ lọc (2)");
     await expect(filtersTrigger).toBeFocused();
@@ -377,15 +364,15 @@ test("gets a fit result and switches from Vietnamese VND to English USD", async 
   const menu = page.locator("#phone-menu-trigger");
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
-  await expect(page.getByRole("heading", { name: "Shop bikes." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bikes" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Giant Escape Disc 2" })).toBeVisible();
-  await expect(page.getByText("USD pricing is unavailable.").first()).toBeVisible();
+  await expect(page.getByText("USD unavailable. Prices shown in VND.")).toBeVisible();
 });
 
 test("opens riding gear with the keyboard under reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  const action = page.getByRole("link", { name: "Xem đồ đi xe", exact: true });
+  const action = page.getByRole("navigation", { name: "Danh mục cửa hàng" }).getByRole("link", { name: "Đồ đi xe", exact: true });
   await expect(action).toHaveAttribute("href", "/riding-gear");
   for (let tab = 0; tab < 40; tab++) {
     await page.keyboard.press("Tab");
@@ -467,9 +454,9 @@ test("shows the admin sign-in to a logged-out visitor", async ({ page }) => {
 
 const publicPageGroups = {
   "home and catalogue": [
-    ["/", "Lên xe là đi."],
+    ["/", "Ngồi lên xe, phố chậm lại."],
     ["/bench", "Ráp thử phụ kiện"],
-    ["/bikes", "Khám phá xe đạp."],
+    ["/bikes", "Xe đạp"],
     ["/missing", "Không tìm thấy trang."],
   ],
   "road, city and mountain bikes": [
@@ -541,7 +528,7 @@ for (const theme of ["light", "dark"] as const) {
     if (isMobile) {
       await filtersTrigger.focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("dialog", { name: "Bộ lọc" })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "Lọc xe đạp" })).toBeVisible();
     }
     const road = page.getByRole("button", { name: "Đường trường", exact: true });
     await road.focus();
@@ -896,4 +883,84 @@ test("keeps named sample views and zoom after the model fails", async ({ page })
   await expect(page.getByRole("status").filter({ hasText: "Không tải được mô hình 3D" })).toBeVisible();
   await page.getByRole("button", { name: "Phóng to ảnh" }).press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("aligns bike prices and keeps favourite controls outside the photos", async ({ page, isMobile }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bikes");
+  const list = page.getByRole("list", { name: "Xe đạp" });
+  await expect(list).not.toHaveAttribute("aria-busy", "true");
+  const bikes = list.getByRole("listitem");
+  const prices = await bikes.locator(".shop-tile > strong").evaluateAll((nodes, count) =>
+    nodes.slice(0, count).map((node) => node.getBoundingClientRect().top), isMobile ? 2 : 4);
+  expect(prices).toHaveLength(isMobile ? 2 : 4);
+  expect(new Set(prices).size).toBe(1);
+  expect(prices[0]).toBeLessThan(isMobile ? 844 : 900);
+  const first = bikes.first();
+  await expect(first.getByRole("link", { name: /^Xem xe Brompton/ })).toBeVisible();
+  const heart = first.getByRole("button", { name: /^Yêu thích:/ });
+  const photo = first.locator(".shop-photo");
+  expect((await heart.boundingBox())!.y + (await heart.boundingBox())!.height).toBeLessThanOrEqual((await photo.boundingBox())!.y);
+  await heart.click();
+  await expect(page).toHaveURL(/\/account\/login$/);
+});
+
+test("keeps VND prices when USD is unavailable and refuses unverified prices", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/bikes?*", async (route) => {
+    const response = await route.fetch();
+    const rows = await response.json();
+    await route.fulfill({ response, json: rows.map((row: { slug: string; from_price_vnd: number | null }) => ({
+      ...row, category_name: undefined, from_price_usd_minor: null,
+      from_price_vnd: row.slug === "giant-defy-advanced-2" ? null : row.from_price_vnd,
+    })) });
+  });
+  await page.goto("/bikes");
+  await expect(page.getByText("USD unavailable. Prices shown in VND.", { exact: true })).toBeVisible();
+  const list = page.getByRole("list", { name: "Bikes" });
+  await expect(list.locator(".shop-tile > strong").first()).toContainText("VND");
+  const defy = list.getByRole("listitem").filter({ has: page.getByRole("link", { name: "View bike Giant Defy Advanced 2" }) });
+  await expect(defy).toContainText("Road");
+  await expect(defy).toContainText("Price unverified");
+  await expect(defy.locator("[data-in]")).toHaveCount(0);
+});
+
+test("separates bike sizes, keeps live choices and retries a refused request", async ({ page, isMobile }) => {
+  await page.goto("/bikes");
+  const trigger = page.getByRole("button", { name: /^Bộ lọc/ });
+  if (isMobile) await trigger.press("Enter");
+  const filters = isMobile ? page.getByRole("dialog", { name: "Lọc xe đạp" }) : page.getByRole("complementary", { name: "Lọc xe đạp" });
+  const frame = filters.getByRole("group", { name: "Cỡ khung" });
+  const bar = filters.getByRole("group", { name: "Độ cao tay lái" });
+  const high = bar.getByRole("button", { name: "Cao" });
+  await expect(frame.getByRole("button", { name: "58" })).toBeVisible();
+  await expect(frame.getByRole("button", { name: "Cao" })).toHaveCount(0);
+  await high.press("Space");
+  await expect(high).toHaveAttribute("aria-pressed", "true");
+  await frame.getByRole("button", { name: "58" }).press("Space");
+  await expect(high).toHaveAttribute("aria-pressed", "false");
+  await expect(page).toHaveURL(/size=58/);
+  const min = filters.getByRole("textbox", { name: "Giá từ (VND)" });
+  const max = filters.getByRole("textbox", { name: "Giá tối đa (VND)" });
+  await min.fill("5000000");
+  await max.fill("1");
+  await expect(filters.getByRole("alert")).toHaveText("Giá từ đang cao hơn giá tối đa.");
+  if (isMobile) {
+    await expect(filters.getByRole("button", { name: "Xem xe", exact: true })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  }
+  await expect(page.locator("#bike-results [role=status]")).toHaveText("");
+  await expect(page).toHaveURL(/size=58.*max_price_vnd=1/);
+  const failing = "**/api/bikes?*max_price_vnd=100000000*";
+  await page.route(failing, (route) => route.fulfill({ status: 503, json: {} }));
+  if (isMobile) await trigger.click();
+  await max.fill("100000000");
+  if (isMobile) await filters.getByRole("button", { name: "Đóng" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Không lọc được xe.");
+  await page.unroute(failing);
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Xe đạp" })).toBeVisible();
+  await expect(page).toHaveURL(/size=58.*max_price_vnd=100000000/);
 });

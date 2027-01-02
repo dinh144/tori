@@ -13,8 +13,8 @@ async function views(page: Page, origin: string, slug: string) {
 }
 
 const names = {
-  vi: { sort: "Sắp xếp", popular: "Phổ biến nhất", filters: "Bộ lọc", drop: "Bỏ lọc: Phổ biến nhất" },
-  en: { sort: "Sort by", popular: "Most popular", filters: "Filters", drop: "Remove filter: Most popular" },
+  vi: { sort: "Sắp xếp", popular: "Phổ biến nhất", drop: "Bỏ lọc: Phổ biến nhất" },
+  en: { sort: "Sort by", popular: "Most popular", drop: "Remove filter: Most popular" },
 };
 
 for (const [locale, path, slug] of [
@@ -23,7 +23,7 @@ for (const [locale, path, slug] of [
   // A helmet: the list joins several kinds, and accessories come first in it.
   ["en", "/riding-gear", "fizik-kudo-mips"],
 ] as const) {
-  test(`puts what people look at first on ${path} in ${locale}, by keyboard and in dark mode`, async ({ page, baseURL, isMobile }) => {
+  test(`puts what people look at first on ${path} in ${locale}, by keyboard and in dark mode`, async ({ page, baseURL }) => {
     await views(page, baseURL!, slug);
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
     await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
@@ -33,11 +33,7 @@ for (const [locale, path, slug] of [
     await expect(first).toBeVisible();
     await expect(first).not.toHaveAttribute("href", new RegExp(`/${slug}$`));
 
-    // The gear lists keep the sort order beside the filter button.
-    const inSheet = isMobile && path === "/bikes";
-    if (inSheet) await page.getByRole("button", { name: new RegExp(`^${copy.filters}`) }).click();
-    const place = inSheet ? page.getByRole("dialog", { name: copy.filters }) : page;
-    const sort = place.getByRole("combobox", { name: copy.sort });
+    const sort = page.getByRole("combobox", { name: copy.sort });
     await sort.focus();
     await page.keyboard.press("ArrowDown");
     await expect(sort).toHaveValue("popular");
@@ -47,7 +43,6 @@ for (const [locale, path, slug] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     const { violations } = await new AxeBuilder({ page }).include(".catalogue-sort").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(violations.map(({ id }) => id)).toEqual([]);
-    if (inSheet) await page.keyboard.press("Escape");
 
     await expect(first).toHaveAttribute("href", new RegExp(`/${slug}$`));
     await page.reload();

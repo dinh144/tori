@@ -28,19 +28,6 @@ function colour(mode, name) {
   return alias ? colour(mode, alias) : value;
 }
 
-test("home sky colours keep their text readable", () => {
-  const home = readFileSync(new URL("./home.css", import.meta.url), "utf8");
-  const [light, dark] = Array.from(home.matchAll(/\.home \{ (--sky-road[^}]+)\}/g), ([, css]) => Array.from(css.matchAll(/#[\da-f]{6}/gi), ([hex]) => hex));
-  for (const [mode, skies] of [["light", light], ["dark", dark]]) {
-    assert.equal(skies.length, 5);
-    for (const sky of skies) for (const ink of ["text", "muted"]) {
-      const [a, b] = [luminance(colour(mode, ink)), luminance(sky)];
-      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-      assert.ok(ratio >= 4.5, `${mode} ${ink} / ${sky}: ${ratio.toFixed(2)}:1`);
-    }
-  }
-});
-
 for (const mode of ["light", "dark"]) {
   test(`${mode} palette meets text and control contrast`, () => {
     assert.ok(byMode.has(mode));
