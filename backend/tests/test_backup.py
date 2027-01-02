@@ -26,11 +26,12 @@ empty_database = demo_helpers.empty_database
 # Both name network addresses, or help to. No backup may keep them.
 PRIVATE = {"assistant_address_keys", "login_limits"}
 
-# Called as: docker compose --env-file ENV -f FILE COMMAND ...
+# Called as: docker --log-level=error compose --env-file ENV -f FILE COMMAND ...
 FAKE_COMPOSE = r"""#!/usr/bin/env bash
 set -euo pipefail
-shift 5
+shift 6
 case $1 in
+config) ;;
 exec)
     exec "$REAL_DOCKER" run --rm -i --network host -e PGPORT -e POSTGRES_DB \
         -e POSTGRES_USER -e POSTGRES_PASSWORD "$POSTGRES_IMAGE" "${@:4}" ;;

@@ -25,7 +25,14 @@ if [[ $2 == --live ]]; then
     file=$state/releases/$release/compose.prod.yaml
 fi
 compose() {
-    TORI_RELEASE=$release docker compose --env-file "${TORI_ENV_FILE:-.env.prod}" -f "$file" "$@"
+    local -x TORI_RELEASE=$release
+    local command=(docker --log-level=error compose --env-file "${TORI_ENV_FILE:-.env.prod}" -f "$file")
+    # Compose can quote a piece of a secret when it reads the file, so it does that unseen first.
+    if ! "${command[@]}" config --quiet </dev/null >/dev/null 2>&1; then
+        echo "Docker Compose cannot read ${TORI_ENV_FILE:-.env.prod}: look for an unmatched quote or an empty required value." >&2
+        return 1
+    fi
+    "${command[@]}" "$@"
 }
 stamp=$(date -u +%Y%m%d%H%M%S)
 database=$2

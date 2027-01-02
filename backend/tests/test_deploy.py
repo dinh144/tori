@@ -137,7 +137,15 @@ def test_the_deploy_entry_works_in_a_fresh_clone(
     github.mkdir()
     git(github, "init", "-q", "-b", "main")
     deploy = github / "deploy.sh"
-    deploy.write_text('#!/bin/sh\necho "deployed $1"\n')
+    deploy.write_text(
+        """#!/bin/sh
+echo 'time="now" level=warning msg="The \\"hunter2\\" variable is not set."'
+echo 'failed to read /srv/tori/.env.prod: line 2: unterminated quoted value "hunter2'
+echo 'failed to read /srv/tori/.env.prod: Invalid template: "${hunter2"'
+echo 'Docker Compose cannot read /srv/tori/.env.prod: look for an unmatched quote.'
+echo "deployed $1"
+"""
+    )
     deploy.chmod(0o755)
     git(github, "add", ".")
     git(github, "commit", "-qm", "one")
@@ -161,7 +169,9 @@ def test_the_deploy_entry_works_in_a_fresh_clone(
 
     done = script(entry, tip)
     assert done.returncode == 0, done.stderr
-    assert done.stdout == "deployed origin/main\n"
+    reason, last = done.stdout.splitlines()
+    assert reason.startswith("Docker Compose cannot read")
+    assert last == "deployed origin/main"
     assert git(server, "rev-parse", "HEAD", "origin/main").split() == [tip, tip]
     # The next run uses these files, so they are the new ones too.
     assert (server / "new").exists()
@@ -228,7 +238,7 @@ def test_a_deployment_that_fails_before_the_switch_brings_the_services_back(
     build:*" build api web") exit 1;;
     blank:*" config mail-worker") echo "      TORI_SMTP_HOST: ' '";;
     # Compose quotes the line it cannot read, and then refuses every command.
-    malformed:compose*) echo 'unterminated quoted value "hunter2'; echo hunter2 >&2; exit 1;;
+    malformed:*compose*) echo 'unterminated quoted value "hunter2'; echo hunter2 >&2; exit 1;;
 esac
 """
     )
@@ -245,6 +255,31 @@ esac
         assert "hunter2" not in done.stdout + done.stderr
 
 
+def test_a_deployment_never_shows_a_piece_of_a_secret(
+    script: Script, tmp_path: Path, commit: str
+) -> None:
+    """A value with a dollar sign, in a file that someone breaks during the build."""
+    (tmp_path / "state" / "active").write_text(f"{commit}\nold\n")
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(
+        docker.read_text()
+        + """broken=$(sed '$d' "$CALLS" | grep -c ' build copilot$')
+case "$*" in
+    *compose*) [ "$broken" = 0 ] || { echo 'unterminated quoted value "hunter2' >&2; exit 1; };;
+esac
+case "$*" in
+    --log-level=error*) ;;
+    *compose*) echo 'level=warning msg="The \\"hunter2\\" variable is not set."' >&2;;
+esac
+"""
+    )
+    done = script(root / "deploy.sh", commit)
+    assert done.returncode == 1
+    assert "hunter2" not in done.stdout + done.stderr
+    assert "cut at a dollar sign" in done.stderr
+    assert "Docker Compose cannot read" in done.stderr
+
+
 def test_a_rollback_with_a_malformed_environment_file_stops_nothing(
     script: Script, tmp_path: Path
 ) -> None:
@@ -254,7 +289,7 @@ def test_a_rollback_with_a_malformed_environment_file_stops_nothing(
     (migrations / "f_two_step.py").touch()
     docker = tmp_path / "bin" / "docker"
     docker.write_text(
-        docker.read_text() + 'case "$*" in compose*) echo hunter2 >&2; exit 1;; esac\n'
+        docker.read_text() + 'case "$*" in *compose*) echo hunter2 >&2; exit 1;; esac\n'
     )
     done = script(root / "rollback.sh")
     assert done.returncode == 1

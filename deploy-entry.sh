@@ -29,6 +29,9 @@ trap '' HUP
 log=.tori-deploy/actions-deploy.log
 status=0
 ./deploy.sh origin/main >"$log" 2>&1 || status=$?
+# The output ends in a public log: leave out what Compose says about the environment file,
+# because it can quote a piece of a secret.
+unsafe='level=warning|variable is not set|failed to read .*env|unterminated quoted|missing a value|invalid (template|interpolation)|in variable name|key cannot contain'
 # Systems Manager returns only the first 24,000 characters; the end of the log matters most.
-tail -c 20000 -- "$log"
+{ LC_ALL=C grep -aEiv "$unsafe" -- "$log" || true; } | tail -c 20000
 exit "$status"
