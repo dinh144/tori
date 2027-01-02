@@ -513,6 +513,8 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
         "exported_at": now,
         "profile": {
             "email": user.email,
+            "name": user.name,
+            "phone": user.phone,
             "email_verified_at": user.email_verified_at,
             "created_at": user.created_at,
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],

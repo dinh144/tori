@@ -816,6 +816,8 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
 
     # The row stays: orders, reviews, points and votes refer to it.
     user.email = f"deleted-{user.id}@deleted.invalid"
+    user.name = None
+    user.phone = None
     user.password_hash = None
     user.email_verified_at = None
     user.active = False

@@ -149,6 +149,11 @@ class Profile(BaseModel):
     role: str
 
 
+class AccountProfile(Profile):
+    name: str | None
+    phone: str | None
+
+
 def require_origin(request: Request) -> None:
     origin = os.environ.get("APP_ORIGIN", "http://localhost:5173")
     if request.headers.get("origin") != origin:
@@ -470,8 +475,10 @@ def current_user(request: Request, response: Response, db: Database) -> User:
 
 
 @router.get("/me")
-def me(user: Annotated[User, Depends(current_user)]) -> Profile:
-    return Profile(email=user.email, role=user.role)
+def me(user: Annotated[User, Depends(current_user)]) -> AccountProfile:
+    return AccountProfile(
+        email=user.email, role=user.role, name=user.name, phone=user.phone
+    )
 
 
 @router.post("/logout", status_code=204, dependencies=[Depends(require_origin)])

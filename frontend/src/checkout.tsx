@@ -187,6 +187,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   const { cart: liveCart, refresh, notice } = useCart();
   const [draft] = useState(() => readDraft<Draft>(checkoutId));
   const [contact, setContact] = useState(draft?.contact ?? { name: "", email: "", phone: "" });
+  const changedContact = useRef(new Set<(typeof contactFields)[number]>());
   const [ready, setReady] = useState(draft?.ready ?? false);
   const [chosenMethod, setMethod] = useState(draft?.method ?? "pickup");
   const [stores, setStores] = useState<Store[]>([]);
@@ -271,10 +272,17 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     // Only members have points, trade-in credit and saved addresses; all answer a guest with 401. Cash needs the same sign-in.
     void (async () => {
       if ((await shopRequest<PaymentMethods>("/checkout/payment-methods")).cash_sign_in_required) return;
-      void shopRequest<{ email: string; role: string }>("/me")
+      void shopRequest<{ email: string; role: string; name: string | null; phone: string | null }>("/me")
         .then((user) => {
           if (!active || user.role !== "customer") return;
           setProfileEmail(user.email);
+          if (!draft) {
+            setContact((previous) => ({
+              ...previous,
+              name: changedContact.current.has("name") ? previous.name : user.name ?? "",
+              phone: changedContact.current.has("phone") ? previous.phone : user.phone ?? "",
+            }));
+          }
           return shopRequest<SavedAddress[]>("/me/addresses").then((saved) => {
             if (!active) return;
             setSavedAddresses(saved);
@@ -288,7 +296,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
       if (active) setCredits(rows.filter((row) => row.usable));
     })().catch(() => undefined);
     return () => { active = false; };
-  }, []);
+  }, [draft]);
   useEffect(() => {
     let active = true;
     void Promise.all([shopRequest<Store[]>("/stores"), shopRequest<ServedZone[]>("/zones")]).then(([locations, zones]) => {
@@ -333,6 +341,8 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   function applySavedAddress() {
     const chosen = pickedAddress;
     if (!chosen || !pickedServed) return;
+    changedContact.current.add("name");
+    changedContact.current.add("phone");
     setContact((prev) => ({
       name: chosen.recipient_name,
       email: prev.email.trim() || profileEmail,
@@ -626,6 +636,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
         {addressPicker}
         {contactFields.map((field) => <Fragment key={field}><label>{text[field]}<Input {...mark(field)} required type={field === "email" ? "email" : field === "phone" ? "tel" : "text"} autoComplete={field === "phone" ? "tel" : field}
           maxLength={{ name: 150, email: 254, phone: 40 }[field]} value={contact[field]} onChange={(event) => {
+            changedContact.current.add(field);
             const next = { ...contact, [field]: event.target.value };
             setContact(next); setReady(ready && !wrongContact(next).length); fixed(field);
           }} /></label>{hint(field)}</Fragment>)}
