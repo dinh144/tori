@@ -214,7 +214,7 @@
 
 #root { display: flex; flex-direction: column; min-height: 100dvh; }
 /* On a page that opens with the wheel, the sky runs up behind the header. */
-#root:has(.product-top, .wheel-top) { background: linear-gradient(var(--sky) 12rem, transparent 0); }
+#root:has(.product-top) { background: linear-gradient(var(--sky) 12rem, transparent 0); }
 /* The label may wrap, and icons beside it are laid out by the button itself. */
 .astryx-button > span:first-child:not([aria-hidden]), .astryx-button > span:first-child:not([aria-hidden]) > span:only-child { display: contents; }
 

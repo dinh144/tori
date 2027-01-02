@@ -38,7 +38,7 @@ export function SearchPage({ locale, currency }: Display) {
   const load = useCallback((group: string | undefined, filters: Record<string, string>, signal: AbortSignal, first?: (cards: ProductCard[]) => void) =>
     getProducts(locale, signal, { ...filters, ...(group ? { kind: group } : {}) }, first), [locale]);
   return <ProductList title={pathTitle("/search", locale)!} groupBy="kind" sizesPerGroup load={load} locale={locale} currency={currency}
-    groups={Object.entries(kindNames).map(([key, name]) => ({ key, cutout: "", name: name[locale] }))}
+    groups={Object.entries(kindNames).map(([key, name]) => ({ key, name: name[locale] }))}
     stockLabel={text.filter} count={(count) => vi ? `${count} kết quả` : `${count} ${count === 1 ? "result" : "results"}`}
     stock={(count, card) => card.kind === "bike" && vi ? `Còn ${count} xe` : text.stock(count)} show={text.show}
     path={({ kind, slug }) => `/${kind === "bike" ? "bikes" : "gear"}/${encodeURIComponent(slug)}`} tag={({ kind }) => kindNames[kind][locale]}

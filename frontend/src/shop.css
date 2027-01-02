@@ -1,37 +1,4 @@
 /* Lists, cart and comparison: shared parts of the shop. */
-main:has(> .wheel-top) { max-width: none; padding: 0 0 var(--s-5); }
-main:has(> .wheel-top) > :not(.wheel-top) {
-  width: calc(100% - 2 * var(--edge));
-  max-width: calc(var(--page) - 2 * var(--edge));
-  margin-inline: auto;
-}
-.wheel-top { position: relative; overflow: clip; background: var(--sky); }
-[data-theme="dark"] .wheel-top::before { content: ""; position: absolute; inset: 0 max(-5rem, 50% - 46rem) auto; height: calc(var(--crest) * 1.5); background: radial-gradient(closest-side, #8fa6b3, #7d95a35c 55%, #0000); }
-.wheel-items { position: relative; pointer-events: none; }
-.wheel-items > div { position: absolute; inset: 0; }
-.wheel-items img { position: absolute; max-width: none; }
-.wheel-items button, .wheel-items button[aria-pressed="true"] { position: absolute; min-height: 0; padding: 0; border: 0; border-radius: 1.2rem; background: none; color: var(--on-wheel); box-shadow: none; scale: none; pointer-events: auto; }
-.wheel-items button > span { position: absolute; left: 50%; bottom: calc(var(--band) / 2); padding: .3rem .8rem; border-radius: var(--round); font-size: var(--small); line-height: 1.2; white-space: nowrap; translate: -50% 50%; transition: background-color var(--quick), color var(--quick); }
-.wheel-items button:hover > span { box-shadow: inset 0 0 0 1.5px var(--on-wheel); }
-.wheel-items button[aria-pressed="true"] > span { background: var(--rim); color: var(--on-rim); }
-.wheel-items button:focus-visible { outline: none; }
-.wheel-items button:focus-visible > span { outline: 2px solid var(--on-wheel); outline-offset: 3px; }
-@media (prefers-reduced-motion: no-preference) {
-  .wheel-items { transition: transform .7s cubic-bezier(.33, 1, .68, 1); }
-  .wheel-items button img { transition: translate .35s var(--roll); }
-  .wheel-items button:hover img { translate: 0 -.35rem; }
-}
-.wheel-text.on-wheel { position: relative; display: grid; justify-items: center; gap: .5rem; max-width: 44rem; margin-inline: auto; padding: calc(var(--band) + 1.2rem) var(--edge) 1.6rem; background: none; text-align: center; }
-/* Room for the outermost labels and their focus ring. */
-@media (min-width: 761px) { .wheel-items[role="group"] ~ .wheel-text.on-wheel { padding-bottom: 3.2rem; } }
-/* The room above the title lies over the names on the wheel, which must stay clickable. */
-.wheel-text.on-wheel { pointer-events: none; }
-.wheel-text > * { pointer-events: auto; }
-.wheel-text :is(h1, p) { margin: 0; }
-.wheel-text h1 { font-size: clamp(2rem, 5vw, 4.4rem); }
-.wheel-text p { color: var(--on-wheel-soft); }
-@media (max-width: 760px) { .wheel-text.on-wheel { padding-top: calc(var(--band) + .8rem); } }
-
 .cart-lines { display: block; margin: 0 0 var(--s-3); padding: 0; list-style: none; border-bottom: 1px solid var(--line); }
 .cart-photo { display: grid; grid-template: 100% / 100%; place-items: center; height: 5.6rem; }
 [data-theme="dark"] .cart-photo:has(.cutout) { border-radius: var(--radius); background: radial-gradient(closest-side at 50% 55%, #8fa6b3, #7d95a33d 70%, #0000); }
@@ -54,17 +21,7 @@ main:has(> .wheel-top) > :not(.wheel-top) {
 }
 
 /* Lists */
-.list-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; padding-block: 1.1rem .4rem; }
 .list-filters-wide { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
-.catalogue-filter-primary { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.6rem; }
-/* Options from the API fill these rows without changing the space they take. */
-.catalogue-filter-choices { display: flex; align-items: start; gap: 1.6rem; height: 4rem; padding: .25rem; overflow-x: auto; white-space: nowrap; }
-.catalogue-filter-choices > * { flex-shrink: 0; }
-.catalogue-filter-choices .filter-sizes { flex-wrap: nowrap; }
-.catalogue-filter-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 15rem)); gap: .7rem 1.6rem; }
-.catalogue-filter-selects .catalogue-sort { flex-wrap: nowrap; }
-.catalogue-filter-selects .catalogue-sort:last-child { grid-column: 3; }
-.catalogue-filter-selects select { min-width: 0; }
 .list-filters-phone { display: none; }
 .filter-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .filter-sizes > span { margin-right: .4rem; font-weight: 600; }

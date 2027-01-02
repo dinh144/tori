@@ -15,12 +15,11 @@ import { priceRangeChanges } from "./price-filter";
 import { dongBound, RateCredit, usdCents } from "./rate-credit";
 import { readPrice } from "./typed-numbers";
 import { pathTitle } from "./page-title";
-import { extraPart, ReloadOrHome } from "./lazy-page";
+import { extraPart } from "./lazy-page";
 import { useReflow } from "./reflow";
 import { CardShapes, ErrorState, Nothing, PageHeader } from "./states";
 import { storeName, useStores } from "./use-stores";
 import { filterSizes, isFrameSize, isHandlebar, sizeRange } from "./variant-choices";
-import { WheelTop } from "./wheel-top";
 import "./bikes-catalogue.css";
 
 const HeartButton = extraPart(async () => (await import("./favourites")).HeartButton);
@@ -40,26 +39,26 @@ function watchSearchSheet(update: () => void) {
   return () => searchSheet.removeEventListener("change", update);
 }
 
-export type ProductGroup = { key: string; name: string; cutout: string };
+export type ProductGroup = { key: string; name: string };
 
 const text = {
   vi: {
-    loading: "Đang tải…", error: "Không thể tải sản phẩm. Chưa xác nhận được tồn kho.", empty: "Không có sản phẩm phù hợp.", hint: "Chọn trên vành để lọc theo loại.",
+    empty: "Không có sản phẩm phù hợp.",
     filters: "Bộ lọc", kind: "Loại sản phẩm", all: "Tất cả", size: "Cỡ", price: "Giá", from: "Giá từ", to: "Giá tối đa", swapped: "Giá từ đang cao hơn giá tối đa.", unread: "Hãy nhập giá bằng số, ví dụ 30.000.000 hoặc 30tr.",
     clear: "Xóa bộ lọc", drop: "Bỏ lọc", soldOut: "Hết hàng", at: "Còn hàng tại", where: "tại", above: "Từ", below: "Đến",
     sort: "Sắp xếp", defaultSort: "Mặc định", popular: "Phổ biến nhất", ascending: "Giá thấp đến cao", descending: "Giá cao đến thấp",
-    noBikes: "Không có xe phù hợp.", filtering: "Đang lọc theo", noFilters: "Hiện không có xe trong danh mục.",
-    brand: "Hãng", colour: "Màu", search: "Từ khóa", other: "Thử ít chữ hơn, tên hãng, loại hàng hoặc mã hàng (SKU).", lostBrand: (name: string) => `Bộ lọc theo hãng “${name}” không còn nữa.`,
+    noBikes: "Không có xe phù hợp.", filtering: "Đang lọc theo",
+    brand: "Hãng", colour: "Màu", search: "Từ khóa", lostBrand: (name: string) => `Bộ lọc theo hãng “${name}” không còn nữa.`,
     more: (left: number) => `Xem thêm (còn ${left})`,
     noMinimum: "Không có giá tối thiểu", noMaximum: "Không có giá tối đa",
   },
   en: {
-    loading: "Loading…", error: "Could not load products. Stock is unconfirmed.", empty: "No matching products.", hint: "Pick a type on the wheel.",
+    empty: "No matching products.",
     filters: "Filters", kind: "Type of product", all: "All", size: "Size", price: "Price", from: "Minimum price", to: "Maximum price", swapped: "The minimum price is above the maximum.", unread: "Enter the price as a number, for example 1200.",
     clear: "Clear filters", drop: "Remove filter", soldOut: "Out of stock", at: "In stock in", where: "in", above: "From", below: "Up to",
     sort: "Sort by", defaultSort: "Default", popular: "Most popular", ascending: "Price: low to high", descending: "Price: high to low",
-    noBikes: "No matching bikes.", filtering: "Current filters", noFilters: "There are currently no bikes in the catalogue.",
-    brand: "Brand", colour: "Colour", search: "Keywords", other: "Try fewer words, a brand, a type of product or a SKU.", lostBrand: (name: string) => `The brand filter “${name}” no longer exists.`,
+    noBikes: "No matching bikes.", filtering: "Current filters",
+    brand: "Brand", colour: "Colour", search: "Keywords", lostBrand: (name: string) => `The brand filter “${name}” no longer exists.`,
     more: (left: number) => `Show more (${left} left)`,
     noMinimum: "No minimum price", noMaximum: "No maximum price",
   },
@@ -342,7 +341,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   // Only the words that were sent, never each letter: the search field asks on submit.
   const confirmedMiss = empty && (!search || !filtered || all?.length === 0);
   useEffect(() => { if (q && confirmedMiss) countMiss(q); }, [q, confirmedMiss]);
-  // A group without products leaves the wheel; a size of another group would only give an empty list.
+  // A group without products has no button; a size of another group would only give an empty list.
   const present = groups.filter(({ key }) => !all?.length || all.some((card) => card[groupBy] === key));
   const pickGroup = (key: string) => set({ [groupBy]: key, size: "" });
 
@@ -500,12 +499,11 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   }
 
   const tilesAndStates = <>
-    {bikes && items === null && !swapped && <ErrorState
+    {items === null && !swapped && <ErrorState
       title={filters.length ? (vi ? "Không lọc được xe." : "Couldn’t filter bikes.") : (vi ? "Không tải được danh sách xe." : "Couldn’t load bikes.")}
       action={<Button variant="outline" onClick={retry}>{vi ? "Thử lại" : "Retry"}</Button>} />}
-    {!bikes && items === null && !swapped && <ReloadOrHome locale={locale} />}
     {skeleton}
-    {bikes && empty && (!lost || known) && <section className="catalogue-empty" aria-label={filters.length ? copy.noBikes : (vi ? "Chưa có xe để xem." : "No bikes listed yet.")}>
+    {empty && (!lost || known) && <section className="catalogue-empty" aria-label={filters.length ? copy.noBikes : (vi ? "Chưa có xe để xem." : "No bikes listed yet.")}>
       <Nothing next={filters.length ? <>
         <p>{copy.filtering} {filters.map(([, label]) => label).join(" · ")}</p>
         <div className="toolbar">
@@ -517,137 +515,69 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
         {filters.length ? copy.noBikes : (vi ? "Chưa có xe để xem." : "No bikes listed yet.")}{lost && known?.name === null && " " + copy.lostBrand(brand)}
       </Nothing>
     </section>}
-    {!bikes && empty && (!lost || known) && <section className="catalogue-empty" aria-label={groupBy === "category" ? copy.noBikes : copy.empty}>
-      <Nothing next={<>
-        {filters.length > 0 && <p>{copy.filtering} {filters.map(([, label]) => label).join(" · ")}</p>}
-        {filters.some(([name]) => name !== "q") && <p>{locale === "vi" ? "Bỏ bớt bộ lọc để thấy thêm sản phẩm." : "Remove a filter to see more products."}</p>}
-        {q && <p>{copy.other}</p>}
-        {active.length > 0 && <div className="toolbar justify-center">
-          <Button onClick={clear}>{locale === "vi" ? "Xem tất cả" : "Show all"}</Button>
-          <Button variant="outline" onClick={clear}>{copy.clear}</Button>
-          <Button variant="outline" onClick={askAssistant}>{locale === "vi" ? "Hỏi trợ lý AI" : "Ask the AI assistant"}</Button>
-          <Link className="link" to="/faq">{locale === "vi" ? "Câu hỏi thường gặp" : "Frequently asked questions"}</Link>
-        </div>}
-      </>}>
-        <span role="status">{groupBy === "category" ? (filters.length ? copy.noBikes : copy.noFilters) : copy.empty}{lost && known?.name === null && " " + copy.lostBrand(brand)}</span>
-      </Nothing>
-    </section>}
     {cards}{showMore}{credit}
     {items !== undefined && children}
     <RecentlyViewed locale={locale} />
   </>;
 
-  if (bikes) {
-    const types = <div className="bike-types" role="group" aria-label={copy.kind}>
-      {allButton}
-      {present.map(({ key, name }) => <Button key={key} variant="outline" aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
-    </div>;
-    const fields = (where: "wide" | "sheet") => <>
-      {sizeGroup(vi ? "Cỡ khung" : "Frame size", sizes.filter(({ values }) => values.every(isFrameSize)))}
-      {bikes.fit}
-      {sizeGroup(vi ? "Độ cao tay lái" : "Handlebar height", sizes.filter(({ values }) => values.every(isHandlebar)))}
-      {sizeGroup(vi ? "Cỡ khác" : "Other sizes", sizes.filter(({ values }) => values.some((value) => !isFrameSize(value) && !isHandlebar(value))))}
-      {priceFields(where)}
-      <div className="bike-availability">{stockFilter}{storeButtons}</div>
-      {selectFilters}
-    </>;
-    const filterTitle = vi ? "Lọc xe đạp" : "Filter bikes";
-    return <div className="bikes-catalogue">
-      <div className="bikes-title"><PageHeader title={title} /></div>
-      <div className="bike-categories">{types}{bikes.preOwned}</div>
-      <div className="bike-count" id="bike-results" tabIndex={-1} ref={bikeCount}>
-        <p role="status">{swapped || items === null ? "" : items === undefined
-          ? (filters.length ? (vi ? "Đang lọc…" : "Filtering…") : (vi ? "Đang tải xe…" : "Loading bikes…"))
-          : count(items.length, items)}</p>
-        {fallback && <p>{vi ? "Chưa có giá USD. Giá hiển thị bằng VND." : "USD unavailable. Prices shown in VND."}</p>}
-      </div>
-      {/* Stays mounted when a turned phone gets the wide layout: an open sheet must close by itself and hand on the focus. */}
-      <div className="bike-filter-trigger" hidden={!phoneFilters}>
-        <Sheet>
-          <SheetTrigger render={<Button variant="outline" onPointerDown={() => void loadSlider().catch(() => {})} />}>{copy.filters}{filters.length > 0 && " (" + filters.length + ")"}</SheetTrigger>
-          <SheetContent side="bottom" className="bike-filter-sheet">
-            <SheetHeader>
-              <SheetTitle>{filterTitle}</SheetTitle>
-              <SheetClose render={<Button variant="ghost" />}>{vi ? "Đóng" : "Close"}</SheetClose>
-            </SheetHeader>
-            <div className="bike-filter-fields">{types}{fields("sheet")}</div>
-            <SheetFooter>
-              <Button variant="outline" onClick={() => { if (active.length) clear(); }} aria-disabled={!active.length}>{copy.clear}</Button>
-              <SheetClose render={<Button />}>{items
-                ? (vi ? "Xem " + items.length + " xe" : show + " (" + items.length + ")")
-                : show}</SheetClose>
-            </SheetFooter>
-          </SheetContent>
-        </Sheet>
-      </div>
-      {!phoneFilters && <aside className="bike-filter-rail" aria-label={filterTitle}>
-        <div className="bike-filter-head">
-          <h2>{copy.filters}</h2>
-          <Button variant="ghost" onClick={clearBikes} disabled={!active.length}>{copy.clear}</Button>
-        </div>
-        <div className="bike-filter-fields">{fields("wide")}</div>
-        <a className="link" href="#bike-results">{vi ? "Xem kết quả" : "View results"}</a>
-      </aside>}
-      <div className="bike-sort">{sortFilter}</div>
-      {active.length > 0 && <div className="bike-filter-chips">
-        {active.map(([name, label]) => <Button variant="outline" key={name} className="filter-chip" aria-label={copy.drop + ": " + label} onClick={() => {
-          bikeCount.current?.focus({ preventScroll: true });
-          set({ [name]: "", ...(name === groupBy ? { size: "" } : {}) });
-        }}>{label} <span aria-hidden="true">×</span></Button>)}
-        {phoneFilters && !empty && <Button variant="ghost" onClick={clearBikes}>{copy.clear}</Button>}
-      </div>}
-      <div className="bike-results">{tilesAndStates}</div>
-    </div>;
-  }
-  return <>
-    <WheelTop label={copy.hint} items={present.map(({ key, name, cutout }) => ({ key, label: name, cutout, pressed: key === group, choose: () => pickGroup(key === group ? "" : key) }))}>
-      <h1>{title}</h1>
-      <p>{copy.hint}</p>
-    </WheelTop>
-    <div className="list-filters">
-      <div className="list-filters-wide" data-loading={!all || !stores ? "" : undefined}>
-        <div className="catalogue-filter-primary">
-          {allButton}
-          {priceFields("wide")}
-          {stockFilter}
-        </div>
-        <div className="catalogue-filter-choices">
-          {/* A type without a cut-out has no place on the wheel. */}
-          {present.filter(({ cutout }) => !cutout).map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
-          {storeButtons}
-          {sizeButtons}
-        </div>
-        <div className="catalogue-filter-selects">{selectFilters}{sortFilter}</div>
-      </div>
-      <div className="list-filters-phone">
-        <Sheet>
-          <SheetTrigger render={<Button variant="outline" onPointerDown={() => void loadSlider().catch(() => {})} />}>{copy.filters}{active.length > 0 && ` (${active.length})`}</SheetTrigger>
-          <SheetContent side="bottom" className="catalogue-filter-sheet">
-            <SheetHeader><SheetTitle>{copy.filters}</SheetTitle></SheetHeader>
-            <div className="toolbar" role="group" aria-label={copy.kind}>
-              {allButton}
-              {present.map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key)}>{name}</Button>)}
-            </div>
-            {sizeButtons}
-            {priceFields("sheet")}
-            {stockFilter}
-            {storeButtons}
-            {selectFilters}
-            {sortFilter}
-            <SheetFooter>
-              {active.length > 0 && <Button variant="outline" onClick={clear}>{copy.clear}</Button>}
-              <SheetClose render={<Button variant="outline" />}>{show}{items && ` (${items.length})`}</SheetClose>
-            </SheetFooter>
-          </SheetContent>
-        </Sheet>
-      </div>
-      {/* A section, so that the focus stays here when a pressed filter goes away. */}
-      <section className="list-state">
-        <p role="status">{swapped ? "" : items === undefined ? copy.loading : items === null ? copy.error : items.length ? count(items.length, items) : ""}</p>
-        {chips}
-        {active.length > 0 && !empty && <Button variant="ghost" className="filter-clear" onClick={clear}>{copy.clear}</Button>}
-      </section>
-    </div>
-    {tilesAndStates}
+  const types = <div className="bike-types" role="group" aria-label={copy.kind}>
+    {allButton}
+    {present.map(({ key, name }) => <Button key={key} variant="outline" aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
+  </div>;
+  const fields = (where: "wide" | "sheet") => <>
+    {sizeGroup(vi ? "Cỡ khung" : "Frame size", sizes.filter(({ values }) => values.every(isFrameSize)))}
+    {bikes?.fit}
+    {sizeGroup(vi ? "Độ cao tay lái" : "Handlebar height", sizes.filter(({ values }) => values.every(isHandlebar)))}
+    {sizeGroup(vi ? "Cỡ khác" : "Other sizes", sizes.filter(({ values }) => values.some((value) => !isFrameSize(value) && !isHandlebar(value))))}
+    {priceFields(where)}
+    <div className="bike-availability">{stockFilter}{storeButtons}</div>
+    {selectFilters}
   </>;
+  const filterTitle = vi ? "Lọc xe đạp" : "Filter bikes";
+  return <div className="bikes-catalogue">
+    <div className="bikes-title"><PageHeader title={title} /></div>
+    <div className="bike-categories">{types}{bikes?.preOwned}</div>
+    <div className="bike-count" id="bike-results" tabIndex={-1} ref={bikeCount}>
+      <p role="status">{swapped || items === null ? "" : items === undefined
+        ? (filters.length ? (vi ? "Đang lọc…" : "Filtering…") : (vi ? "Đang tải xe…" : "Loading bikes…"))
+        : count(items.length, items)}</p>
+      {fallback && <p>{vi ? "Chưa có giá USD. Giá hiển thị bằng VND." : "USD unavailable. Prices shown in VND."}</p>}
+    </div>
+    {/* Stays mounted when a turned phone gets the wide layout: an open sheet must close by itself and hand on the focus. */}
+    <div className="bike-filter-trigger" hidden={!phoneFilters}>
+      <Sheet>
+        <SheetTrigger render={<Button variant="outline" onPointerDown={() => void loadSlider().catch(() => {})} />}>{copy.filters}{filters.length > 0 && " (" + filters.length + ")"}</SheetTrigger>
+        <SheetContent side="bottom" className="bike-filter-sheet">
+          <SheetHeader>
+            <SheetTitle>{filterTitle}</SheetTitle>
+            <SheetClose render={<Button variant="ghost" />}>{vi ? "Đóng" : "Close"}</SheetClose>
+          </SheetHeader>
+          <div className="bike-filter-fields">{types}{fields("sheet")}</div>
+          <SheetFooter>
+            <Button variant="outline" onClick={() => { if (active.length) clear(); }} aria-disabled={!active.length}>{copy.clear}</Button>
+            <SheetClose render={<Button />}>{items
+              ? (vi ? "Xem " + items.length + " xe" : show + " (" + items.length + ")")
+              : show}</SheetClose>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+    </div>
+    {!phoneFilters && <aside className="bike-filter-rail" aria-label={filterTitle}>
+      <div className="bike-filter-head">
+        <h2>{copy.filters}</h2>
+        <Button variant="ghost" onClick={clearBikes} disabled={!active.length}>{copy.clear}</Button>
+      </div>
+      <div className="bike-filter-fields">{fields("wide")}</div>
+      <a className="link" href="#bike-results">{vi ? "Xem kết quả" : "View results"}</a>
+    </aside>}
+    <div className="bike-sort">{sortFilter}</div>
+    {active.length > 0 && <div className="bike-filter-chips">
+      {active.map(([name, label]) => <Button variant="outline" key={name} className="filter-chip" aria-label={copy.drop + ": " + label} onClick={() => {
+        bikeCount.current?.focus({ preventScroll: true });
+        set({ [name]: "", ...(name === groupBy ? { size: "" } : {}) });
+      }}>{label} <span aria-hidden="true">×</span></Button>)}
+      {phoneFilters && !empty && <Button variant="ghost" onClick={clearBikes}>{copy.clear}</Button>}
+    </div>}
+    <div className="bike-results">{tilesAndStates}</div>
+  </div>;
 }

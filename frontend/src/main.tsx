@@ -114,8 +114,8 @@ function Catalogue({ locale, currency }: Display) {
   const categories = useResource(useCallback((signal) => getBikeCategories(locale, signal), [locale]));
   const names = categories.status === "ready" ? categories.data : [];
   const groups = [
-    ...bikeGroups.map(([key, nameVi, nameEn]) => ({ key, cutout: "", name: names.find(({ code }) => code === key)?.name ?? (vi ? nameVi : nameEn) })),
-    ...names.filter(({ code }) => !bikeGroups.some(([key]) => key === code)).map(({ code, name }) => ({ key: code, cutout: "", name })),
+    ...bikeGroups.map(([key, nameVi, nameEn]) => ({ key, name: names.find(({ code }) => code === key)?.name ?? (vi ? nameVi : nameEn) })),
+    ...names.filter(({ code }) => !bikeGroups.some(([key]) => key === code)).map(({ code, name }) => ({ key: code, name })),
   ];
   return <ProductList title={vi ? "Xe đạp" : "Bikes"} groupBy="category" load={load} locale={locale} currency={currency}
     groups={groups}

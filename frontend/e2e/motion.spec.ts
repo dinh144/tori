@@ -25,7 +25,7 @@ test("a filter lets the products that stay glide to their new places", async ({ 
   await expect(tiles.nth(8)).toBeAttached();
   const all = await tiles.count();
   expect(await glides(page)).toBe(0);
-  await page.locator(".wheel-items").getByRole("button", { name: "Đường trường" }).click();
+  await page.locator(".bike-types").getByRole("button", { name: "Đường trường" }).click();
   await expect.poll(() => tiles.count()).toBeLessThan(all);
   expect(await glides(page)).toBeGreaterThan(0);
   expect(await fits(page)).toBe(true);
