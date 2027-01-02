@@ -12,6 +12,7 @@ import { useBox, useReducedMotion } from "./home";
 import type { Zone } from "./delivery-estimate";
 import { extraPart } from "./lazy-page";
 import { ProductHeart } from "./product-heart";
+import { ProductShare } from "./product-share";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, type Store } from "./use-stores";
@@ -209,6 +210,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
         <ProductHeart slug={product.slug} name={product.name} locale={locale} />
       </div>
       <h1>{product.name}</h1>
+      <ProductShare key={product.slug} slug={product.slug} gear={gear} sku={variant?.sku} locale={locale} />
       {others.map(({ key, values }) => <fieldset className="finishes" key={key} data-many={values.length > 6 || undefined}>
         <legend>{choiceName(key, values, locale)}: <b>{variant?.options[key]}</b></legend>
         {values.length > 1 && values.map((value) => {
