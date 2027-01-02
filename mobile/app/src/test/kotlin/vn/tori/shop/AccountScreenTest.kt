@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithText
@@ -50,19 +51,25 @@ class AccountScreenTest {
 
     private val done = mutableListOf<String>()
     private val customer = Load.Ready(Profile("an@example.test", "customer"))
+    private val identity = mutableStateOf<Load<*>>(Load.Ready(Unit))
 
-    private fun show(state: AccountState, visits: List<Visit> = emptyList()) = rule.setContent {
-        ToriTheme {
-            AccountScreen(
-                state,
-                onRefresh = { done += "refresh" },
-                onSignIn = { email, password -> done += "$email/$password" },
-                onSignOut = { done += "out" },
-                onOpenOrder = { done += "order $it" },
-                onOpenWeb = { done += it },
-                visits = visits,
-                onOpenVisit = { done += "visit ${it.id}" },
-            )
+    private fun show(state: AccountState, visits: List<Visit> = emptyList()) {
+        val shown = mutableStateOf(state)
+        rule.setContent {
+            ToriTheme {
+                AccountScreen(
+                    shown.value,
+                    onRefresh = { done += "refresh" },
+                    onSignIn = { email, password -> done += "$email/$password" },
+                    onSignOut = { done += "out" },
+                    onOpenOrder = { done += "order $it" },
+                    onOpenWeb = { done += it },
+                    visits = visits,
+                    onOpenVisit = { done += "visit ${it.id}" },
+                    onEmail = { shown.value = shown.value.copy(email = it) },
+                    identity = identity.value,
+                )
+            }
         }
     }
 
@@ -91,6 +98,23 @@ class AccountScreenTest {
         listOf("Forgot your password?", "Create an account on the website", "Set a password on the website").forEach {
             rule.onNodeWithText(it, useUnmergedTree = true).assertLeftPositionInRootIsEqualTo(text)
         }
+    }
+
+    @Test
+    fun `unverified identity hides the sign-in fields and keeps typed email on return`() {
+        show(AccountState(Load.Ready(null)))
+        rule.onNodeWithText("Email address").performTextInput("an@example.test")
+        rule.onNodeWithText("Password").performTextInput("a long password")
+        identity.value = Load.Loading
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        rule.onNodeWithText("an@example.test").assertDoesNotExist()
+        identity.value = Load.Failed(LoadError.OFFLINE)
+        rule.onNodeWithText("No connection. Check your network and try again.").assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        rule.onNodeWithText("an@example.test").assertDoesNotExist()
+        identity.value = Load.Ready(Unit)
+        rule.onNodeWithText("an@example.test").assertIsDisplayed()
+        rule.onNode(hasText("Sign in") and hasClickAction()).assertIsNotEnabled()
     }
 
     @Test

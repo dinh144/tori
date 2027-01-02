@@ -23,11 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.res.pluralStringResource
@@ -70,8 +66,22 @@ fun AccountScreen(
     onOpenWeb: (path: String) -> Unit,
     visits: List<Visit>,
     onOpenVisit: (Visit) -> Unit,
+    onEmail: (String) -> Unit = {},
+    identity: Load<*> = Load.Ready(Unit),
+    onVerify: () -> Unit = {},
 ) {
     Scaffold(topBar = { TopAppBar(title = { PageTitle(stringResource(R.string.account)) }, colors = pageBar()) }) { padding ->
+        when (identity) {
+            Load.Loading -> {
+                Centred(Modifier.padding(padding)) { Loading() }
+                return@Scaffold
+            }
+            is Load.Failed -> {
+                ErrorWithRetry(identity.error, onVerify, Modifier.padding(padding))
+                return@Scaffold
+            }
+            is Load.Ready -> Unit
+        }
         when (val profile = state.profile) {
             Load.Loading -> Centred(Modifier.padding(padding)) { Loading() }
             is Load.Failed -> ErrorWithRetry(profile.error, onRefresh, Modifier.padding(padding))
@@ -82,7 +92,7 @@ fun AccountScreen(
                 VisitList(visits, onOpenVisit)
                 val user = profile.data
                 if (user == null) {
-                    SignIn(state, onSignIn, onOpenWeb)
+                    SignIn(state, onEmail, onSignIn, onOpenWeb)
                 } else {
                     Text(user.email, style = MaterialTheme.typography.titleMedium)
                     if (user.role == "customer") Orders(state.orders, onRefresh, onOpenOrder) else Text(stringResource(R.string.staff_account))
@@ -113,8 +123,8 @@ private fun VisitList(visits: List<Visit>, onOpen: (Visit) -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.SignIn(state: AccountState, onSignIn: (String, String) -> Unit, onOpenWeb: (String) -> Unit) {
-    var email by rememberSaveable { mutableStateOf("") }
+private fun ColumnScope.SignIn(state: AccountState, onEmail: (String) -> Unit, onSignIn: (String, String) -> Unit, onOpenWeb: (String) -> Unit) {
+    val email = state.email
     // Not saveable: Android would write the password to disk with the rest of the page.
     val password = remember { TextFieldState() }
     val ready = !state.busy && email.isNotBlank() && password.text.isNotEmpty()
@@ -124,7 +134,7 @@ private fun ColumnScope.SignIn(state: AccountState, onSignIn: (String, String) -
     Text(stringResource(R.string.sign_in), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
         value = email,
-        onValueChange = { email = it.take(254) },
+        onValueChange = { onEmail(it.take(254)) },
         modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username + ContentType.EmailAddress },
         label = { Text(stringResource(R.string.email)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),

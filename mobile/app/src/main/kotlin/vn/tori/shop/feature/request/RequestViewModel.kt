@@ -7,13 +7,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.OrderDetail
 import vn.tori.shop.data.api.ReturnAsk
+import vn.tori.shop.data.api.Session
 import vn.tori.shop.data.api.ToriApi
 import vn.tori.shop.data.api.UnitWarranty
 import vn.tori.shop.data.api.WarrantyAsk
@@ -51,6 +51,7 @@ data class RequestState(
 class RequestViewModel(
     private val api: ToriApi,
     private val orderId: String,
+    private val session: Session = Session(),
     private val read: suspend (photo: String) -> ByteArray?,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RequestState())
@@ -65,13 +66,19 @@ class RequestViewModel(
     private var sent: Pair<Any, String>? = null
 
     init {
+        session.onChange(viewModelScope) {
+            job?.cancel()
+            sent = null
+            uploaded.clear()
+            mutableState.value = RequestState(order = Load.Failed(LoadError.SIGN_IN))
+        }
         refresh()
     }
 
     fun refresh() {
         job?.cancel()
         mutableState.update { it.copy(order = Load.Loading, outcome = null) }
-        job = viewModelScope.launch { reload() }
+        job = session.launch(viewModelScope) { reload() }
     }
 
     private suspend fun reload() {
@@ -96,7 +103,7 @@ class RequestViewModel(
         val order = now.order.data ?: return
         if (now.busy || text.isBlank()) return
         mutableState.update { it.copy(busy = true, outcome = null) }
-        job = viewModelScope.launch {
+        job = session.launch(viewModelScope) {
             val photos = if (ask == Ask.FAULTY) now.photos else emptyList()
             val failed = photos.firstNotNullOfOrNull { upload(it) }
             if (failed != null) {
@@ -122,7 +129,9 @@ class RequestViewModel(
 
     private suspend fun upload(photo: String): Outcome? {
         if (photo in uploaded) return null
-        val picture = read(photo) ?: return Outcome.PHOTO_BAD
+        val picture = read(photo)
+        Session.checkReply()
+        if (picture == null) return Outcome.PHOTO_BAD
         return when (val answer = load { api.sendPhoto(orderId, picture.toRequestBody("application/octet-stream".toMediaType())) }) {
             is Load.Ready -> null.also { uploaded[photo] = answer.data.id }
             is Load.Failed -> when {

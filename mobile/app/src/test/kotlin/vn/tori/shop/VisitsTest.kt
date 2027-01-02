@@ -9,6 +9,9 @@ import org.junit.Test
 import vn.tori.shop.data.Visit
 import vn.tori.shop.data.Visits
 import vn.tori.shop.data.api.Both
+import vn.tori.shop.data.api.toriApi
+import vn.tori.shop.data.api.toriClient
+import vn.tori.shop.feature.account.AccountViewModel
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -20,6 +23,7 @@ class VisitsTest {
     private val now = Instant.now().truncatedTo(ChronoUnit.SECONDS)
     private var saved: String? = null
     private var alarm: Instant? = null
+    private var owner: String? = null
     private val told = mutableListOf<String>()
 
     private fun visits() = Visits({ saved }, { saved = it }, { alarm = it })
@@ -78,14 +82,47 @@ class VisitsTest {
     }
 
     @Test
-    fun `without a connection or a session the reminder still comes`() {
+    fun `without a connection the reminder still comes`() {
         val visits = visits()
         visits.remind(visit("a", hours(30)), on = true, now)
-        shop.answers["GET /api/bookings/a"] = { shop.reply("""{"detail":{"code":"customer_session_required"}}""", 401) }
-        visits.remindAt(hours(6))
         shop.close()
-        visits.remindAt(hours(28))
-        assertEquals(listOf("a", "a"), told)
+        visits.remindAt(hours(6))
+        assertEquals(listOf("a"), told)
+    }
+
+    @Test
+    fun `a rejected background visit is forgotten and never announced`() {
+        val visits = visits()
+        visits.remind(visit("a", hours(30)), on = true, now)
+        shop.answers["GET /api/bookings/a"] = { shop.refuse("session_required", 401) }
+
+        visits.remindAt(hours(6))
+
+        assertTrue(told.isEmpty())
+        assertTrue(visits.all.value.isEmpty())
+        assertNull(alarm)
+        assertEquals("[]", saved)
+    }
+
+    @Test
+    fun `an alarm discovering expiry clears all visits without an account screen`() {
+        owner = "an@example.test"
+        val visits = visits()
+        lateinit var account: AccountViewModel
+        val client = toriClient(shop.origin, session = visits.session) { version, code -> account.sessionExpired(version, code) }
+        val api = toriApi(shop.origin, client = client)
+        account = AccountViewModel(api, ::owner, onSignOut = { visits.clear(advance = false) }, session = visits.session) {}
+        visits.remind(visit("due", hours(30)), on = true, now)
+        visits.remind(visit("later", hours(48)), on = true, now)
+        shop.answers["GET /api/bookings/due"] = { shop.refuse("session_required", 401) }
+
+        runBlocking { visits.remindNow(api, hours(6)) { told += it.id } }
+
+        assertNull(owner)
+        assertTrue(told.isEmpty())
+        assertTrue(visits.all.value.isEmpty())
+        assertNull(alarm)
+        assertEquals("[]", saved)
     }
 
     @Test

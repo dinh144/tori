@@ -24,10 +24,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -38,6 +34,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import vn.tori.shop.R
+import vn.tori.shop.data.BOOKING_NOT_SENT
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.TestRideBike
@@ -57,6 +54,7 @@ import java.time.LocalDate
 
 /** The words of errorCopy in frontend/src/workshop.tsx. */
 private fun rideProblem(problem: Load.Failed): Int = when {
+    problem.code == BOOKING_NOT_SENT -> R.string.ride_not_sent
     problem.code == "service_unavailable" -> R.string.ride_off
     problem.code == "workshop_unavailable" -> R.string.ride_time_taken
     problem.code == "assessment_day_limit" -> R.string.ride_day_limit
@@ -65,7 +63,8 @@ private fun rideProblem(problem: Load.Failed): Int = when {
     problem.status == 422 -> R.string.ride_contact_wrong
     problem.error == LoadError.OFFLINE -> R.string.error_offline
     problem.error == LoadError.BUSY -> R.string.error_busy
-    problem.error == LoadError.SIGN_IN -> R.string.ride_customer_only
+    problem.code == "customer_session_required" -> R.string.ride_customer_only
+    problem.error == LoadError.SIGN_IN -> R.string.error_sign_in
     else -> R.string.error_server
 }
 
@@ -81,12 +80,26 @@ fun TestRideScreen(
     onTime: (String) -> Unit,
     onRetryTimes: () -> Unit,
     onBook: (contact: String) -> Unit,
+    onContact: (String) -> Unit = {},
+    identity: Load<*> = Load.Ready(Unit),
+    onVerify: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
             TopAppBar(title = { PageTitle(stringResource(R.string.ride_title)) }, navigationIcon = { BackButton(onBack) }, colors = pageBar())
         },
     ) { padding ->
+        when (identity) {
+            Load.Loading -> {
+                Centred(Modifier.padding(padding)) { Loading() }
+                return@Scaffold
+            }
+            is Load.Failed -> {
+                ErrorWithRetry(identity.error, onVerify, Modifier.padding(padding))
+                return@Scaffold
+            }
+            is Load.Ready -> Unit
+        }
         when (val bikes = state.bikes) {
             Load.Loading -> Centred(Modifier.padding(padding)) { Loading() }
             is Load.Failed -> ErrorWithRetry(bikes.error, onRetry, Modifier.padding(padding), R.string.ride_off)
@@ -100,7 +113,7 @@ fun TestRideScreen(
                 ) {
                     Text(stringResource(R.string.ride_note))
                     Wishes(state, bikes.data, state.bike, onStore, onBike, onDay, onTime, onRetryTimes)
-                    Send(state, onBook)
+                    Send(state, onContact, onBook)
                 }
             }
         }
@@ -156,11 +169,11 @@ private fun Wishes(
 }
 
 @Composable
-private fun Send(state: TestRideState, onBook: (String) -> Unit) {
-    var contact by rememberSaveable { mutableStateOf("") }
+private fun Send(state: TestRideState, onContact: (String) -> Unit, onBook: (String) -> Unit) {
+    val contact = state.contact
     OutlinedTextField(
         value = contact,
-        onValueChange = { contact = it.take(254) },
+        onValueChange = { onContact(it.take(254)) },
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.ride_contact)) },
         supportingText = { Text(stringResource(R.string.ride_contact_note)) },

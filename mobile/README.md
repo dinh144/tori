@@ -17,8 +17,8 @@ The cart, the sign-in by email and the customer's orders use the same API and se
 in Android's web engine (`WebCookies`), so the checkout page that the app opens (`WebScreen`) shows the same cart and account.
 Cards are typed only there. Google and Facebook refuse to sign anyone in inside an app, so those two stay on the website.
 
-Test rides, returns with photos, warranty requests and the simulated delivery are the app's own pages; moving or cancelling a
-visit, an exchange and a cancellation open the shop's page. `Visits` keeps the ids and times of booked visits on the phone,
+Test rides, workshop bookings, the AI assistant, returns with photos, warranty requests and the simulated delivery are the app's own pages; moving or cancelling a
+visit, staff support, an exchange and a cancellation open the shop's page. `Visits` keeps the ids and times of booked visits on the phone,
 because the shop has no list of a visitor's test rides, and sets the phone's own alarm for a reminder. No push service is used.
 
 After an API change run `uv run --locked python -m tests.test_mobile_contract` in `backend/`, then the tests here.

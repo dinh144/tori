@@ -66,7 +66,8 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as App
         val work = goAsync()
-        CoroutineScope(Dispatchers.Default).launch {
+        // Posting and clearing notifications both run on the main thread.
+        CoroutineScope(Dispatchers.Main).launch {
             try {
                 app.visits.remindNow(app.api) { showReminder(app, it) }
             } finally {

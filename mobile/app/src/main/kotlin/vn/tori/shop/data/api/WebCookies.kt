@@ -5,14 +5,25 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 
+private fun cookieValue(cookies: String?, name: String) =
+    cookies.orEmpty().split("; ").find { it.startsWith("$name=") }?.substringAfter('=')?.ifEmpty { null }
+
 /** Whether the shop's page inside the app ended the visit: [before] and [now] are the shop's cookies around it. */
 fun signedOut(before: String?, now: String?): Boolean {
-    fun value(cookies: String?, name: String) =
-        cookies.orEmpty().split("; ").find { it.startsWith("$name=") }?.substringAfter('=')?.ifEmpty { null }
-    val guest = value(before, "__Host-tori-guest")
+    val guest = cookieValue(before, "__Host-tori-guest")
     // The shop gives the next visitor another guest cookie at once. A changed sign-in alone can be a new password.
-    return value(before, "__Host-tori") != null && value(now, "__Host-tori") == null ||
-        guest != null && guest != value(now, "__Host-tori-guest")
+    return cookieValue(before, "__Host-tori") != null && cookieValue(now, "__Host-tori") == null ||
+        guest != null && guest != cookieValue(now, "__Host-tori-guest")
+}
+
+/** Whether a guest signed in on the shop's page inside the app, keeping any guest cookie. */
+fun signedIn(before: String?, now: String?): Boolean =
+    cookieValue(before, "__Host-tori") == null && cookieValue(now, "__Host-tori") != null
+
+internal fun replacedSignIn(before: String?, now: String?): Boolean {
+    val previous = cookieValue(before, "__Host-tori") ?: return false
+    val current = cookieValue(now, "__Host-tori") ?: return false
+    return current != previous
 }
 
 /**
