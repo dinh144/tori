@@ -89,6 +89,10 @@
     padding: 0 !important;
   }
 
+  /* The notice stands on the first page, above the goods. */
+  .checkout-page.order-sheet { display: flex; flex-direction: column; }
+  .order-layout, .order-slip-notice ~ * { order: 1; }
+
   .order-sheet h1 {
     font-size: 1.5rem;
     margin-block: .5rem;

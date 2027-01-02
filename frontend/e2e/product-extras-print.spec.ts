@@ -254,8 +254,9 @@ for (const locale of ["vi", "en"] as const) {
     await expect(notice).toBeVisible();
     await expect(notice).toContainText("không phải hóa đơn thuế / hóa đơn giá trị gia tăng (GTGT)");
     await expect(notice).toContainText("not a tax or VAT invoice");
-    const lineItem = page.getByRole("listitem").filter({ hasText: /^1 × Giant Escape Disc 2/ });
-    await expect(lineItem).toHaveText(locale === "vi" ? "1 × Giant Escape Disc 2 · Cỡ M" : "1 × Giant Escape Disc 2 · Size M");
+    const lineItem = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Giant Escape Disc 2", exact: true }) });
+    await expect(lineItem.getByText(locale === "vi" ? "Cỡ M" : "Size M", { exact: true })).toBeVisible();
+    await expect(lineItem.getByText(locale === "vi" ? "Số lượng 1" : "Quantity 1", { exact: true })).toBeVisible();
 
     const printBtn = page.getByRole("button", { name: locale === "vi" ? "In phiếu đơn hàng" : "Print order slip" });
     await printBtn.click();
@@ -269,7 +270,7 @@ for (const locale of ["vi", "en"] as const) {
     await expect(notice).toBeVisible();
     const printMeta = await lineItem.evaluate((el) => getComputedStyle(el, "::after").content);
     expect(printMeta).toContain("TORI-GIANT-ESCAPE-DISC-2-3");
-    expect(printMeta).toContain(locale === "vi" ? "14.790.000" : "14,790,000");
+    await expect(lineItem.getByText(locale === "vi" ? "14.790.000" : "14,790,000")).toBeVisible();
     expect(await fits(page)).toBe(true);
     expect(errors).toEqual([]);
     expect(badResponses).toEqual([]);
@@ -314,7 +315,7 @@ test("multi-item order slip prints cleanly in dark mode with page-1 notice, hidd
 
   const notice = page.locator("[data-order-slip-notice]");
   await expect(notice).toBeVisible();
-  const firstLine = page.getByRole("listitem").filter({ hasText: /^1 × Tori Accessory 1 · / });
+  const firstLine = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Tori Accessory 1", exact: true }) });
   const noticeBox = await notice.boundingBox();
   const firstLineBox = await firstLine.boundingBox();
   expect(noticeBox).not.toBeNull();
@@ -342,8 +343,10 @@ test("multi-item order slip prints cleanly in dark mode with page-1 notice, hidd
   expect(colors.infoBg).toBe("rgb(255, 255, 255)");
 
   for (let i = 1; i <= 12; i += 1) {
-    const item = page.getByRole("listitem").filter({ hasText: new RegExp(`^1 × Tori Accessory ${i} · `) });
-    await expect(item).toBeVisible();
+    const item = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: `Tori Accessory ${i}`, exact: true }) });
+    await expect(item).toContainText("Cỡ M");
+    await expect(item).toContainText("Số lượng 1");
+    await expect(item.getByText("500.000")).toBeVisible();
     const meta = await item.evaluate((el) => getComputedStyle(el, "::after").content);
     expect(meta).toContain(`TORI-ITEM-${String(i).padStart(2, "0")}`);
   }
