@@ -49,6 +49,7 @@ const groups: { vi: string; en: string; items: Item[] }[] = [
     ["reconciliation", "Đối soát thanh toán", "Payment reconciliation", true],
     ["workshop-report", "Báo cáo xưởng", "Workshop report", true],
     ["refunds", "Khoản hoàn tiền bị giữ", "Held refunds", true],
+    ["mail-failures", "Thư gửi thất bại", "Failed email", true],
     ["forecast", "Dự báo bán hàng", "Sales forecast", true],
     ["users", "Người dùng", "Users", true],
     ["account-deletions", "Yêu cầu xóa tài khoản", "Account deletions", true],

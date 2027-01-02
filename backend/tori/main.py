@@ -56,6 +56,7 @@ from tori.journal import router as journal_router
 from tori.knowledge import learn_meanings
 from tori.label_scan import router as label_scan_router
 from tori.launch import router as launch_router
+from tori.mail_failures import router as mail_failures_router
 from tori.maintenance import router as maintenance_router
 from tori.notifications import router as notices_router
 from tori.order_access import router as order_access_router
@@ -192,6 +193,7 @@ app.include_router(revenue_router, prefix="/api")
 app.include_router(revenue_query_router, prefix="/api")
 app.include_router(reconciliation_router, prefix="/api")
 app.include_router(workshop_report_router, prefix="/api")
+app.include_router(mail_failures_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")
 app.include_router(assistant_ai_router, prefix="/api")
 app.include_router(assistant_internal_router)

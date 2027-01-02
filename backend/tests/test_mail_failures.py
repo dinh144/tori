@@ -1,0 +1,123 @@
+import os
+from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+from test_account_mail import job_state, make_due
+from test_account_mail import queued_mail as mail_fixture
+from test_account_mail import queued_order_mail as order_mail_fixture
+from test_checkout import headers, origin, staff_login
+
+from tori.account_mail import (
+    FakeMailtrap,
+    MailRejected,
+    MailUnavailable,
+    deliver_mail,
+    max_mail_attempts,
+)
+from tori.main import app
+from tori.models import OutboxJob, Store
+
+page = "/api/admin/mail-failures"
+queued_mail = mail_fixture
+queued_order_mail = order_mail_fixture
+
+
+@pytest.fixture
+def client(
+    queued_mail: tuple[Engine, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> TestClient:
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    return TestClient(app, base_url=origin)
+
+
+def test_only_failed_mail_is_listed_and_retry_is_audited(
+    queued_order_mail: tuple[Engine, str],
+    queued_mail: tuple[Engine, str, str],
+    client: TestClient,
+) -> None:
+    engine, key = queued_order_mail
+    _, waiting, recipient = queued_mail
+    with Session(engine) as db, db.begin():
+        db.get_one(OutboxJob, waiting).next_run_at = datetime.now(UTC) + timedelta(
+            days=1
+        )
+        job = db.get_one(OutboxJob, key)
+        job.payload = {"recipient": recipient, "body": "private message text"}
+        order_id = str(job.order_id)
+    failed = Mock(send=Mock(side_effect=MailUnavailable()))
+    for _ in range(max_mail_attempts):
+        make_due(engine, key)
+        assert deliver_mail(engine, failed)
+    admin = staff_login(client, None)
+    response = client.get(page)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert (
+        recipient not in response.text and "private message text" not in response.text
+    )
+    assert all(row["key"] != waiting for row in response.json()["rows"])
+    row = next(row for row in response.json()["rows"] if row["key"] == key)
+    assert row == {
+        "key": key,
+        "kind": "confirm_order",
+        "order_id": order_id,
+        "attempts": max_mail_attempts,
+        "can_retry": True,
+        "time": row["time"],
+    }
+    assert abs(datetime.now(UTC) - datetime.fromisoformat(row["time"])) < timedelta(
+        minutes=1
+    )
+
+    body = {"key": key, "attempts": row["attempts"]}
+    assert client.post(f"{page}/retry", json=body).status_code == 403
+    assert client.post(f"{page}/retry", headers=headers, json=body).status_code == 204
+    assert all(row["key"] != key for row in client.get(page).json()["rows"])
+    assert client.post(f"{page}/retry", headers=headers, json=body).status_code == 409
+    adapter = FakeMailtrap()
+    assert deliver_mail(engine, adapter)
+    assert [message.recipient for message in adapter.messages] == [recipient]
+    assert job_state(engine, key) == ("done", max_mail_attempts + 1)
+    body["attempts"] = max_mail_attempts + 1
+    assert client.post(f"{page}/retry", headers=headers, json=body).status_code == 409
+    log = client.get("/api/admin/audit", params={"action": "mail.retry"})
+    assert log.status_code == 200
+    entries = [entry for entry in log.json()["entries"] if entry["subject_id"] == key]
+    assert len(entries) == 1
+    assert entries[0]["actor_id"] == str(admin)
+    assert entries[0]["order_id"] == order_id
+    assert recipient not in log.text and "private message text" not in log.text
+
+
+def test_unknown_delivery_and_unauthorized_roles_cannot_retry(
+    queued_mail: tuple[Engine, str, str],
+    client: TestClient,
+) -> None:
+    engine, key, recipient = queued_mail
+    failed = Mock(send=Mock(side_effect=[OSError("unknown delivery"), MailRejected()]))
+    assert deliver_mail(engine, failed)
+    make_due(engine, key)
+    assert deliver_mail(engine, failed)
+    body = {"key": key, "attempts": 2}
+    assert client.get(page).status_code == 401
+    assert client.post(f"{page}/retry", headers=headers, json=body).status_code == 401
+    with Session(engine) as db:
+        store = db.scalars(select(Store.id).limit(1)).one()
+    staff_login(client, store)
+    assert client.get(page).status_code == 403
+    assert client.post(f"{page}/retry", headers=headers, json=body).status_code == 403
+    staff_login(client, None)
+    response = client.get(page)
+    assert response.status_code == 200
+    assert recipient not in response.text
+    row = next(row for row in response.json()["rows"] if row["key"] == key)
+    assert row["attempts"] == 2
+    assert row["can_retry"] is False
+    assert client.post(f"{page}/retry", headers=headers, json=body).status_code == 409
+    assert job_state(engine, key) == ("failed", 2)

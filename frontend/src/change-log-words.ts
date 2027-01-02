@@ -95,6 +95,7 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "till.close": { name: ["Đóng ca bán hàng", "Close a shift"], says: ["đã đóng ca bán hàng", "closed a shift"] },
   "variant.barcode": { name: ["Gắn mã vạch", "Link a bar code"], says: ["đã đổi mã vạch của {một mặt hàng}", "changed the bar code of {an item}"] },
   "refund.retry": { name: ["Gửi lại khoản hoàn tiền", "Send refund again"], says: ["đã gửi lại khoản hoàn tiền của {order}", "sent the refund of {order} again"] },
+  "mail.retry": { name: ["Xếp hàng gửi lại thư", "Queue email retry"], says: ["đã xếp hàng gửi lại thư", "queued an email retry"] },
   "refund.paid_by_hand": { name: ["Đóng khoản hoàn tiền để tự trả", "Close refund paid by hand"], says: ["đã đóng khoản hoàn tiền tự trả của {order}", "closed the refund of {order} as paid by hand"] },
   "return.requested": { name: ["Ghi yêu cầu trả hàng tại quầy", "Record a return request at the desk"], says: ["đã ghi yêu cầu trả {một món hàng} của {order} tại quầy", "recorded a return request for {an item} from {order} at the desk"] },
   "return.approved": { name: ["Duyệt yêu cầu trả, đổi hàng", "Approve return or exchange"], says: ["đã duyệt yêu cầu trả, đổi {một món hàng} của {order}", "approved the return or exchange of {an item} from {order}"] },

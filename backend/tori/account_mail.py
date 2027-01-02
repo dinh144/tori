@@ -57,7 +57,7 @@ from tori.models import (
     Variant,
 )
 from tori.notices import Kind, note
-from tori.rates import local_time
+from tori.rates import database_time, local_time
 
 proof_lifetime = timedelta(minutes=30)
 # A colleague may read the invitation only on the next working day.
@@ -95,6 +95,14 @@ order_mail_kinds = (
     "notify_missed",
     "notify_not_delivered",
     "notify_warranty",
+)
+mail_job_kinds = (
+    mail_kind,
+    "confirm_order",
+    *order_mail_kinds,
+    reminder_mail_kind,
+    stock_mail_kind,
+    ride_mail_kind,
 )
 # Accounts made by `python -m tori.demo --activity`: their mail closes unsent.
 demo_activity_domain = "demo-activity.test"
@@ -1192,16 +1200,7 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         job = db.scalar(
             select(OutboxJob)
             .where(
-                OutboxJob.kind.in_(
-                    (
-                        mail_kind,
-                        "confirm_order",
-                        *order_mail_kinds,
-                        reminder_mail_kind,
-                        stock_mail_kind,
-                        ride_mail_kind,
-                    )
-                ),
+                OutboxJob.kind.in_(mail_job_kinds),
                 OutboxJob.next_run_at <= now,
                 or_(
                     OutboxJob.status == "pending",
@@ -1219,8 +1218,9 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         )
         if job is None:
             return False
-        if job.lease_generation - uncounted_sends(job) >= max_mail_attempts:
+        if counted_sends(job) >= max_mail_attempts:
             job.status = "failed"
+            job.next_run_at = database_time(db)
             job.lease_until = None
             close_stock_alert(db, job)
             return True
@@ -1251,6 +1251,14 @@ def uncounted_sends(job: OutboxJob) -> int:
     return int(job.payload.get("uncounted_sends", 0))
 
 
+def counted_sends(job: OutboxJob) -> int:
+    return (
+        job.lease_generation
+        - uncounted_sends(job)
+        - int(job.payload.get("retry_offset", 0))
+    )
+
+
 def record_send(
     db: Session, key: str, generation: int, error: Exception | None
 ) -> None:
@@ -1266,8 +1274,18 @@ def record_send(
     if job is None:
         return
     job.lease_until = None
+    # A timeout or a missing lease acknowledgement leaves a gap forever.
+    if (
+        isinstance(
+            error, (MailRejected, MailUnavailable, MailThrottled, MailAccessDenied)
+        )
+        and job.payload.get("unsent_through", 0) == generation - 1
+    ):
+        job.payload = {**job.payload, "unsent_through": generation}
     if error is None or isinstance(error, MailRejected):
         job.status = "done" if error is None else "failed"
+        if error is not None:
+            job.next_run_at = database_time(db)
         close_stock_alert(db, job)
         return
     now = db.scalars(select(func.clock_timestamp())).one()
@@ -1293,13 +1311,15 @@ def record_send(
         job.payload = payload
         job.status = "pending" if job.next_run_at < give_up_at else "failed"
     else:
-        attempts = generation - uncounted
+        attempts = counted_sends(job)
         if job.kind == stock_mail_kind:
             # Each of these may have arrived, so few of them, but over two hours.
             job.next_run_at = now + first_backoff * 8 ** (attempts - 1)
         else:
             job.next_run_at = now + backoff(attempts - 1)
         job.status = "pending" if attempts < max_mail_attempts else "failed"
+    if job.status == "failed":
+        job.next_run_at = now
     close_stock_alert(db, job)
 
 
