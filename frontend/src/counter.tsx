@@ -188,7 +188,8 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
       if (event.key !== place && event.key !== null) return;
       const stored = loadCart(place);
       setAsking(false);
-      setCart(() => stored);
+      // Cleared browser data must not make the clerk forget a sale whose answer is still unknown.
+      setCart((old) => event.key === null && old.sent ? old : stored);
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
