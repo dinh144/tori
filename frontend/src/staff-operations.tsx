@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -11,7 +12,6 @@ import { LoadStatus, PageButtons, StoreSelect, type Store } from "./staff-desk-c
 import { Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 import { NoNamesHint } from "./no-names-hint";
-import { ConfirmButton } from "./confirm-button";
 
 type Stock = { sku: string; lot: string; on_hand: number; held: number; revision: number; name?: string | null; options?: Record<string, string> };
 type User = { id: string; email: string; role: string; store_id: number | null; active: boolean; two_step_enabled: boolean };
@@ -32,7 +32,6 @@ function useMutation(locale: Locale) {
       setSaves((value) => value + 1);
       return answer;
     } catch (error) {
-      // Only opening an account or a role answers with the two sign-in codes, and only a stock change with the stock ones.
       const code = error instanceof RequestError ? error.code : undefined;
       setError(code === "recent_sign_in_required"
         ? (locale === "vi" ? "Chưa lưu: bước này cần đăng nhập bằng mật khẩu trong 15 phút gần đây. Hãy đăng xuất, đăng nhập lại bằng mật khẩu rồi lưu." : "Not saved: this step needs a password sign-in from the last 15 minutes. Sign out, sign in again with your password, then save.")
@@ -107,6 +106,35 @@ export function StaffStock({ locale }: { locale: Locale }) {
 
 const roles = { customer: ["Khách hàng", "Customer"], staff: ["Nhân viên", "Staff"], admin: ["Quản trị viên", "Admin"] };
 
+function ResetStaffTwoStep({ row, locale, mutation }: { row: User; locale: Locale; mutation: ReturnType<typeof useMutation> }) {
+  const vi = locale === "vi";
+  const label = vi ? "Đặt lại xác minh hai bước" : "Reset two-step verification";
+  const [reason, setReason] = useState("");
+  const trimmed = reason.trim();
+  return <AlertDialog onOpenChange={(open) => {
+    if (open) mutation.forget();
+    else setReason("");
+  }}>
+    <AlertDialogTrigger type="button" disabled={mutation.busy}>{label}<span className="sr-only"> {row.email}</span></AlertDialogTrigger>
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{label}?</AlertDialogTitle>
+        <AlertDialogDescription>{vi ? "Thao tác này đăng xuất nhân viên trên mọi thiết bị và tắt xác minh hai bước để họ có thể thiết lập lại." : "This signs the staff member out everywhere and turns off two-step verification so they can set it up again."}</AlertDialogDescription>
+      </AlertDialogHeader>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (!mutation.busy && trimmed) void mutation.save(`/admin/users/${row.id}/two-step/reset`, "POST", { reason: trimmed });
+      }}>
+        <Label className="grid gap-2">{vi ? "Lý do" : "Reason"}<Input name="reason" required maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} /></Label>
+        <AlertDialogFooter>
+          <AlertDialogCancel type="button">{vi ? "Hủy" : "Cancel"}</AlertDialogCancel>
+          <WaitButton type="submit" variant="outline" busy={mutation.busy} disabled={!trimmed} error={mutation.error}>{label}</WaitButton>
+        </AlertDialogFooter>
+      </form>
+    </AlertDialogContent>
+  </AlertDialog>;
+}
+
 function UserRole({ row, stores, email, locale, mutation }: { row: User; stores: Store[]; email: string; locale: Locale; mutation: ReturnType<typeof useMutation> }) {
   const vi = locale === "vi";
   const [role, setRole] = useState(row.active ? row.role : "customer");
@@ -129,14 +157,7 @@ function UserRole({ row, stores, email, locale, mutation }: { row: User; stores:
       <label>{row.active ? (vi ? "Lý do khóa" : "Reason for the lock") : (vi ? "Lý do mở khóa" : "Reason to unlock")}<input name="reason" required maxLength={1000} /></label>
       <WaitButton type="submit" variant="outline" busy={mutation.busy} error={mutation.error} place={`lock:${row.id}`}>{row.active ? (vi ? "Khóa tài khoản" : "Lock account") : (vi ? "Mở khóa" : "Unlock")}</WaitButton>
     </form>}
-    {row.role === "staff" && row.two_step_enabled && <ConfirmButton
-      locale={locale} of={row.email}
-      label={vi ? "Đặt lại xác minh hai bước" : "Reset two-step verification"}
-      title={vi ? "Đặt lại xác minh hai bước?" : "Reset two-step verification?"}
-      text={vi ? "Thao tác này đăng xuất nhân viên trên mọi thiết bị và tắt xác minh hai bước để họ có thể thiết lập lại." : "This signs the staff member out everywhere and turns off two-step verification so they can set it up again."}
-      disabled={mutation.busy}
-      onConfirm={() => { void mutation.save(`/admin/users/${row.id}/two-step/reset`, "POST", {}); }}
-    />}
+    {row.role === "staff" && row.two_step_enabled && <ResetStaffTwoStep row={row} locale={locale} mutation={mutation} />}
   </section>;
 }
 

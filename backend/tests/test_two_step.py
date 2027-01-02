@@ -83,10 +83,7 @@ def account(role: str = "staff") -> tuple[UUID, str]:
     with Session(database_engine()) as db, db.begin():
         store_id = None
         if role == "staff":
-            store = Store(code=key, name_en="Test shop", name_vi="Cửa hàng thử nghiệm")
-            db.add(store)
-            db.flush()
-            store_id = store.id
+            store_id = db.scalars(select(Store.id).where(Store.code == "hanoi")).one()
         user = User(
             email=email,
             password_hash=passwords.hash(password),
@@ -242,6 +239,15 @@ def test_request_waiting_for_account_lock_cannot_use_a_revoked_session() -> None
 def test_two_requests_racing_for_one_code(kind: str) -> None:
     _, email = account()
     with browser() as here:
+        assert login(here, email).status_code == 200
+        ordinary_profile = here.get("/api/me")
+        assert ordinary_profile.status_code == 200
+        assert ordinary_profile.json() == {
+            "email": email,
+            "role": "staff",
+            "name": None,
+            "phone": None,
+        }
         key, recovery = enroll(here, email)
     with browser() as first, browser() as second:
         pending(first, email)
@@ -265,7 +271,8 @@ def test_two_requests_racing_for_one_code(kind: str) -> None:
         for client, response in zip((first, second), outcomes, strict=True):
             profile = client.get("/api/me")
             if response.status_code == 200:
-                assert profile.json() == {"email": email, "role": "staff"}
+                assert profile.status_code == 200
+                assert profile.json() == ordinary_profile.json()
             else:
                 assert response.json()["detail"]["code"] == "two_step_invalid"
                 assert profile.status_code == 401
@@ -548,6 +555,9 @@ def test_roles_and_audited_admin_recovery(monkeypatch: pytest.MonkeyPatch) -> No
     admin_id, admin_email = account("admin")
     _, customer_email = account("customer")
     path = f"/api/admin/users/{staff_id}/two-step/reset"
+    reason = {"reason": "  Replace a lost authenticator  "}
+    audit = "/api/admin/audit"
+    reset_events = {"action": "staff.two_step_reset", "actor_id": str(admin_id)}
     with (
         browser() as staff,
         browser() as admin,
@@ -559,10 +569,13 @@ def test_roles_and_audited_admin_recovery(monkeypatch: pytest.MonkeyPatch) -> No
         assert login(customer, customer_email).status_code == 200
         assert customer.get(settings).json() == {"available": False, "enabled": False}
         assert customer.post(f"{settings}/setup").status_code == 403
-        assert customer.post(path).status_code == 403
-        assert staff.post(path).status_code == 403
+        assert customer.post(path, json=reason).status_code == 403
+        assert staff.post(path, json=reason).status_code == 403
         assert (
-            admin.post(f"/api/admin/users/{admin_id}/two-step/reset").status_code == 404
+            admin.post(
+                f"/api/admin/users/{admin_id}/two-step/reset", json=reason
+            ).status_code
+            == 404
         )
         own_lock = admin.put(
             f"/api/admin/users/{admin_id}/lock",
@@ -575,7 +588,17 @@ def test_roles_and_audited_admin_recovery(monkeypatch: pytest.MonkeyPatch) -> No
         for _ in range(6):
             assert old.post(verify, json={"code": "wrong"}).status_code == 400
         assert old.post(verify, json={"code": codes[0]}).status_code == 429
-        assert admin.post(path).status_code == 204
+        for body in (None, {}, {"reason": " \t "}, {"reason": "x" * 1001}):
+            assert admin.post(path, json=body).status_code == 422
+        assert staff.get(settings).json()["enabled"] is True
+        before = admin.get(audit, params=reset_events)
+        assert before.status_code == 200
+        assert before.json()["entries"] == []
+        assert admin.post(path, json=reason).status_code == 204
+        listed = admin.get(audit, params=reset_events)
+        assert listed.status_code == 200
+        [entry] = listed.json()["entries"]
+        assert entry["reason"] == "Replace a lost authenticator"
         assert staff.get("/api/me").status_code == 401
         assert old.post(verify, json={"code": codes[0]}).status_code == 401
         _, replacement_codes = enroll(staff, staff_email)
@@ -656,6 +679,7 @@ def test_last_admin_refusals_and_lost_phone_recovery(
     path = f"/api/admin/users/{admin_id}"
     role = {"role": "customer", "previous_role": "admin", "reason": "End admin access"}
     lock = {"locked": True, "reason": "Lock admin access"}
+    reset_reason = {"reason": "Replace a lost authenticator"}
 
     with browser() as admin, browser() as sign_in, browser() as replacement:
         _, recovery = enroll(admin, email)
@@ -665,7 +689,7 @@ def test_last_admin_refusals_and_lost_phone_recovery(
         locked = admin.put(f"{path}/lock", json=lock)
         assert locked.status_code == 409
         assert locked.json()["detail"]["code"] == "cannot_lock_self"
-        reset = admin.post(f"{path}/two-step/reset")
+        reset = admin.post(f"{path}/two-step/reset", json=reset_reason)
         assert reset.status_code == 404
         assert reset.json()["detail"]["code"] == "staff_not_found"
         assert admin.get(settings).json()["enabled"]
@@ -684,7 +708,9 @@ def test_last_admin_refusals_and_lost_phone_recovery(
         assert refused.status_code == 400
         assert session_cookie not in refused.cookies
         assert sign_in.get("/api/me").status_code == 401
-        assert sign_in.post(f"{path}/two-step/reset").status_code == 403
+        assert (
+            sign_in.post(f"{path}/two-step/reset", json=reset_reason).status_code == 403
+        )
 
         # The server-side promotion in DEPLOY.md requires a verified account.
         promote = text(
@@ -694,7 +720,10 @@ def test_last_admin_refusals_and_lost_phone_recovery(
         assert login(replacement, replacement_email).status_code == 200
         assert replacement.put(f"{path}/role", json=role).status_code == 403
         assert replacement.put(f"{path}/lock", json=lock).status_code == 403
-        assert replacement.post(f"{path}/two-step/reset").status_code == 403
+        assert (
+            replacement.post(f"{path}/two-step/reset", json=reset_reason).status_code
+            == 403
+        )
         with Session(database_engine()) as db, db.begin():
             params = {"email": replacement_email}
             assert db.scalar(promote, params) is None

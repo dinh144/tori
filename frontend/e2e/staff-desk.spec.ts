@@ -161,6 +161,42 @@ test("admin can open role and currency revenue screens", async ({ page }) => {
   })).toBeVisible();
 });
 
+for (const [locale, colorScheme, action, reason] of [
+  ["vi", "light", "Đặt lại xác minh hai bước", "Lý do"],
+  ["en", "dark", "Reset two-step verification", "Reason"],
+] as const) {
+  test(`staff two-step reset requires a reason in ${locale}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+    await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
+    await page.route("**/api/admin/staff-invites*", (route) => route.fulfill({ json: [] }));
+    await page.route((url) => url.pathname === "/api/admin/users", (route) => route.fulfill({ json: [{ id: orderId, email: "employee@example.test", role: "staff", store_id: 1, active: true, two_step_enabled: true }] }));
+    const path = `**/api/admin/users/${orderId}/two-step/reset`;
+    const bodies: unknown[] = [];
+    await page.route(path, (route) => {
+      bodies.push(route.request().postDataJSON());
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto("/admin/users");
+    await page.getByRole("button", { name: `${action} employee@example.test` }).press("Enter");
+    const dialog = page.getByRole("alertdialog");
+    const field = dialog.getByRole("textbox", { name: reason });
+    const confirm = dialog.getByRole("button", { name: action });
+    await expect(confirm).toBeDisabled();
+    await field.fill("   ");
+    await field.press("Enter");
+    await expect(confirm).toBeDisabled();
+    expect(bodies).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await field.fill("Replace a lost authenticator");
+    const posted = page.waitForResponse(path);
+    await confirm.press("Enter");
+    expect((await posted).status()).toBe(204);
+    expect(bodies).toEqual([{ reason: "Replace a lost authenticator" }]);
+  });
+}
+
 test("staff announce a pickup order and its customer sees that it is ready", async ({ page, browser, baseURL }, info) => {
   const headers = { origin: baseURL! };
   const email = `reviewer-${info.project.name}@example.test`;

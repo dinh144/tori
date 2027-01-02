@@ -513,8 +513,14 @@ class LockEdit(BaseModel):
     reason: Reason
 
 
+class TwoStepReset(BaseModel):
+    reason: Reason
+
+
 @router.post("/users/{user_id}/two-step/reset", status_code=204, dependencies=mutation)
-def reset_staff_two_step(user_id: UUID, request: Request, db: Database) -> Response:
+def reset_staff_two_step(
+    user_id: UUID, data: TwoStepReset, request: Request, db: Database
+) -> Response:
     with db.begin():
         access_turn(db)
         actor = staff_user(request, db, admin_only=True)
@@ -529,12 +535,24 @@ def reset_staff_two_step(user_id: UUID, request: Request, db: Database) -> Respo
         db.delete(factor)
         clear_two_step_code_attempts(db, user.id)
         db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+        change = DeskRoleChange(
+            user_id=user.id,
+            actor_id=actor.id,
+            previous_role=user.role,
+            previous_store_id=user.store_id,
+            role=user.role,
+            store_id=user.store_id,
+            reason=data.reason,
+        )
+        db.add(change)
+        db.flush()
         audit_change(
             db,
             actor.id,
             "staff.two_step_reset",
             subject_id=user.id,
             store_id=user.store_id,
+            reason_ref=f"role:{change.id}",
         )
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
