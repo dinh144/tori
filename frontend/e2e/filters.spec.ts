@@ -212,7 +212,7 @@ for (const way of ["button", "backdrop"]) test(`a filter sheet closed by its ${w
   await expect(sheet).toBeVisible();
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.locator(".bike-filter-rail")).toBeVisible();
-  if (way === "button") await sheet.getByRole("button", { name: /^Xem xe/ }).tap();
+  if (way === "button") await sheet.getByRole("button", { name: /^Xem \d+ xe$/ }).tap();
   else await page.touchscreen.tap(420, 5);
   await expect(page.locator("[data-slot=sheet-content]")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.activeElement !== document.body && !!document.activeElement?.getClientRects().length)).toBe(true);

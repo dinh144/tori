@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { Link, useLocation } from "react-router";
 import { getBike, getProducts, priceText, shopRequest } from "./api";
@@ -14,6 +14,7 @@ import { RateCredit, servicePrice } from "./rate-credit";
 import { Turntable, type TurntableHandle } from "./turntable";
 import { Tyre, type TyreHandle } from "./tyre";
 import { PersonalHome } from "./personal-home";
+import { useBox, useReducedMotion } from "./use-viewport";
 import { storeName, useStores } from "./use-stores";
 import { sizeRange } from "./variant-choices";
 import "./home.css";
@@ -45,29 +46,6 @@ const favouriteGear = ["fizik-kudo-mips", "camelbak-podium-620", "wahoo-elemnt-b
 
 // The bike that stands on the home page in 3D.
 const showcaseSlug = "specialized-sirrus-x-2-0";
-
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-
-export function useReducedMotion() {
-  return useSyncExternalStore((change) => {
-    reducedMotion.addEventListener("change", change);
-    return () => reducedMotion.removeEventListener("change", change);
-  }, () => reducedMotion.matches);
-}
-
-export function useBox(element: RefObject<HTMLElement | null>) {
-  const [box, setBox] = useState({ width: 0, height: 0 });
-  useLayoutEffect(() => {
-    const target = element.current;
-    if (!target) return;
-    const measure = () => setBox({ width: target.clientWidth, height: target.clientHeight });
-    const observer = new ResizeObserver(measure);
-    observer.observe(target);
-    measure();
-    return () => observer.disconnect();
-  }, [element]);
-  return box;
-}
 
 type Catalogue = { locale: Locale; products: Map<string, ProductCard>; showcase?: BikeDetail };
 

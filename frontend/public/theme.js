@@ -36,7 +36,7 @@
   if (answer) window.early = { address: `/api${answer}`, answer: fetch(`/api${answer}`, { headers: { Accept: "application/json" } }).catch(() => {}) };
 
   // Their code would otherwise wait for the application. The build writes the names of the files, see vite.config.ts.
-  const files = JSON.parse(document.currentScript.dataset.pages ?? "{}")[admin ? "admin" : order ? "order" : checkout ? "checkout" : ""] ?? [];
+  const files = JSON.parse(document.currentScript.dataset.pages ?? "{}")[admin ? "admin" : order ? "order" : checkout ? "checkout" : location.pathname === "/" ? "home" : ""] ?? [];
   for (const file of files) {
     if (file.endsWith(".css")) ask("preload", `/${file}`, "style");
     else ask("modulepreload", `/${file}`);

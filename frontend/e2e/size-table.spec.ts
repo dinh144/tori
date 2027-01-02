@@ -60,7 +60,7 @@ test("Defy keeps the gallery, price, size, stock and buy button in the opening p
   await expect(frame).toHaveAccessibleDescription("Cuộn ngang để xem các cỡ khác.");
   const row = frame.getByRole("row").filter({ hasText: "Dài ống yên" }).first();
   await expect(row.getByText("410 mm", { exact: true })).toBeVisible();
-  await expect(row.getByText("16.1 inch", { exact: true })).toBeVisible();
+  await expect(row.getByText("16,1 in", { exact: true })).toBeVisible();
   await frame.focus();
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => frame.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);

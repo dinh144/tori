@@ -71,9 +71,25 @@ def buy(sku: str, **destination: int | str | list[str]) -> dict[str, object]:
         return order
 
 
-def test_one_command_makes_an_empty_database_sellable(empty_database: None) -> None:
+def test_one_command_makes_an_empty_database_sellable(
+    empty_database: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     status, output = run("alembic", "upgrade", "head")
     assert status == 0, output
+
+    # The CLI opens a separate connection. Freeze its clock and the API's clock
+    # in this disposable database, then move both across midnight in Vietnam.
+    def set_clock(utc: str) -> None:
+        with database_engine().begin() as db:
+            db.execute(
+                text(
+                    "CREATE OR REPLACE FUNCTION public.clock_timestamp() "
+                    f"RETURNS timestamptz LANGUAGE SQL STABLE RETURN TIMESTAMPTZ '{utc}'"
+                )
+            )
+
+    monkeypatch.setenv("PGOPTIONS", "-c search_path=public,pg_catalog")
+    set_clock("2027-01-02 16:59:59+00")
 
     status, output = run("tori.demo", TORI_DEMO_ADMIN_PASSWORD="too-short")
     assert status == 1 and "TORI_DEMO_ADMIN_PASSWORD" in output
@@ -134,6 +150,11 @@ def test_one_command_makes_an_empty_database_sellable(empty_database: None) -> N
     status, output = run("tori.demo", "--allow-orders", **secrets)
     assert status == 0, output
     assert counts() == before == seeded
+
+    set_clock("2027-01-02 17:00:00+00")
+    status, output = run("tori.demo", "--allow-orders", **secrets)
+    assert status == 0, output
+    assert counts() == {**seeded, "pickup_slots": 174, "workshop_days": 58}
 
 
 def test_a_shop_seeded_from_an_older_snapshot_gets_the_new_products(
