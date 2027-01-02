@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 from test_account_mail import job_state, make_due
 from test_account_mail import queued_mail as mail_fixture
@@ -13,13 +13,14 @@ from test_checkout import headers, origin, staff_login
 
 from tori.account_mail import (
     FakeMailtrap,
+    MailOutcomeUnknown,
     MailRejected,
     MailUnavailable,
     deliver_mail,
     max_mail_attempts,
 )
 from tori.main import app
-from tori.models import OutboxJob, Store
+from tori.models import MailProof, OutboxJob, Store
 
 page = "/api/admin/mail-failures"
 queued_mail = mail_fixture
@@ -69,6 +70,7 @@ def test_only_failed_mail_is_listed_and_retry_is_audited(
         "order_id": order_id,
         "attempts": max_mail_attempts,
         "can_retry": True,
+        "maybe_sent": False,
         "time": row["time"],
     }
     assert abs(datetime.now(UTC) - datetime.fromisoformat(row["time"])) < timedelta(
@@ -121,3 +123,59 @@ def test_unknown_delivery_and_unauthorized_roles_cannot_retry(
     assert row["can_retry"] is False
     assert client.post(f"{page}/retry", headers=headers, json=body).status_code == 409
     assert job_state(engine, key) == ("failed", 2)
+
+
+@pytest.mark.parametrize("worker_died", [False, True])
+def test_an_unknown_outcome_is_listed_and_sent_again_only_on_purpose(
+    queued_mail: tuple[Engine, str, str],
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+    worker_died: bool,
+) -> None:
+    engine, key, recipient = queued_mail
+    if worker_died:
+        with Session(engine) as db, db.begin():
+            job = db.get_one(OutboxJob, key)
+            job.status, job.lease_generation = "leased", 1
+            job.lease_until = datetime.now(UTC) - timedelta(minutes=1)
+            job.payload = {**job.payload, "smtp_attempt": True}
+    lost = Mock(send=Mock(side_effect=MailOutcomeUnknown(recipient)))
+    assert deliver_mail(engine, lost)
+    assert job_state(engine, key) == ("unknown", 1)
+    assert [key in line for line in caplog.messages] == [True]
+    assert recipient not in caplog.text
+
+    staff_login(client, None)
+    [row] = [row for row in client.get(page).json()["rows"] if row["key"] == key]
+    assert row["maybe_sent"] is True and row["can_retry"] is True
+    body = {"key": key, "attempts": 1}
+    refused = client.post(f"{page}/retry", headers=headers, json=body)
+    assert refused.status_code == 409
+    assert job_state(engine, key) == ("unknown", 1)
+    meant = {**body, "may_send_twice": True}
+    assert client.post(f"{page}/retry", headers=headers, json=meant).status_code == 204
+    adapter = FakeMailtrap()
+    assert deliver_mail(engine, adapter)
+    assert [message.recipient for message in adapter.messages] == [recipient]
+
+
+def test_a_mail_that_cannot_be_sent_any_more_is_not_offered(
+    queued_mail: tuple[Engine, str, str], client: TestClient
+) -> None:
+    engine, key, _ = queued_mail
+    assert deliver_mail(engine, Mock(send=Mock(side_effect=MailRejected())))
+    staff_login(client, None)
+
+    def offered() -> bool:
+        rows = client.get(page).json()["rows"]
+        return bool(next(row for row in rows if row["key"] == key)["can_retry"])
+
+    assert offered()
+    with Session(engine) as db, db.begin():
+        proof_id = db.get_one(OutboxJob, key).payload["proof_id"]
+        proof = db.get_one(MailProof, proof_id)
+        proof.expires_at = func.clock_timestamp()
+    assert not offered()
+    body = {"key": key, "attempts": 1}
+    assert client.post(f"{page}/retry", headers=headers, json=body).status_code == 409
+    assert job_state(engine, key) == ("failed", 1)

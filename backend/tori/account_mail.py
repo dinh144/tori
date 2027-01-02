@@ -36,6 +36,7 @@ from sqlalchemy import (
     func,
     or_,
     select,
+    update,
 )
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -772,7 +773,7 @@ class SmtpSender:
         host, port, user, password, sender = (
             os.environ.get(f"TORI_SMTP_{key}", "") for key in names
         )
-        if not any((host, port, user, password, sender)):
+        if not any(value.strip() for value in (host, port, user, password, sender)):
             return None
         if not all(value.strip() for value in (host, port, user, password, sender)):
             raise ValueError(
@@ -1324,6 +1325,17 @@ def queue_ride_mails(db: Session, ride: GroupRide) -> None:
         if not recipient_allowed(db, email, cap):
             logger.warning("Ride mail dropped by the inbox cap: ride=%s", ride.id)
             continue
+        # The new mail says it all: an older one sent again would only repeat it.
+        db.execute(
+            update(OutboxJob)
+            .where(
+                OutboxJob.kind == ride_mail_kind,
+                OutboxJob.payload["ride_id"].astext == str(ride.id),
+                OutboxJob.payload["user_id"].astext == str(user_id),
+            )
+            .values(payload=OutboxJob.payload.concat({"superseded": True}))
+            .execution_options(synchronize_session=False)
+        )
         db.add(
             OutboxJob(
                 operation_key=f"{ride_mail_kind}:{uuid4()}",
@@ -1334,6 +1346,8 @@ def queue_ride_mails(db: Session, ride: GroupRide) -> None:
 
 
 def ride_message(db: Session, job: OutboxJob, origin: str) -> MailMessage | None:
+    if job.payload.get("superseded"):
+        return None
     ride_id, user_id = UUID(job.payload["ride_id"]), UUID(job.payload["user_id"])
     ride = db.get(GroupRide, ride_id)
     user = db.get(User, user_id)
@@ -1597,9 +1611,7 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
             return False
         # A worker that died while submitting: the server may have the message.
         if job.status == "leased" and job.payload.get("smtp_attempt"):
-            job.status = "unknown"
-            job.lease_until = None
-            close_stock_alert(db, job)
+            mark_unknown(db, job)
             return True
         if job.kind in reminder_mail_kinds:
             booking_id = UUID(job.payload["booking_id"])
@@ -1607,7 +1619,9 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
             # here so a change can finish before the worker reads or sends its mail.
             booking = db.get(Booking, booking_id, with_for_update={"skip_locked": True})
             if booking is None and db.get(Booking, booking_id) is not None:
-                return False
+                # Step aside, so that one locked visit does not stop all other mail.
+                job.next_run_at = database_time(db) + first_backoff
+                return True
         if counted_sends(job) >= max_mail_attempts:
             job.status = "failed"
             job.next_run_at = database_time(db)
@@ -1748,6 +1762,15 @@ def counted_sends(job: OutboxJob) -> int:
     )
 
 
+def mark_unknown(db: Session, job: OutboxJob) -> None:
+    """The server may have the message, so only an administrator sends it again."""
+    job.status = "unknown"
+    job.lease_until = None
+    job.next_run_at = database_time(db)
+    logger.warning("Mail may or may not have been sent: %s", job.operation_key)
+    close_stock_alert(db, job)
+
+
 def record_send(
     db: Session, key: str, generation: int, error: Exception | None
 ) -> None:
@@ -1765,7 +1788,10 @@ def record_send(
         return
     job.lease_until = None
     if isinstance(error, (MailSkipped, MailOutcomeUnknown)):
-        job.status = "skipped" if isinstance(error, MailSkipped) else "unknown"
+        if isinstance(error, MailOutcomeUnknown):
+            mark_unknown(db, job)
+            return
+        job.status = "skipped"
         close_stock_alert(db, job)
         return
     # A timeout or a missing lease acknowledgement leaves a gap forever.
@@ -1823,6 +1849,9 @@ push_job_kinds = tuple(f"push_{k}" for k in push_kinds)
 def deliver_push(engine: Engine) -> bool:
     from tori.push import push_order, send_push, vapid_public_key
 
+    if not vapid_public_key():
+        # Jobs are queued only with a key set: they wait until that key is usable.
+        return False
     with Session(engine) as db, db.begin():
         now = func.clock_timestamp()
         job = db.scalar(
@@ -1850,12 +1879,7 @@ def deliver_push(engine: Engine) -> bool:
         # Older jobs without a recipient snapshot cannot be sent to current devices.
         ids = job.payload.get("pending_subscriptions", [])
         rejected = bool(job.payload.get("rejected"))
-        if (
-            not ids
-            or not notice_id
-            or not vapid_public_key()
-            or push_order(db, job.order_id, user_id) is None
-        ):
+        if not ids or not notice_id or push_order(db, job.order_id, user_id) is None:
             job.status = "failed" if rejected else "done"
             job.lease_until = None
             return True
@@ -1949,14 +1973,19 @@ def main() -> None:
     from tori.push import vapid_public_key
 
     adapter: MailAdapter | None = None
+    push_key = vapid_public_key()
+    # Untrimmed like in compose.prod.yaml, which lets the API queue alerts for any value.
+    bad_push_key = not push_key and os.environ.get("VAPID_PRIVATE_KEY")
+    if bad_push_key:
+        logger.warning("VAPID_PRIVATE_KEY is unusable; queued push alerts will wait")
     try:
         smtp = SmtpSender.from_env()
-        if (
-            smtp is not None
-            or os.environ.get("MAILTRAP_API_TOKEN", "").strip()
-            or not vapid_public_key()
-        ):
+        if smtp is not None or os.environ.get("MAILTRAP_API_TOKEN", "").strip():
             adapter = smtp or MailtrapSandbox.from_env()
+        elif bad_push_key:
+            raise ValueError("Mail is off and VAPID_PRIVATE_KEY is blank or malformed")
+        elif not push_key:
+            adapter = MailtrapSandbox.from_env()
     except ValueError as error:
         raise SystemExit(str(error)) from None
     stop = Event()
@@ -2151,7 +2180,11 @@ def order_mail(db: Session, job: OutboxJob, order: Order) -> tuple[str, str] | N
 
     # A job that was never retried still carries the time it was queued.
     now = db.scalars(select(func.clock_timestamp())).one()
-    if job.next_run_at < now - order_mail_lifetime:
+    # A safety warning is better late than never; the checks below drop a settled one.
+    if (
+        job.kind != "notify_fit_withdrawal"
+        and job.next_run_at < now - order_mail_lifetime
+    ):
         return None
     text = job.kind
     locale = order_locale(order)

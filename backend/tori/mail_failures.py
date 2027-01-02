@@ -5,8 +5,15 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from tori.account_mail import mail_job_kinds, stock_mail_kind, uncounted_sends
+from tori.account_mail import (
+    MailSkipped,
+    mail_job_kinds,
+    prepare_message,
+    stock_mail_kind,
+    uncounted_sends,
+)
 from tori.admin import Administrator
 from tori.admin_audit import audit_change
 from tori.auth import require_origin
@@ -24,6 +31,7 @@ class FailedMail(BaseModel):
     attempts: int
     order_id: UUID | None
     can_retry: bool
+    maybe_sent: bool
 
 
 class MailFailures(BaseModel):
@@ -34,14 +42,30 @@ class MailFailures(BaseModel):
 class RetryMail(BaseModel):
     key: Annotated[str, Field(max_length=240, pattern=r"^[a-z0-9_:-]+$")]
     attempts: Annotated[int, Field(gt=0, strict=True)]
+    may_send_twice: bool = False
 
 
-def can_retry(job: OutboxJob) -> bool:
+def still_true(db: Session, job: OutboxJob) -> bool:
+    """Whether the worker would still write this mail; the rollback leaves no link."""
+    attempt = db.begin_nested()
+    try:
+        return prepare_message(db, job) is not None
+    except MailSkipped:
+        return False
+    finally:
+        attempt.rollback()
+
+
+def can_retry(db: Session, job: OutboxJob) -> bool:
     # Stock alerts are closed and their opt-in is deleted after terminal failure.
     return (
         job.kind != stock_mail_kind
         and job.lease_generation > 0
-        and job.payload.get("unsent_through") == job.lease_generation
+        and (
+            job.status == "unknown"
+            or job.payload.get("unsent_through") == job.lease_generation
+        )
+        and still_true(db, job)
     )
 
 
@@ -56,7 +80,10 @@ def mail_failures(
     jobs = list(
         db.scalars(
             select(OutboxJob)
-            .where(OutboxJob.kind.in_(mail_job_kinds), OutboxJob.status == "failed")
+            .where(
+                OutboxJob.kind.in_(mail_job_kinds),
+                OutboxJob.status.in_(("failed", "unknown")),
+            )
             .order_by(OutboxJob.next_run_at.desc(), OutboxJob.operation_key)
             .offset(offset)
             .limit(page_size + 1)
@@ -70,7 +97,8 @@ def mail_failures(
                 time=job.next_run_at,
                 attempts=job.lease_generation,
                 order_id=job.order_id,
-                can_retry=can_retry(job),
+                can_retry=can_retry(db, job),
+                maybe_sent=job.status == "unknown",
             )
             for job in jobs[:page_size]
         ],
@@ -87,9 +115,10 @@ def retry_mail(
     if (
         job is None
         or job.kind not in mail_job_kinds
-        or job.status != "failed"
+        or job.status not in ("failed", "unknown")
+        or (job.status == "unknown" and not data.may_send_twice)
         or job.lease_generation != data.attempts
-        or not can_retry(job)
+        or not can_retry(db, job)
     ):
         raise HTTPException(409, detail={"code": "mail_not_retryable"})
     # Preserve the timestamp for freshness checks and the generation for lease fencing.

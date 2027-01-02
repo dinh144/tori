@@ -582,6 +582,30 @@ def test_vapid_only_worker_starts_without_a_mail_adapter(
     assert worker.call_args.args[:2] == (engine, None)
 
 
+@pytest.mark.parametrize("key", [" ", "malformed"])
+def test_an_unusable_push_key_is_named_at_the_start(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    monkeypatch.delenv("MAILTRAP_API_TOKEN", raising=False)
+    monkeypatch.delenv("MAILTRAP_SANDBOX_ID", raising=False)
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", key)
+    monkeypatch.setattr("tori.push.vapid_public_key", lambda: "")
+    with pytest.raises(SystemExit, match="VAPID_PRIVATE_KEY"):
+        main()
+
+
+def test_push_waits_while_the_key_is_unusable(
+    queued_order_mail: tuple[Engine, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, mail_key = queued_order_mail
+    with Session(engine) as db, db.begin():
+        job = db.get_one(OutboxJob, mail_key)
+        job.kind, job.payload = "push_order_confirmed", {"user_id": str(uuid4())}
+    monkeypatch.setattr("tori.push.vapid_public_key", lambda: "")
+    assert not deliver_push(engine)
+    assert job_state(engine, mail_key) == ("pending", 0)
+
+
 @pytest.mark.parametrize("rejected", [False, True])
 def test_push_retries_only_failed_devices_after_releasing_the_lease_transaction(
     queued_order_mail: tuple[Engine, str],
@@ -1001,6 +1025,9 @@ def test_smtp_settings_are_all_or_nothing(monkeypatch: pytest.MonkeyPatch) -> No
 
     for key in ("HOST", "PORT", "USER", "PASSWORD", "FROM"):
         monkeypatch.delenv(f"TORI_SMTP_{key}", raising=False)
+    assert SmtpSender.from_env() is None
+    for name in ("HOST", "PORT", "USER", "PASSWORD", "FROM"):
+        monkeypatch.setenv(f"TORI_SMTP_{name}", " ")
     assert SmtpSender.from_env() is None
     monkeypatch.setenv("TORI_SMTP_PASSWORD", "private-test-value")
     with pytest.raises(ValueError, match="TORI_SMTP") as refused:
