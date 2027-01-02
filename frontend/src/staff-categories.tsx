@@ -5,7 +5,7 @@ import { request, RequestError, useAdminData } from "./staff-request";
 import { Loading, Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 
-export type Category = { code: string; name_vi: string; name_en: string; retired: boolean };
+export type Category = { code: string; name_vi: string; name_en: string; retired: boolean; kinds: string[] };
 
 export function StaffCategories({ locale }: { locale: Locale }) {
   const vi = locale === "vi";

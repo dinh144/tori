@@ -11,7 +11,7 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .product-top { position: relative; overflow: clip; background: var(--sky); }
 /* overflow: clip does not let a grid item shrink below its contents; without this the page scrolls sideways with large text. */
 .product .bike-parts { grid-template-columns: minmax(0, 1fr); }
-.product-head { position: absolute; left: max(var(--edge), 50vw - var(--page) / 2 + var(--edge)); top: .5rem; z-index: 3; display: grid; justify-items: start; gap: .6rem; width: clamp(13rem, 21vw, 20rem); }
+.product-head { position: absolute; left: max(var(--edge), 50vw - var(--page) / 2 + var(--edge)); top: .5rem; z-index: 3; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: .6rem; width: clamp(13rem, 21vw, 20rem); }
 .product-head h1 { margin: 0; font-size: clamp(1.9rem, 2.9vw, 2.9rem); line-height: 1.1; letter-spacing: -.045em; }
 /* The heart comes late, so its room is there before it: nothing may move under a finger. */
 .product-brand { position: relative; display: grid; align-items: center; justify-items: start; width: 100%; min-height: 2.75rem; margin-top: -.6rem; }
@@ -20,9 +20,10 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .product-share { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; }
 .product-share small:empty { position: absolute; }
 .product-share small:not(:empty) { padding: .2rem .4rem; background: var(--panel); border-radius: var(--radius); }
-/* A long name pushes these down onto the dark wheel, where dark text needs the sky behind it. */
-.product-head > :is(.link, .photo-note) { position: relative; }
-:root:not([data-theme="dark"]) .product-head > :is(.link, .photo-note)::before { content: ""; position: absolute; inset: -.5rem; z-index: -1; border-radius: .6rem; background: var(--sky); }
+.product-head h1 { overflow-wrap: anywhere; }
+/* Long headings can overlap the wheel. Keep the stage background behind the text. */
+.product-head > :is(h1, .link, .photo-note) { position: relative; }
+.product-head > :is(h1, .link, .photo-note)::before { content: ""; position: absolute; inset: -.5rem; z-index: -1; border-radius: .6rem; background: var(--sky); }
 .photo-note { max-width: 30ch; margin: 0; color: var(--text); font-size: var(--small); }
 .product-wheel { position: relative; }
 .product-tyre { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

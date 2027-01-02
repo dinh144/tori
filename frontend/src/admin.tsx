@@ -4,7 +4,7 @@ import { StaffReturns } from "./staff-returns";
 import { AdminJournalEditor } from "./admin-journal-editor";
 import { AdminJournalList } from "./admin-journal-list";
 import { AdminJournalPreview } from "./admin-journal-preview";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useParams } from "react-router";
 import { BirdControls } from "./bird-controls";
@@ -130,9 +130,47 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
   const path = `/admin/products/${encodeURIComponent(slug)}?locale=${locale}`;
   const { data, setData, error } = useAdminData<Product>(path);
   const categoryList = useAdminData<Category[]>("/admin/categories");
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "conflict" | "error" | "no_photo" | "not_ready" | "brand_retired" | "maker_source" | "maker_source_future">("idle");
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "conflict" | "review" | "category" | "error" | "no_photo" | "not_ready" | "brand_retired" | "maker_source" | "maker_source_future">("idle");
   const [retiredBrand, setRetiredBrand] = useState("");
   const details = useRef<HTMLFormElement>(null);
+  const [latest, setLatest] = useState<Product>();
+  const rebased = useRef<FormData | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    const changes = rebased.current;
+    if (!changes || !details.current) return;
+    for (const field of details.current.elements) {
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement) {
+        if (!changes.has(field.name)) continue;
+        if (field instanceof HTMLInputElement && field.type === "checkbox") {
+          field.checked = changes.getAll(field.name).includes(field.value);
+        } else {
+          field.value = String(changes.get(field.name));
+        }
+      }
+    }
+    rebased.current = undefined;
+  }, [data?.revision]);
+
+  function keepEdits() {
+    const form = details.current;
+    if (!form || !latest) return;
+    const typed = new FormData(form);
+    const baseline = form.cloneNode(true) as HTMLFormElement;
+    baseline.reset();
+    const original = new FormData(baseline);
+    const changes = new FormData();
+    for (const name of new Set([...original.keys(), ...typed.keys()])) {
+      const value = typed.getAll(name);
+      if (JSON.stringify(value) !== JSON.stringify(original.getAll(name))) {
+        for (const entry of value.length ? value : [""]) changes.append(name, entry);
+      }
+    }
+    rebased.current = changes;
+    setData(latest);
+    setLatest(undefined);
+    setSaveStatus("review");
+  }
   // Publishing without a photo is asked about first; this keeps which button was pressed.
   const [asking, setAsking] = useState<{ publish: boolean }>();
   const readonly = role !== "admin";
@@ -141,7 +179,9 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
   const tagList = useAdminData<Tag[]>(readonly ? null : "/admin/tags");
   const messages = {
     saved: vi ? "Đã lưu." : "Saved.",
-    conflict: vi ? "Sản phẩm đã thay đổi. Tải lại trang trước khi lưu." : "The product changed. Reload before saving.",
+    conflict: vi ? "Sản phẩm đã thay đổi. Nội dung bạn nhập vẫn còn." : "The product changed. Your edits are still here.",
+    review: vi ? "Đã lấy bản mới và giữ phần bạn sửa. Hãy kiểm tra trước khi lưu." : "The latest version is loaded with your edits. Review it before saving.",
+    category: vi ? "Hãy chọn danh mục còn dùng trong nhóm này." : "Choose an active category in this group.",
     error: vi ? "Không lưu được thay đổi." : "Could not save changes.",
     maker_source: vi ? "Với mỗi ghi chú, hãy nhập nội dung, liên kết của hãng và ngày tra cứu." : "For each note, enter text, the maker’s link, and the date you checked it.",
     maker_source_future: vi ? "Ngày tra cứu không được sau ngày hôm nay." : "The date checked cannot be after today.",
@@ -151,7 +191,7 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
   };
 
   async function save(publish: boolean, withoutPhoto = false) {
-    if (!data || !details.current) return;
+    if (!data || !details.current || saveStatus === "saving" || saveStatus === "conflict") return;
     setSaveStatus("saving");
     const form = new FormData(details.current);
     function translation(language: Locale) {
@@ -192,7 +232,14 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
       const code = e instanceof RequestError ? e.code : undefined;
       if (code === "no_photo" && !data.provenance.pre_owned) setAsking({ publish });
       if (code === "brand_retired") setRetiredBrand(brandList.data?.find((row) => row.code === rawBrand)?.name ?? rawBrand);
-      setSaveStatus(code === "no_photo" || code === "not_ready" || code === "brand_retired" || code === "maker_source_future" ? code : e instanceof RequestError && e.status === 409 ? "conflict" : "error");
+      if (code === "product_changed") {
+        const current = await request<Product>(path).catch(() => undefined);
+        setLatest(current);
+        setSaveStatus(current ? "conflict" : "error");
+      } else {
+        setSaveStatus(code === "category_retired" || code === "category_kind_mismatch" ? "category"
+          : code === "no_photo" || code === "not_ready" || code === "brand_retired" || code === "maker_source_future" ? code : "error");
+      }
     }
   }
 
@@ -215,7 +262,7 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
           </>}
         </div>}
         {!readonly && <PartBoundary message={vi ? "Không tải được phần mã hàng và giá. Hãy tải lại trang." : "The SKUs and prices could not load. Reload the page."}><Suspense fallback={<Loading locale={locale} rows={3} />}>
-          <ProductSale key={slug} locale={locale} product={data} form="product-details" busy={saveStatus === "saving"} error={saveStatus === "saving" || saveStatus === "idle" || saveStatus === "saved" ? undefined : messages[saveStatus]}
+          <ProductSale key={slug} locale={locale} product={data} form="product-details" busy={saveStatus === "saving"} error={saveStatus === "saving" || saveStatus === "idle" || saveStatus === "saved" || saveStatus === "review" ? undefined : messages[saveStatus]}
             noPhoto={!!asking} answerNoPhoto={(publish) => { setAsking(undefined); if (publish && asking) void save(asking.publish, true); }} onStock={() => void readStock()} />
         </Suspense></PartBoundary>}
         <div className="admin-editor">
@@ -226,7 +273,7 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
             <h2>{vi ? "Nội dung" : "Product details"}</h2>
             <label>{vi ? "Danh mục" : "Category"}<NativeSelect name="category" defaultValue={data.category} disabled={readonly || saveStatus === "saving"}>
               <option value={data.category}>{categoryList.data?.find((row) => row.code === data.category)?.[vi ? "name_vi" : "name_en"] ?? data.category}</option>
-              {categoryList.data?.filter((row) => !row.retired && row.code !== data.category).map((row) => <option key={row.code} value={row.code}>{row[vi ? "name_vi" : "name_en"]}</option>)}
+              {categoryList.data?.filter((row) => !row.retired && row.code !== data.category && (!row.kinds.length || row.kinds.includes(data.kind))).map((row) => <option key={row.code} value={row.code}>{row[vi ? "name_vi" : "name_en"]}</option>)}
             </NativeSelect></label>
             {!readonly && brandList.data && <label>{vi ? "Thương hiệu" : "Brand"}<NativeSelect name="brand_code" defaultValue={data.brand_code ?? ""} disabled={saveStatus === "saving"}>
               <option value="">{vi ? "Chưa gán" : "Unassigned"}</option>
@@ -287,8 +334,16 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
                 <label>{vi ? "Ngày tra cứu" : "Date checked"}<input name={`${key}-accessed_on`} type="date" max={shopToday} defaultValue={data[key]?.accessed_on} /></label>
               </fieldset>)}
             </>}
+            {latest?.slug === slug && <section className="notice wrap-anywhere">
+              <h3>{vi ? "Nội dung đang lưu" : "Currently saved details"}</h3>
+              {(["vi", "en"] as const).map((language) => <div key={language} lang={language}>
+                <strong>{latest.translations[language]?.name}</strong>
+                <p className="whitespace-pre-wrap">{latest.translations[language]?.description}</p>
+              </div>)}
+              <Button type="button" variant="outline" onClick={keepEdits}>{vi ? "Dùng bản mới và giữ phần tôi sửa" : "Use latest version and keep my edits"}</Button>
+            </section>}
             {!readonly && <WaitButton type="submit" busy={saveStatus === "saving"} disabled={saveStatus === "conflict"}>{vi ? "Lưu thay đổi" : "Save changes"}</WaitButton>}
-            {saveStatus !== "idle" && saveStatus !== "saving" && <p role={saveStatus === "saved" ? "status" : "alert"} className="notice" data-tone={saveStatus === "saved" ? "success" : undefined}>{messages[saveStatus]}</p>}
+            {saveStatus !== "idle" && saveStatus !== "saving" && <p role={saveStatus === "saved" || saveStatus === "review" ? "status" : "alert"} className="notice" data-tone={saveStatus === "saved" ? "success" : undefined}>{messages[saveStatus]}</p>}
           </form>
           <section className="admin-panel admin-stock">
             <h2>{vi ? "Tồn kho" : "Stock"}</h2>

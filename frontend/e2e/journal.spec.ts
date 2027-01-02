@@ -193,6 +193,7 @@ for (const scheme of ["light", "dark"] as const) {
       await screenshot(page, info, "admin-editor");
       await publish.click();
       await expect.poll(async () => (await page.request.get(`/api/journal/${slug}`)).status()).toBe(200);
+      await expect(page.getByText("Bài đang công khai. Hãy gỡ xuất bản để sửa, rồi xuất bản lại khi xong.")).toBeVisible();
       await page.getByRole("button", { name: "Gỡ xuất bản" }).click();
       await expect.poll(async () => (await page.request.get(`/api/journal/${slug}`)).status()).toBe(404);
       await page.getByRole("button", { name: "Lưu trữ", exact: true }).click();

@@ -160,7 +160,7 @@ test("axe finds no WCAG A or AA fault in the states of a draft product and its S
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await signIn(page, baseURL!, "delivery-admin@example.test");
   const slug = `axe-${crypto.randomUUID()}`;
-  const made = await page.request.post("/api/admin/products", { headers: { origin: baseURL! }, data: { slug, kind: "accessory", category: "city", vi: { name: "Đèn thử", description: "" }, en: { name: "Test light", description: "" } } });
+  const made = await page.request.post("/api/admin/products", { headers: { origin: baseURL! }, data: { slug, kind: "accessory", category: "front-light", vi: { name: "Đèn thử", description: "" }, en: { name: "Test light", description: "" } } });
   expect(made.status(), await made.text()).toBe(201);
   await check(page, `/admin/products/${slug}`);
   const skus = page.getByRole("region", { name: "Mã hàng và giá" });

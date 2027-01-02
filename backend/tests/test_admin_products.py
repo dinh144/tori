@@ -39,7 +39,13 @@ def admin(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
 
 def draft(admin: TestClient, kind: str = "accessory") -> str:
     slug = f"p-{uuid4().hex}"
-    body = {"slug": slug, "kind": kind, "category": "city", "vi": words, "en": words}
+    body = {
+        "slug": slug,
+        "kind": kind,
+        "category": "city" if kind == "bike" else "front-light",
+        "vi": words,
+        "en": words,
+    }
     made = admin.post("/api/admin/products", headers=headers, json=body)
     assert made.status_code == 201, made.text
     assert made.json()["lifecycle"] == "draft" and made.json()["revision"] == 1
@@ -120,7 +126,11 @@ def test_a_draft_is_hidden_until_it_is_ready(admin: TestClient, kind: str) -> No
 def test_a_taken_address_code_or_option_is_refused(admin: TestClient) -> None:
     slug = draft(admin)
     for kind in ("accessory", "bike"):
-        body = {"slug": slug, "kind": kind, "category": "city"}
+        body = {
+            "slug": slug,
+            "kind": kind,
+            "category": "city" if kind == "bike" else "front-light",
+        }
         again = admin.post(
             "/api/admin/products",
             headers=headers,
@@ -177,7 +187,7 @@ def test_a_new_product_takes_its_brand_and_tags_from_the_lists(
 
     def create(**more: Any) -> tuple[str, Response]:
         slug = f"p-{uuid4().hex}"
-        body = {"slug": slug, "kind": "part", "category": "city", **more}
+        body = {"slug": slug, "kind": "part", "category": "chain", **more}
         return slug, admin.post(
             "/api/admin/products",
             headers=headers,
@@ -218,7 +228,7 @@ def test_a_new_product_is_found_only_while_it_is_published(admin: TestClient) ->
     made = admin.post("/api/admin/brands", headers=headers, json=brand)
     assert made.status_code == 201, made.text
     slug, names = f"p-{uuid4().hex}", {**words, "name": f"Đèn{mark}"}
-    body = {"slug": slug, "kind": "accessory", "category": "city"}
+    body = {"slug": slug, "kind": "accessory", "category": "front-light"}
     made = admin.post(
         "/api/admin/products",
         headers=headers,
@@ -271,7 +281,7 @@ def test_size_rules_and_hotspots_find_a_new_bike(admin: TestClient) -> None:
 
 
 def test_the_address_of_the_form_is_no_product(admin: TestClient) -> None:
-    body = {"slug": "new", "kind": "part", "category": "city"}
+    body = {"slug": "new", "kind": "part", "category": "chain"}
     made = admin.post(
         "/api/admin/products", headers=headers, json={**body, "vi": words, "en": words}
     )
@@ -371,7 +381,13 @@ def test_only_administrators_from_the_shop_itself_write(
     add(admin, slug)
     row = only(admin, slug)
     skus = f"/api/admin/products/{slug}/skus"
-    new = {"slug": "x", "kind": "tool", "category": "city", "vi": words, "en": words}
+    new = {
+        "slug": "x",
+        "kind": "tool",
+        "category": "mini-pump",
+        "vi": words,
+        "en": words,
+    }
     calls: list[tuple[str, str, dict[str, Any]]] = [
         ("POST", "/api/admin/products", new),
         ("POST", skus, {"revision": 1, "sku": "X-1"}),
@@ -478,3 +494,28 @@ def test_an_archived_sku_cannot_be_bought(
         },
     )
     assert code(refused) == "stock_unavailable"
+
+
+def test_product_category_must_belong_to_its_group(admin: TestClient) -> None:
+    slug = f"p-{uuid4().hex}"
+    body = {"slug": slug, "kind": "bike", "category": "adult", "vi": words, "en": words}
+    refused = admin.post("/api/admin/products", headers=headers, json=body)
+    assert refused.status_code == 409
+    assert code(refused) == "category_kind_mismatch"
+    assert admin.get(f"/api/admin/products/{slug}").status_code == 404
+    made = admin.post(
+        "/api/admin/products", headers=headers, json={**body, "category": "road"}
+    )
+    assert made.status_code == 201, made.text
+    refused = admin.patch(
+        f"/api/admin/products/{slug}",
+        headers=headers,
+        json={
+            "revision": made.json()["revision"],
+            "category": "adult",
+            "vi": words,
+            "en": words,
+        },
+    )
+    assert code(refused) == "category_kind_mismatch"
+    assert admin.get(f"/api/admin/products/{slug}").json()["category"] == "road"

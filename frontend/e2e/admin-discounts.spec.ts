@@ -215,3 +215,17 @@ test("a discount save locks other writes until its response arrives", async ({ p
     await expect(button).toBeEnabled();
   }
 });
+
+
+test("shows effective status for scheduled and expired enabled codes", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2030-01-05T00:00:00+07:00"));
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/discount-policy", (route) => route.fulfill({ json: { cap_bps: 5000, revision: 1 } }));
+  await page.route("**/api/admin/discount-codes", (route) => route.fulfill({ json: [
+    { ...initialCode, code: "OLD", ends_at: "2030-01-05T00:00:00+07:00" },
+    { ...initialCode, code: "LATER", starts_at: "2030-01-10T00:00:00+07:00" },
+  ] }));
+  await page.goto("/admin/discounts");
+  await expect(page.locator("section.admin-panel", { has: page.getByRole("heading", { name: "OLD" }) })).toContainText("Đã hết hạn");
+  await expect(page.locator("section.admin-panel", { has: page.getByRole("heading", { name: "LATER" }) })).toContainText("Chưa bắt đầu");
+});

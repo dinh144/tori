@@ -555,6 +555,7 @@ test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries
 
   // Fit evidence withdrawal
   await page.goto("/admin/fit-evidence");
+  await expect(page.getByText(/gửi kết quả kiểm tra lắp ráp, mã hàng và lô phụ kiện/i)).toBeVisible();
   const card = page.locator('[data-evidence-id="42"]');
   await expect(card).toBeVisible();
   await expect(card).toContainText("Vừa (Cửa hàng đã đo và lắp thử cặp này.)");
@@ -723,7 +724,7 @@ test("brand names/logos match across cards and detail, and hotspots require exis
 
   // Case 5: Hotspots screen disables submit and explains missing media when bike has no media
   await page.goto("/admin/hotspots");
-  await expect(page.getByText(/chưa có bản ghi media để gắn điểm bấm/)).toBeVisible();
+  await expect(page.getByText(/Gửi tệp GLB và mã hàng hoặc màu xe cho người quản lý triển khai/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Thêm điểm bấm" })).toBeDisabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(errors).toEqual([]);
@@ -789,4 +790,25 @@ test("admin reaches every fit evidence record past the first 50", async ({ page 
   await page.getByLabel("Trạng thái").selectOption("withdrawn");
   await expect(cards).toHaveCount(1);
   await expect(more).toHaveCount(0);
+});
+
+
+test("shows the default out-of-stock bike size range and wraps a long title", async ({ page }, info) => {
+  const slug = "long-title-walk";
+  const name = "Xe đạp " + "Đ".repeat(173);
+  await page.route(`**/api/bikes/${slug}?*`, (route) => route.fulfill({ json: {
+    slug, name, description: "", category: "city", category_name: "Thành phố",
+    photos: [], specs: {}, media: null, provenance: {}, usd_rate: null,
+    variants: [{ sku: "WALK-SIZE-M", options: { size: "m" }, size: "m", finish: null,
+      media: null, price_vnd: 125000, price_usd_minor: null, available: 0 }],
+  } }));
+  await page.route(`**/api/bikes/${slug}/size-rules`, (route) => route.fulfill({ json: [{ size: "M", min_cm: 150, max_cm: 170 }] }));
+  await page.goto(`/bikes/${slug}`);
+  const title = page.getByRole("heading", { name, level: 1 });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS("overflow-wrap", "anywhere");
+  expect(await title.evaluate((node) => getComputedStyle(node, "::before").backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(page.locator(".size-hint")).toContainText(/150.*170 cm/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ path: info.outputPath("long-bike-title.png"), animations: "disabled" });
 });

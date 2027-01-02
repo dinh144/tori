@@ -147,6 +147,11 @@ function CodeRow({
   onToggle: (row: CodeView) => Promise<void>;
 }) {
   const vi = locale === "vi";
+  const now = Date.now();
+  const state = !row.active ? (vi ? "Đã tắt" : "Inactive")
+    : Date.parse(row.starts_at) > now ? (vi ? "Chưa bắt đầu" : "Scheduled")
+    : row.ends_at && Date.parse(row.ends_at) <= now ? (vi ? "Đã hết hạn" : "Expired")
+    : (vi ? "Đang hoạt động" : "Active");
   const initialValue = row.kind === "percent" ? bpsToPercent(row.value) : String(row.value);
   const [kind, setKind] = useState<DiscountKind>(row.kind);
   const [value, setValue] = useState(initialValue);
@@ -170,7 +175,7 @@ function CodeRow({
         <h2>{row.code}</h2>
         <span>
           {formatValue(row.kind, row.value, locale)} ·{" "}
-          {row.active ? (vi ? "Đang hoạt động" : "Active") : (vi ? "Đã tắt" : "Inactive")} ·{" "}
+          {state} ·{" "}
           {row.stackable ? (vi ? "Cho cộng dồn" : "Stackable") : (vi ? "Không cộng dồn" : "Non-stackable")}
         </span>
         <WaitButton type="button" busy={busy} disabled={locked} onClick={() => void onToggle(row)}>

@@ -218,7 +218,7 @@ export interface Cart {
 }
 
 export class ShopApiError extends Error {
-  constructor(readonly status: number, readonly code?: string, readonly order?: { id: string; state: string }, readonly sku?: string, readonly fields: string[] = [], readonly limit?: { value: number; currency?: Currency }, readonly reason?: string) {
+  constructor(readonly status: number, readonly code?: string, readonly order?: { id: string; state: string }, readonly sku?: string, readonly fields: string[] = [], readonly limit?: { value: number; currency?: Currency }, readonly reason?: string, readonly discountCodes: string[] = []) {
     super(code ?? `HTTP ${status}`);
   }
 }
@@ -238,7 +238,8 @@ export async function shopRequest<T>(path: string, method = "GET", body?: unknow
       typeof detail?.sku === "string" ? detail.sku : undefined,
       Array.isArray(detail) ? detail.map((item) => String(item?.loc?.[1])) : [],
       typeof detail?.limit === "number" ? { value: detail.limit, currency: detail.currency } : undefined,
-      typeof detail?.reason === "string" ? detail.reason : undefined);
+      typeof detail?.reason === "string" ? detail.reason : undefined,
+      Array.isArray(detail?.discount_codes) ? detail.discount_codes.filter((code: unknown) => typeof code === "string") : []);
   }
   return response.json() as Promise<T>;
 }

@@ -247,6 +247,10 @@ export function AdminFitEvidence({ locale }: { locale: Locale }) {
           : "Review and withdraw lot-bound fit evidence. Withdrawing flags linked bookings and closes pending orders safely."}
       </p>
 
+      <p>{vi
+        ? "Để thêm bằng chứng, gửi kết quả kiểm tra lắp ráp, mã hàng và lô phụ kiện cho người quản lý triển khai để họ ghi nhận."
+        : "To add evidence, send the workshop fit check, SKU and accessory lot to the deployment maintainer for registration."}</p>
+
       <div className="admin-panel catalog-filter-bar">
         <label>
           {vi ? "Tìm SKU, slug hoặc lô hàng" : "Search SKU, slug, or lot"}

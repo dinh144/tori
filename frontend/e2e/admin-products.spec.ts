@@ -30,7 +30,7 @@ async function shot(page: Page, name: string) {
 async function draft(page: Page) {
   const headers = { origin: new URL(page.url()).origin };
   const slug = `p-${crypto.randomUUID()}`;
-  const made = await page.request.post("/api/admin/products", { headers, data: { slug, kind: "accessory", category: "city", vi: { name: "Đèn thử", description: "" }, en: { name: "Test light", description: "" } } });
+  const made = await page.request.post("/api/admin/products", { headers, data: { slug, kind: "accessory", category: "front-light", vi: { name: "Đèn thử", description: "" }, en: { name: "Test light", description: "" } } });
   expect(made.status(), await made.text()).toBe(201);
   return { slug, headers, path: `/api/admin/products/${slug}/skus` };
 }
@@ -56,7 +56,12 @@ test("a product goes from a draft to an order, a new price and the archive", asy
   await expect(page.getByLabel("Địa chỉ trang")).toHaveValue(slug);
   await page.getByRole("group", { name: "English" }).getByLabel("Tên").fill(`Front light ${tag}`);
   await page.getByLabel("Nhóm sản phẩm").selectOption({ label: "Phụ kiện" });
-  await page.getByLabel("Danh mục").selectOption({ index: 1 });
+  await expect(page.getByLabel("Danh mục").locator('option[value="adult"]')).toHaveCount(0);
+  await page.getByLabel("Danh mục").selectOption("front-light");
+  await page.getByLabel("Nhóm sản phẩm").selectOption("bike");
+  await expect(page.getByLabel("Danh mục")).toHaveValue("");
+  await page.getByLabel("Nhóm sản phẩm").selectOption("accessory");
+  await page.getByLabel("Danh mục").selectOption("front-light");
   await page.getByLabel("Thương hiệu").selectOption({ label: `Tori Test ${tag}` });
   await page.getByLabel(`Đi đêm ${tag}`).check();
   await shot(page, "new");
@@ -221,7 +226,11 @@ test("mistakes are shown beside their field and nobody overwrites a colleague un
   await page.goto("/admin/products/new");
   for (const language of ["Tiếng Việt", "English"]) await page.getByRole("group", { name: language }).getByLabel("Tên").fill("Đèn");
   await page.getByLabel("Nhóm sản phẩm").selectOption("accessory");
-  await page.getByLabel("Danh mục").selectOption({ index: 1 });
+  await expect(page.getByLabel("Danh mục").locator('option[value="adult"]')).toHaveCount(0);
+  await page.getByLabel("Danh mục").selectOption("front-light");
+  await page.getByLabel("Nhóm sản phẩm").selectOption("bike");
+  await expect(page.getByLabel("Danh mục")).toHaveValue("");
+  await page.getByLabel("Danh mục").selectOption("city");
   await page.getByLabel("Địa chỉ trang").fill(slug);
   await page.getByRole("button", { name: "Lưu bản nháp" }).click();
   await expect(page.getByLabel("Địa chỉ trang")).toBeFocused();
@@ -251,4 +260,29 @@ for (const [locale, field, save, words] of [
   await brand.selectOption("");
   await button.click();
   await expect(page.locator("#product-details").getByRole("status")).toBeVisible();
+});
+
+
+test("shows saved product copy after a stale edit and keeps typed changes", async ({ page }) => {
+  await signIn(page, "delivery-admin@example.test");
+  const { slug, headers } = await draft(page);
+  const path = `/api/admin/products/${slug}`;
+  await page.goto(`/admin/products/${slug}`);
+  const vi = page.getByRole("group", { name: "Tiếng Việt" }).getByLabel("Mô tả");
+  const en = page.getByRole("group", { name: "English" }).getByLabel("Mô tả");
+  await vi.fill("Mô tả đang gõ");
+  const saved = await (await page.request.get(path)).json();
+  const changed = await page.request.patch(path, { headers, data: {
+    revision: saved.revision, vi: saved.translations.vi,
+    en: { ...saved.translations.en, description: "Saved in the other tab" },
+  } });
+  expect(changed.status(), await changed.text()).toBe(200);
+  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(vi).toHaveValue("Mô tả đang gõ");
+  await expect(page.getByText("Saved in the other tab", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Dùng bản mới và giữ phần tôi sửa" }).click();
+  await expect(vi).toHaveValue("Mô tả đang gõ");
+  await expect(en).toHaveValue("Saved in the other tab");
+  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã lưu." })).toBeVisible();
 });
