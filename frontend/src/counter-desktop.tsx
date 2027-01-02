@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Navigate, Route, Routes } from "react-router";
+import { ChevronDown } from "lucide-react";
 import { CounterSales } from "./counter";
 import { CounterReceipt } from "./counter-receipt";
 import { BirdMark } from "./bird-mark";
@@ -34,6 +35,7 @@ function DeskApp() {
   const [problem, setProblem] = useState<"connection" | "request" | keyof typeof signInProblems>();
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [options, setOptions] = useState(false);
   const operation = useRef(false);
   const profileRead = useRef<AbortController>(null);
   const { dark, setDark } = useTheme(true);
@@ -145,14 +147,22 @@ function DeskApp() {
     });
   }
 
+  const theme = <Button variant="ghost" onClick={() => setDark(!dark)}>{dark ? (vi ? "Giao diện sáng" : "Light theme") : (vi ? "Giao diện tối" : "Dark theme")}</Button>;
+  const logout = profile && <Button variant="ghost" disabled={busy} onClick={signOut}>{vi ? "Đăng xuất" : "Sign out"}</Button>;
+  const brand = <strong className="wordmark"><BirdMark logo />Tori</strong>;
+  const language = <Button variant="ghost" lang={vi ? "en" : "vi"} onClick={() => setLocale(vi ? "en" : "vi")}>{vi ? "English" : "Tiếng Việt"}</Button>;
+  const header = <header className="staff-actions counter-screen">{brand}{language}{theme}{logout}</header>;
+  const chrome = <header className="counter-register-header">
+    {brand}{language}
+    <Button className="counter-options-toggle" variant="ghost" aria-expanded={options} aria-controls="counter-options" onClick={() => setOptions(!options)}>
+      {vi ? "Tùy chọn" : "Options"} <ChevronDown aria-hidden="true" />
+    </Button>
+    <div id="counter-options" className="counter-options" data-open={options}>{theme}{logout}</div>
+  </header>;
+
   return <div className="admin-shell counter-desktop" data-admin-theme={dark ? "dark" : "light"}>
     <main id="main" className="admin-main staff-panels">
-      <header className="staff-actions counter-screen">
-        <strong className="wordmark"><BirdMark logo />Tori</strong>
-        <Button variant="outline" lang={vi ? "en" : "vi"} onClick={() => setLocale(vi ? "en" : "vi")}>{vi ? "English" : "Tiếng Việt"}</Button>
-        <Button variant="outline" onClick={() => setDark(!dark)}>{dark ? (vi ? "Giao diện sáng" : "Light theme") : (vi ? "Giao diện tối" : "Dark theme")}</Button>
-        {profile && <Button variant="outline" disabled={busy} onClick={signOut}>{vi ? "Đăng xuất" : "Sign out"}</Button>}
-      </header>
+      {(!allowed || signingOut) && header}
       {problem === "connection" ? <section className="admin-panel counter-screen">
         <p role="alert">{vi ? "Không kết nối được với cửa hàng. Kiểm tra mạng; không thu tiền khi chưa xác nhận giao dịch." : "Could not reach the shop. Check your connection; do not take payment until the sale is confirmed."}</p>
         <Button variant="outline" disabled={busy} onClick={() => void run(() => readProfile(profile))}>{vi ? "Thử kết nối lại" : "Retry connection"}</Button>
@@ -173,8 +183,8 @@ function DeskApp() {
           </>}
         </section> : allowed ? <MemoryRouter key={sessionKey(profile)} initialEntries={["/admin/counter"]}>
           <Routes>
-            <Route path="/admin/counter" element={<CounterSales locale={locale} email={profile.email} admin={profile.role === "admin"} desktop />} />
-            <Route path="/admin/orders/:orderId/receipt" element={<CounterReceipt locale={locale} desktop />} />
+            <Route path="/admin/counter" element={<CounterSales locale={locale} email={profile.email} admin={profile.role === "admin"} desktop chrome={chrome} />} />
+            <Route path="/admin/orders/:orderId/receipt" element={<>{header}<CounterReceipt locale={locale} desktop /></>} />
             <Route path="*" element={<Navigate to="/admin/counter" replace />} />
           </Routes>
         </MemoryRouter> : <p role="alert">{vi ? "Chỉ nhân viên được dùng quầy bán hàng." : "The counter is for staff only."}</p>}

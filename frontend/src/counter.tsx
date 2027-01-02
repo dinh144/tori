@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { Link } from "react-router";
 import { formatPrice, orderCode, type Locale } from "./api";
 import { RecallWarning } from "./recall";
@@ -12,10 +13,10 @@ import { ConfirmButton } from "./confirm-button";
 import { CashInput } from "./cash-input";
 import { cashDigits, emptyCart, groupDigits, loadCart, maxLines, maxQuantity, saveCart, withItem, withSaleCart, type CounterCart, type CounterItem } from "./counter-cart";
 import { NoNamesHint } from "./no-names-hint";
-import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
+import { StoreSelect, type Store } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
-import { show, WaitButton } from "./states";
+import { ErrorState, Loading, Nothing, PageHeader, show, WaitButton } from "./states";
 import { useScans } from "./use-scans";
 import { optionText } from "./variant-choices";
 import "./counter.css";
@@ -55,32 +56,65 @@ function watchNetwork(changed: () => void) {
 const useOnline = () => useSyncExternalStore(watchNetwork, () => navigator.onLine);
 
 const time = (value: string, locale: Locale) => new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
+const shiftTime = (value: string, locale: Locale) => new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
 const itemName = (item: CounterItem, locale: Locale) => (locale === "vi" ? item.name_vi : item.name_en) ?? item.sku;
 
-export function CounterSales({ locale, email, admin, desktop = false }: { locale: Locale; email: string; admin: boolean; desktop?: boolean }) {
+function CounterHeading({ locale, chrome, store, shift, action }: { locale: Locale; chrome?: ReactNode; store?: ReactNode; shift?: Shift | null; action?: ReactNode }) {
   const vi = locale === "vi";
-  const { data: stores, error } = useAdminData<Store[]>("/admin/desk-stores");
-  const [chosen, setChosen] = useState<number>();
-  const store = chosen ?? stores?.[0]?.id;
-  return <>
-    <h1>{vi ? "Bán tại quầy" : "Counter sales"}</h1>
-    {!stores || store === undefined ? <LoadStatus locale={locale} error={error} /> : <>
-      {stores.length > 1 && <div className="staff-actions"><StoreSelect stores={stores} value={store} setValue={setChosen} locale={locale} /></div>}
-      {stores.length === 1 && <p>{vi ? stores[0].name_vi : stores[0].name_en}</p>}
-      <Desk key={`${email} ${store}`} locale={locale} store={store} place={`tori-counter ${email} ${store}`} admin={admin} desktop={desktop} />
-    </>}
-  </>;
+  return <div className="counter-heading">
+    {chrome}
+    <PageHeader title={vi ? "Bán tại quầy" : "Counter sales"} />
+    {store && <div className="counter-context">
+      {store}
+      {shift && <p>{vi ? "Ca đang mở" : "Shift open"} · {shiftTime(shift.opened_at, locale)}</p>}
+    </div>}
+    {action}
+  </div>;
 }
 
-function Desk({ locale, store, place, admin, desktop }: { locale: Locale; store: number; place: string; admin: boolean; desktop: boolean }) {
+function CounterLoad({ locale, error, retry }: { locale: Locale; error?: boolean; retry: () => void }) {
+  const vi = locale === "vi";
+  return error ? <ErrorState title={vi ? "Không tải được quầy." : "Couldn’t load the counter."}
+    action={<Button variant="outline" onClick={retry}>{vi ? "Thử lại" : "Retry"}</Button>} />
+    : <Loading locale={locale} rows={2} />;
+}
+
+export function CounterSales({ locale, email, admin, desktop = false, chrome }: { locale: Locale; email: string; admin: boolean; desktop?: boolean; chrome?: ReactNode }) {
+  const vi = locale === "vi";
+  const [version, setVersion] = useState(0);
+  const { data: stores, error } = useAdminData<Store[]>(version ? `/admin/desk-stores?v=${version}` : "/admin/desk-stores");
+  const [chosen, setChosen] = useState<number>();
+  const store = stores?.find((row) => row.id === chosen) ?? stores?.[0];
+  if (!stores || !store) return <div className="counter">
+    <CounterHeading locale={locale} chrome={chrome} />
+    {stores ? <Nothing>{vi ? "Chưa có cửa hàng cho tài khoản này." : "No store is assigned to this account."}</Nothing>
+      : <CounterLoad locale={locale} error={error} retry={() => setVersion((value) => value + 1)} />}
+  </div>;
+  const storeControl = stores.length > 1 ? <StoreSelect stores={stores} value={store.id} setValue={setChosen} locale={locale} />
+    : <strong>{vi ? store.name_vi : store.name_en}</strong>;
+  return <Desk key={`${email} ${store.id}`} locale={locale} store={store.id} storeControl={storeControl} chrome={chrome}
+    place={`tori-counter ${email} ${store.id}`} admin={admin} desktop={desktop} />;
+}
+
+function Desk({ locale, store, storeControl, chrome, place, admin, desktop }: { locale: Locale; store: number; storeControl: ReactNode; chrome?: ReactNode; place: string; admin: boolean; desktop: boolean }) {
+  const vi = locale === "vi";
+  const shiftPanel = useId();
+  const [showShift, setShowShift] = useState(false);
   const [version, setVersion] = useState(0);
   const { data, error, setData } = useAdminData<Till>(`/admin/till/${store}?v=${version}`);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
-  if (!data) return <LoadStatus locale={locale} error={error} />;
-  return <div className="staff-panels counter">
-    {data.shift && <Sale locale={locale} store={store} place={place} admin={admin} reload={reload} desktop={desktop} />}
-    <TillCount key={data.shift?.id ?? "closed"} locale={locale} store={store} shift={data.shift} setTill={setData} reload={reload} />
-    <PastShifts locale={locale} shifts={data.past} />
+  return <div className="counter">
+    <CounterHeading locale={locale} chrome={chrome} store={storeControl} shift={data?.shift}
+      action={data?.shift && <Button className="counter-shift-toggle" variant="outline" aria-expanded={showShift} aria-controls={shiftPanel}
+        onClick={() => setShowShift(!showShift)}>{vi ? "Ca bán hàng" : "Shift"} <ChevronDown aria-hidden="true" /></Button>} />
+    {data ? <>
+      <div id={shiftPanel} className="counter-till" hidden={!!data.shift && !showShift}>
+        <TillCount key={data.shift?.id ?? "closed"} locale={locale} store={store} shift={data.shift}
+          setTill={(till) => { setShowShift(false); setData(till); }} reload={reload} />
+        <PastShifts locale={locale} shifts={data.past} />
+      </div>
+      {data.shift && <Sale locale={locale} store={store} place={place} admin={admin} reload={reload} desktop={desktop} />}
+    </> : <CounterLoad locale={locale} error={error} retry={reload} />}
   </div>;
 }
 
@@ -305,10 +339,11 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
       <Button disabled={busy} onClick={() => void check()}>{vi ? "Kiểm tra" : "Check"}</Button></div>}
     <section className="counter-desk" aria-labelledby="counter-cart">
       <div className="counter-work">
-        <ItemSearch locale={locale} store={store} admin={admin} add={add} look={look} input={search} locked={cart.sent} quiet={!!sold || !!cart.over} />
+        <ItemSearch locale={locale} store={store} admin={admin} add={add} look={look} looking={looking > 0} input={search}
+          locked={cart.sent} quiet={!!sold || !!cart.over} desktop={desktop} />
         <div className="admin-panel counter-basket">
           <h2 id="counter-cart">{vi ? "Giỏ hàng" : "Cart"}</h2>
-          {!cart.lines.length ? <p>{vi ? "Chưa có món nào. Quét hoặc tìm một món để thêm." : "Nothing yet. Scan or search for an item to add it."}</p> : <>
+          {!cart.lines.length ? <Nothing>{vi ? "Giỏ trống. Quét món đầu tiên." : "Cart empty. Scan the first item."}</Nothing> : <>
             <ul className="counter-lines">{cart.lines.map((line) => <li key={line.sku}>
               <div><strong>{itemName(line, locale)}</strong><RecallWarning slug={line.slug} locale={locale} /><small>{[line.sku, optionText(line.options, locale), money(now?.units?.[line.sku] ?? line.unit_vnd)].filter(Boolean).join(" · ")}</small></div>
               <label><span className="sr-only">{vi ? "Số lượng" : "Quantity"} {line.sku}</span><NativeSelect value={line.quantity} disabled={cart.sent} onChange={(event) => { const quantity = Number(event.target.value); edit((old) => ({ ...old, lines: old.lines.map((row) => row.sku === line.sku ? { ...row, quantity } : row) })); }}>
@@ -387,8 +422,9 @@ function Codes({ locale, cart, edit }: { locale: Locale; cart: CounterCart; edit
 }
 
 /** A scanner types a code and presses Enter; a whole code goes straight into the cart. */
-function ItemSearch({ locale, store, admin, add, look: count, input, locked, quiet }: { locale: Locale; store: number; admin: boolean; add: (item: CounterItem) => void; look: (change: 1 | -1) => void; input: React.RefObject<HTMLInputElement | null>; locked: boolean; quiet: boolean }) {
+function ItemSearch({ locale, store, admin, add, look: count, looking, input, locked, quiet, desktop }: { locale: Locale; store: number; admin: boolean; add: (item: CounterItem) => void; look: (change: 1 | -1) => void; looking: boolean; input: React.RefObject<HTMLInputElement | null>; locked: boolean; quiet: boolean; desktop: boolean }) {
   const vi = locale === "vi";
+  const label = vi ? "Quét mã hoặc nhập tên hàng" : "Scan a code or enter an item name";
   const [found, setFound] = useState<{ term: string; items: CounterItem[] }>();
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState("");
@@ -402,7 +438,7 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
   const miss = (term: string, reason: (typeof missed)[number]["reason"]) => setMissed((old) => [...old, { term, reason }]);
   function put(item: CounterItem, term: string) {
     add(item);
-    setMessage(vi ? `Đã thêm ${itemName(item, locale)}.` : `${itemName(item, locale)} added.`);
+    setMessage(vi ? `Đã thêm ${itemName(item, locale)}` : `Added ${itemName(item, locale)}`);
     setMissed((old) => { const index = old.findIndex((row) => row.term === term); return old.filter((_, place) => place !== index); });
   }
   const late = (term: string) => miss(term, "pending");
@@ -451,34 +487,36 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
     }
   }
 
-  // The answer below already tells about its own code.
-  const unread = missed.filter(({ term }) => term !== found?.term);
   const missedCopy = {
     pending: (term: string) => vi ? `“${term}” chưa được thêm. Hãy quét lại khi lần bán vừa rồi xong.` : `“${term}” was not added. Scan it again when the last sale is done.`,
     connection: (term: string) => vi ? `Chưa tìm được “${term}”. Hãy kiểm tra kết nối rồi tìm lại.` : `Could not look up “${term}”. Check the connection, then try again.`,
-    unavailable: (term: string) => vi ? `“${term}” chưa được thêm. Hãy tìm lại món này.` : `“${term}” was not added. Look for this item again.`,
+    unavailable: (term: string) => vi ? `“${term}” chưa được thêm. Quét lại.` : `“${term}” was not added. Scan again.`,
   };
-  return <section className="admin-panel" aria-labelledby="counter-search">
-    <h2 id="counter-search">{vi ? "Tìm hàng" : "Find items"}</h2>
-    <form className="staff-actions counter-field" role="search" onSubmit={(event) => {
+  return <section className="admin-panel counter-search" aria-label={vi ? "Tìm hàng" : "Find items"}>
+    <form className="counter-field" role="search" onSubmit={(event) => {
       event.preventDefault();
       const term = input.current!.value.trim();
       // Emptied at once: the next scan must not be typed behind this one.
       input.current!.value = "";
+      input.current!.focus();
       if (term) void look(term);
     }}>
-      <Label className="grow">{vi ? "Quét mã vạch, hoặc gõ mã hàng hay tên" : "Scan a bar code, or type an item code or a name"}<Input ref={input} type="search" maxLength={128} autoComplete="off" autoFocus disabled={locked} /></Label>
-      <Button type="submit" variant="outline" disabled={locked}>{vi ? "Tìm" : "Search"}</Button>
+      <div className="counter-scan-label">
+        <Label htmlFor="counter-search">{label}</Label>
+        {desktop && <kbd aria-hidden="true">{/Mac/.test(navigator.platform) ? "⌘K" : "Ctrl+K"}</kbd>}
+      </div>
+      <Input id="counter-search" ref={input} type="search" maxLength={128} autoComplete="off" autoFocus disabled={locked} />
+      <Button type="submit" variant={quiet || message ? "outline" : "default"} disabled={locked}>{vi ? "Tìm" : "Search"}</Button>
     </form>
-    <p className="counter-search-status" role="status">{!quiet && message}</p>
+    <p className="counter-search-status" role="status">{looking ? vi ? "Đang tìm…" : "Searching…" : !quiet && message}</p>
     {failed && <p role="alert">{failed}</p>}
-    {!!unread.length && <div role="alert" className="notice">{unread.map(({ term, reason }, index) => <p key={index}>{missedCopy[reason](term)}</p>)}
-      <Button variant="outline" onClick={() => { setMissed((old) => old.filter((row) => !unread.includes(row))); input.current?.focus(); }}>{vi ? "Đã xem" : "Got it"}</Button></div>}
+    {!!missed.length && <div className="notice"><div role="alert">{missed.map(({ term, reason }, index) => <p key={index}>{missedCopy[reason](term)}</p>)}</div>
+      <Button variant="outline" onClick={() => { setMissed((old) => old.filter((row) => !missed.includes(row))); input.current?.focus(); }}>{vi ? "Đã xem" : "Got it"}</Button></div>}
     {found && (found.items.length ? <ul className="counter-lines">{found.items.map((item) => <li key={item.sku}>
       <div><strong>{itemName(item, locale)}</strong><RecallWarning slug={item.slug} locale={locale} /><small>{[item.sku, optionText(item.options, locale), formatPrice(item.unit_vnd, locale, "VND"), item.available ? `${vi ? "còn" : "in stock"} ${item.available}` : vi ? "hết hàng ở cửa hàng này" : "out of stock at this store"].filter(Boolean).join(" · ")}</small></div>
-      <Button variant="outline" disabled={locked || !item.available} aria-label={`${vi ? "Thêm" : "Add"} ${item.sku}`} onClick={() => { put(item, found.term); input.current?.focus(); }}>{vi ? "Thêm" : "Add"}</Button>
+      <Button variant="outline" disabled={locked || !item.available} aria-label={`${item.available ? vi ? "Thêm" : "Add" : vi ? "Hết hàng" : "Out of stock"} ${item.sku}`} onClick={() => { put(item, found.term); input.current?.focus(); }}>{item.available ? vi ? "Thêm" : "Add" : vi ? "Hết hàng" : "Out of stock"}</Button>
     </li>)}</ul> : <>
-      <p>{vi ? `Không tìm thấy “${found.term}”.` : `Nothing found for “${found.term}”.`}</p>
+      <p role="status">{vi ? `Không tìm thấy “${found.term}”. Thử tên hoặc mã hàng.` : `No match for “${found.term}”. Try a name or SKU.`}</p>
       {/^\d{8,14}$/.test(found.term) && (admin ? <form className="staff-actions" onSubmit={(event) => void assign(event, found.term)}>
         <Label className="grow">{vi ? `Mã hàng của mã vạch ${found.term}` : `Item code for bar code ${found.term}`}<Input name="sku" required maxLength={128} autoComplete="off" /></Label>
         <WaitButton type="submit" busy={busy}>{vi ? "Lưu mã vạch" : "Save bar code"}</WaitButton>

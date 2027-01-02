@@ -11,7 +11,7 @@ const sale = { order_id: order, total_minor: 100, received_minor: 100, change_mi
 const reply = (body: unknown, status = 200) => ({ status, body });
 const item = { sku: "TEST", name_vi: "Item", name_en: "Item", options: {}, unit_vnd: 100, available: 1, quantity: 1 };
 
-async function start(page: Page, respond: (path: string, method: string, body: string | null) => unknown, sent = true) {
+async function start(page: Page, respond: (path: string, method: string, body: string | null) => unknown, sent: boolean | null = true) {
   await page.exposeFunction("counterReply", respond);
   await page.addInitScript(({ email, cart }) => {
     const bridge = window as unknown as {
@@ -23,12 +23,12 @@ async function start(page: Page, respond: (path: string, method: string, body: s
       if (result === "connection") throw result;
       return result;
     } } };
-    if (!sessionStorage.getItem("counter-test-seeded")) {
+    if (cart && !sessionStorage.getItem("counter-test-seeded")) {
       localStorage.setItem(`tori-counter ${email} 1`, JSON.stringify(cart));
       sessionStorage.setItem("counter-test-seeded", "1");
     }
-  }, { email: first.email, cart: { key: order, lines: sent ? [] : [item], codes: [], sent } });
-  await page.goto("/");
+  }, { email: first.email, cart: sent === null ? null : { key: order, lines: sent ? [] : [item], codes: [], sent } });
+  await page.goto(".");
   await page.getByRole("button", { name: "English" }).click();
 }
 
@@ -37,6 +37,93 @@ async function signIn(page: Page) {
   await page.getByLabel("Password").fill("counter-test");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
+
+test("sale opens on search with store and shift visible and counting tucked away", async ({ page }, info) => {
+  test.slow(); // Six viewport and theme combinations before the scan checks.
+  const itemReply = Promise.withResolvers<ReturnType<typeof reply>>();
+  const paths: string[] = [];
+  await start(page, (path, method) => {
+    expect(method).toBe("GET");
+    paths.push(path);
+    if (path === "/me") return reply(first);
+    if (path === stores) return reply([{ id: 1, name_vi: "Tori Quận 1", name_en: "Tori District 1" }]);
+    if (path === till) return reply({ shift, past: [] });
+    if (path.endsWith("?q=UNKNOWN1")) return itemReply.promise;
+    if (path.endsWith("?q=TEST")) return reply([{ ...item, exact: true }]);
+    if (path.startsWith("/admin/counter/1/quote?")) return reply({ total_minor: 100, units: { TEST: 100 } });
+    throw new Error(`Unexpected request: ${path}`);
+  }, null);
+  await expect(page.getByText("Tori District 1")).toBeVisible();
+  await expect(page.getByText(/^Shift open/)).toBeVisible();
+  await page.getByRole("button", { name: "Tiếng Việt" }).click();
+  const scanVi = page.getByRole("searchbox", { name: "Quét mã hoặc nhập tên hàng" });
+  await page.keyboard.press("Control+k");
+  await expect(scanVi).toBeFocused();
+  await expect(page.getByText("Tori Quận 1")).toBeVisible();
+  await expect(page.getByText(/^Ca đang mở/)).toBeVisible();
+  const shiftToggle = page.getByRole("button", { name: "Ca bán hàng", exact: true });
+  const count = page.getByLabel("Tiền mặt đếm được (₫)");
+  await expect(shiftToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(count).toBeHidden();
+  await shiftToggle.press("Enter");
+  await expect(count).toBeVisible();
+  await shiftToggle.press("Enter");
+  await expect(count).toBeHidden();
+
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+      const search = (await scanVi.boundingBox())!;
+      const find = (await page.getByRole("button", { name: "Tìm", exact: true }).boundingBox())!;
+      expect(search.y).toBe(find.y);
+      const cart = (await page.getByRole("region", { name: "Giỏ hàng" }).getByRole("heading").boundingBox())!;
+      if (width === 1440) expect(cart.x).toBeGreaterThan(find.x + find.width);
+      else expect(cart.y).toBeGreaterThan(search.y + search.height);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await scanVi.focus();
+      if (width !== 768) await page.screenshot({ path: info.outputPath(`counter__sale__${width}__${colorScheme}__vi.jpg`), fullPage: true });
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const options = page.getByRole("button", { name: "Tùy chọn" });
+  await expect(options).toHaveAttribute("aria-expanded", "false");
+  await options.press("Enter");
+  await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
+  await options.press("Enter");
+  await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeHidden();
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await scanVi.fill("UNKNOWN1");
+  await scanVi.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Đang tìm…" })).toBeVisible();
+  await scanVi.fill("TEST");
+  await scanVi.press("Enter");
+  await expect.poll(() => paths.some((path) => path.endsWith("?q=TEST"))).toBe(true);
+  itemReply.resolve(reply([]));
+  await expect(page.getByRole("combobox", { name: "Số lượng TEST" })).toHaveValue("1");
+  await expect(page.getByRole("alert").filter({ hasText: /UNKNOWN1.*chưa được thêm/ })).toBeVisible();
+  await page.getByRole("button", { name: "Đã xem" }).press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "UNKNOWN1" })).toHaveCount(0);
+  await expect(scanVi).toBeFocused();
+});
+
+test("sale retries a store lookup and explains an empty assignment", async ({ page }) => {
+  let attempts = 0;
+  await start(page, (path, method) => {
+    expect(method).toBe("GET");
+    if (path === "/me") return reply(first);
+    if (path.startsWith(stores)) return ++attempts === 1 ? reply(null, 403) : reply([]);
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  await expect(page.getByRole("alert")).toHaveText("Couldn’t load the counter.");
+  await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+  await expect(page.getByText("No store is assigned to this account.")).toBeVisible();
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  expect(attempts).toBe(2);
+});
 
 test("installer sign-in fits both themes and viewport sizes with keyboard and reduced motion", async ({ page }) => {
   await start(page, (path) => {
@@ -405,6 +492,7 @@ test("the counter walk shows sale, receipt, network error and shift in both lang
   await retry.click();
   await expect(retry).toHaveCount(0);
 
+  await page.getByRole("button", { name: "Shift", exact: true }).press("Enter");
   const close = page.getByRole("button", { name: "Close shift" });
   await expect(close).toBeDisabled();
   await page.getByLabel("Cash counted (₫)").fill("200100");
