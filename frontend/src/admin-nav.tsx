@@ -108,7 +108,7 @@ function PageSearch({ pages, locale }: { pages: Item[]; locale: Locale }) {
   }, [open, setOpenMobile]);
   return <>
     <button className="desk-search" aria-label={label} aria-keyshortcuts="Control+k Meta+k" onClick={() => toggle(true)}>
-      <Search aria-hidden="true" /> <span>{label}</span><kbd>Ctrl K</kbd>
+      <Search aria-hidden="true" /> <span>{label}</span><kbd aria-hidden="true">Ctrl K</kbd>
     </button>
     {opened && <PartBoundary message={vi ? "Không tải được phần tìm kiếm. Hãy tải lại trang." : "The search could not load. Reload the page."}><Suspense fallback={null}>
       <DeskPalette open={open} toggle={toggle} pages={pages} locale={locale} label={label} />
