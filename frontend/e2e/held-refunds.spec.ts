@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { painted } from "./painted";
+import { openStaffAccount } from "./staff-account";
 
 const refund = (id: string, order: string, amount: number, reason: string, can_settle: boolean) =>
   ({ id: `${id}0000000-0000-4000-8000-000000000001`, order_id: `${order}0000000-0000-4000-8000-000000000002`, amount_minor: amount, currency: "VND", reason, can_settle, can_retry: can_settle });
@@ -56,8 +57,7 @@ for (const [locale, words] of [
   };
   for (const theme of ["light", "dark"]) {
     if (theme === "dark") {
-      const account = page.getByRole("button", { name: /^(Tài khoản|Account)$/ });
-      await account.click();
+      await openStaffAccount(page);
       await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
       await page.keyboard.press("Escape");
     }

@@ -37,7 +37,10 @@ const offline = `<!doctype html>
   setInterval(() => fetch("/api/health").then((answer) => { if (answer.ok) location.reload(); }, () => {}), 2000);
 </script>`;
 
+addEventListener("install", (event) => event.waitUntil(skipWaiting()));
+addEventListener("activate", (event) => event.waitUntil(clients.claim()));
+
 addEventListener("fetch", (event) => {
-  if (event.request.mode !== "navigate") return;
+  if (event.request.mode !== "navigate" || !/^\/admin(?:\/|$)/i.test(new URL(event.request.url).pathname)) return;
   event.respondWith(fetch(event.request).catch(() => new Response(offline, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } })));
 });

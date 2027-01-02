@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import { painted } from "./painted";
+import { openStaffAccount } from "./staff-account";
 
 test("category management creates, renames, and retires a bilingual category", async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
@@ -57,8 +58,7 @@ test("category management creates, renames, and retires a bilingual category", a
   const directory = process.env.TORI_ADMIN_SCREENSHOTS;
   for (const theme of ["light", "dark"]) {
     if (theme === "dark") {
-      const account = page.getByRole("button", { name: /^(Tài khoản|Account)$/ });
-      await account.click();
+      await openStaffAccount(page);
       await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
       await page.keyboard.press("Escape");
     }

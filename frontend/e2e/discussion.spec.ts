@@ -82,11 +82,13 @@ test("a buyer asks, the shop answers, and a reported question is hidden and rest
   await other.context().close();
 });
 
-test("a reader comments under an article in English", async ({ page, baseURL }, info) => {
+test("a reader comments under an article in English", async ({ page, baseURL, isMobile }, info) => {
   const comment = `Very useful ${info.project.name} ${info.repeatEachIndex}`;
   await enter(page, baseURL!, `voter-${info.project.name}@example.test`);
   await page.goto("/journal/chon-mu-bao-hiem");
+  if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  if (isMobile) await page.keyboard.press("Escape");
   const talk = page.getByRole("region", { name: "Comments" });
   await talk.getByLabel("Your comment", { exact: true }).fill(comment);
   await talk.getByRole("button", { name: "Post comment" }).click();

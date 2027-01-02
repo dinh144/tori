@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-const record = (page: Page, code: string) => page.getByRole("row", { name: new RegExp(`^${code} `) });
+const record = (page: Page, code: string) => page.getByRole("row").filter({
+  has: page.getByRole("rowheader", { name: code, exact: true }),
+});
 
 async function edit(page: Page, code: string) {
   await page.getByRole("button", { name: `Sửa ${code}` }).click();
@@ -74,6 +76,7 @@ test("stale revision conflict shows warning and reloads latest discount code", a
   await expect(row.getByRole("alert")).toContainText("Đã tải lại bản mới nhất");
   await expect(row.getByRole("alert")).toContainText("Bạn đã nhập: 10%");
   await expect(row.locator('input[name="value"]')).toHaveValue("25");
+  await row.getByRole("button", { name: "Đóng" }).click();
   await expect(record(page, "TORI10")).toContainText("25%");
   expect(getCount).toBe(2);
 });
@@ -147,8 +150,9 @@ test("editing a discount value preserves the exact scheduled window", async ({ p
   const row = await edit(page, "TORI10");
   await row.locator('input[name="value"]').fill("25");
   await row.getByRole("button", { name: "Lưu thay đổi" }).click();
-  await expect(record(page, "TORI10")).toContainText("25%", { timeout: 4000 });
   await expect(row.getByRole("status")).toHaveText("Đã lưu thay đổi.");
+  await row.getByRole("button", { name: "Đóng" }).click();
+  await expect(record(page, "TORI10")).toContainText("25%", { timeout: 4000 });
 });
 
 for (const [label, endFraction, valid] of [["equal", "000000", false], ["one microsecond later", "000001", true]] as const) {
@@ -207,8 +211,9 @@ test("a discount save locks other writes until its response arrives", async ({ p
   await page.goto("/admin/discounts");
   await page.getByRole("button", { name: "Sửa mức trần" }).click();
   const row = await edit(page, "TORI10");
-  const otherEdit = page.getByRole("button", { name: "Sửa TORI20" });
-  const otherToggle = page.getByRole("button", { name: "Tắt mã TORI20" });
+  // On narrow screens the editor covers the list. Check the actual disabled controls there too.
+  const otherEdit = page.getByLabel("Sửa TORI20", { exact: true });
+  const otherToggle = page.getByLabel("Tắt mã TORI20", { exact: true });
   const policySave = page.getByRole("button", { name: "Lưu trần giảm giá" });
   const create = page.getByRole("button", { name: "Tạo mã", exact: true });
   await row.locator('input[name="value"]').fill("25");
@@ -220,6 +225,8 @@ test("a discount save locks other writes until its response arrives", async ({ p
   } finally {
     save.resolve();
   }
+  await expect(row.getByRole("status")).toHaveText("Đã lưu thay đổi.");
+  await row.getByRole("button", { name: "Đóng" }).click();
   await expect(record(page, "TORI10")).toContainText("25%");
   for (const button of [otherEdit, otherToggle, policySave, create]) {
     await expect(button).toBeEnabled();
