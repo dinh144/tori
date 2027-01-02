@@ -98,7 +98,7 @@ def test_admin_authorization(
                 db.scalar(
                     select(AdminAuditEvent.id).where(
                         AdminAuditEvent.action == "store.update",
-                        AdminAuditEvent.subject_id == str(store),
+                        AdminAuditEvent.store_id == store,
                     )
                 )
                 is not None
