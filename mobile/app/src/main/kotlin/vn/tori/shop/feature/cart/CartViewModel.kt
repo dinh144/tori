@@ -43,6 +43,11 @@ data class CartState(
     val services: Map<String, Service> = emptyMap(),
 )
 
+internal fun Cart?.includesAppointment(storeId: Int, startsAt: String, service: String): Boolean {
+    val start = instantOf(startsAt) ?: return false
+    return this?.services.orEmpty().any { it.storeId == storeId && it.service == service && instantOf(it.startsAt) == start }
+}
+
 /** The rules of frontend/src/cart.tsx: one change at a time, and the server's answer is the cart. */
 class CartViewModel(private val api: ToriApi, private val session: Session = Session()) : ViewModel() {
     private val mutableState = MutableStateFlow(CartState())
@@ -84,12 +89,13 @@ class CartViewModel(private val api: ToriApi, private val session: Session = Ses
         api.removeCartService(id, CartVersion(cart.checkoutId, cart.revision))
     }
 
-    fun addService(storeId: Int, startsAt: String, service: String, onAdded: () -> Unit = {}) = run(service, onAdded) { cart ->
-        val start = instantOf(startsAt)
-        if (start != null && cart.services.any { it.storeId == storeId && it.service == service && instantOf(it.startsAt) == start }) {
-            cart
-        } else {
-            api.addCartService(CartServiceEdit(cart.checkoutId, cart.revision, service, storeId, startsAt))
+    fun addService(storeId: Int, startsAt: String, service: String, onAdded: () -> Unit = {}) {
+        run(service, onSuccess = {
+            if (state.value.cart.includesAppointment(storeId, startsAt, service)) onAdded()
+            else mutableState.update { it.copy(notice = CartNotice.ERROR) }
+        }) { cart ->
+            if (cart.includesAppointment(storeId, startsAt, service)) cart
+            else api.addCartService(CartServiceEdit(cart.checkoutId, cart.revision, service, storeId, startsAt))
         }
     }
 
@@ -118,8 +124,10 @@ class CartViewModel(private val api: ToriApi, private val session: Session = Ses
         job = session.launch(viewModelScope) {
             val before = state.value.cart.takeIf { edit != null }?.let { Load.Ready(it) } ?: load { api.cart() }
             val after = if (edit != null && before is Load.Ready) load { edit(before.data) } else before
-            val notice = (after as? Load.Failed)?.let(::notice)
-            val cart = if (notice?.refused == true) load { api.cart() }.data else after.data
+            val editNotice = (after as? Load.Failed)?.let(::notice)
+            val checked = if (editNotice?.refused == true) load { api.cart() } else after
+            val cart = checked.data
+            val notice = (checked as? Load.Failed)?.let(::notice) ?: editNotice
             mutableState.update { it.copy(cart = cart, busy = false, notice = notice) }
             if (after is Load.Ready && notice == null) onSuccess()
             if (cart?.services.isNullOrEmpty() || state.value.services.isNotEmpty()) return@launch

@@ -51,6 +51,7 @@ from tori.assistant_privacy import shows_contact
 from tori.auth import session_cookie, token_hash
 from tori.checkout import guest_cookie
 from tori.db import Base, database_engine
+from tori.knowledge import Found
 from tori.main import app
 from tori.models import (
     AssistantAddressKey,
@@ -655,6 +656,67 @@ def test_an_answer_of_the_shop_backs_a_rule(
         ask(client, small_talk)
         sent = json.loads(server.requests[0]["messages"][-1]["content"])
         assert sent["shop_answers"] == []
+
+
+@pytest.mark.parametrize(
+    ("locale", "question", "title", "body"),
+    [
+        (
+            "vi",
+            "Mua rồi đổi trả thế nào?",
+            "Trả hàng",
+            "Mở đơn hàng để yêu cầu trả hàng.",
+        ),
+        (
+            "vi",
+            "Mua roi doi tra the nao?",
+            "Trả hàng",
+            "Mở đơn hàng để yêu cầu trả hàng.",
+        ),
+        (
+            "en",
+            "How do returns work?",
+            "Returns",
+            "Open your order to request a return.",
+        ),
+    ],
+)
+def test_returns_fallback_uses_only_the_returns_policy(
+    shop: Data,
+    monkeypatch: pytest.MonkeyPatch,
+    locale: str,
+    question: str,
+    title: str,
+    body: str,
+) -> None:
+    client, _, _ = shop
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(assistant_ai, "meaning_of", lambda *_: None)
+    monkeypatch.setattr(
+        assistant_ai,
+        "search",
+        lambda *_, **__: [
+            Found("answer:installments", "Instalments", "Pay in store.", 1)
+        ],
+    )
+
+    def policy(_: Session, keys: list[str], language: str) -> list[Found]:
+        assert keys == ["return"]
+        assert language == locale
+        return [Found("answer:return", title, body)]
+
+    monkeypatch.setattr(assistant_ai, "read", policy)
+    events = ask(client, question, locale=locale)
+    assert of(events, "notice") == [{"code": "no_model"}]
+    assert of(events, "text") == [body]
+    assert of(events, "done")[0]["sources"] == [title]
+    assert of(events, "done")[0]["answer_matched"] is True
+
+    monkeypatch.setattr(assistant_ai, "read", lambda *_: [])
+    events = ask(client, question, locale=locale)
+    assert of(events, "text") == []
+    assert of(events, "done")[0]["sources"] == []
+    assert of(events, "done")[0]["answer_matched"] is False
 
 
 @pytest.mark.usefixtures("answers")

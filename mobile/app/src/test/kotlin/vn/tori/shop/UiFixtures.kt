@@ -28,6 +28,8 @@ import vn.tori.shop.data.api.OrderDetail
 import vn.tori.shop.data.api.OrderLine
 import vn.tori.shop.data.api.OrderUnit
 import vn.tori.shop.data.api.Refund
+import vn.tori.shop.data.api.Service
+import vn.tori.shop.data.api.Services
 import vn.tori.shop.data.api.ReturnClaim
 import vn.tori.shop.data.api.ReturnUnit
 import vn.tori.shop.data.api.Shipment
@@ -40,11 +42,13 @@ import vn.tori.shop.data.api.UsdRate
 import vn.tori.shop.data.api.Variant
 import vn.tori.shop.data.api.WarrantyRequest
 import vn.tori.shop.data.api.WarrantyTerm
+import vn.tori.shop.data.api.WorkshopStore
 import vn.tori.shop.feature.account.OrderState
 import vn.tori.shop.feature.bike.BikeState
 import vn.tori.shop.feature.catalogue.CatalogueState
 import vn.tori.shop.feature.request.RequestState
 import vn.tori.shop.feature.visit.TestRideState
+import vn.tori.shop.feature.workshop.WorkshopState
 import java.time.Instant
 import java.time.LocalDate
 
@@ -82,6 +86,47 @@ fun cards(vi: Boolean = false) = listOf(
 
 fun catalogue(vi: Boolean = false) = cards(vi).let { CatalogueState(bikes = Load.Ready(it), all = it, stores = stores) }
 
+fun filterCatalogue(vi: Boolean = false): CatalogueState {
+    val (city, road, gravel) = cards(vi)
+    val folder = BikeCard(
+        "sample-folding", "Sample Folder", "folding", if (vi) "Xe gấp" else "Folding", null,
+        35_000_000, 134_000, rate, 3, sizes = listOf("Low", "Low handlebar", "Mid handlebar", "High handlebar"),
+    )
+    val bikes = listOf(
+        city.copy(sizes = listOf("2XS", "XS", "S", "M", "M/L", "L", "XL", "2XL")),
+        road.copy(sizes = listOf("44", "49", "52", "54", "56", "58", "61")),
+        gravel,
+        folder,
+    )
+    return CatalogueState(bikes = Load.Ready(bikes), all = bikes, stores = stores)
+}
+
+fun gearCatalogue(vi: Boolean = false): CatalogueState {
+    val products = listOf(
+        BikeCard(
+            "sample-clamp", if (vi) "Kẹp gắn gọng bình nước" else "Handlebar bottle cage clamp",
+            "accessory", if (vi) "Phụ kiện" else "Accessories", null,
+            125_000, null, null, 62, sizes = listOf("OSFM"), kind = "accessory",
+        ),
+        BikeCard(
+            "sample-pannier", if (vi) "Túi đôi" else "Double pannier",
+            "accessory", if (vi) "Phụ kiện" else "Accessories", null,
+            2_300_000, null, null, 4, sizes = listOf("M"), kind = "accessory",
+        ),
+        BikeCard(
+            "sample-helmet", if (vi) "Mũ đi phố" else "City helmet",
+            "helmet", if (vi) "Mũ bảo hiểm" else "Helmets", null,
+            null, null, null, 0, sizes = listOf("M"), kind = "helmet",
+        ),
+        BikeCard(
+            "sample-pump", if (vi) "Bơm tay" else "Hand pump",
+            "tool", if (vi) "Dụng cụ" else "Tools", null,
+            150_000, 600, null, 3, kind = "tool",
+        ),
+    )
+    return CatalogueState(bikes = Load.Ready(products), all = products, stores = stores, gear = true)
+}
+
 private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
 private fun variant(finish: String, size: String, available: Int) =
@@ -111,6 +156,22 @@ fun bikeState() = BikeState(
     Load.Ready(bike), bike.variants[0], nearby = Load.Ready(nearby), deliveryArea = "hcm",
     delivery = Load.Ready(DeliveryOffer.Quote(DeliveryEstimate("2026-12-28", "2026-12-30"), 100_000)),
 )
+
+fun gearState(vi: Boolean = false): BikeState {
+    val bottle = Variant("BOTTLE", mapOf("size" to "OSFM", "finish" to "standard"), null, 200_000, 800, true, 2)
+    val detail = bike.copy(
+        slug = "sample-bottle",
+        name = if (vi) "Bình nước mẫu" else "Sample Bottle",
+        category = "bottle",
+        categoryName = if (vi) "Bình nước" else "Water bottles",
+        description = if (vi) "Bình có nắp vặn." else "Bottle with a screw cap.",
+        specs = json("""{"capacity_ml":620}"""),
+        usdRate = null,
+        variants = listOf(bottle),
+    )
+    val areas = if (vi) mapOf("hcm" to "TP. Hồ Chí Minh", "hn" to "Hà Nội") else nearby.areas
+    return bikeState().copy(bike = Load.Ready(detail), variant = bottle, nearby = Load.Ready(nearby.copy(areas = areas)), gear = true)
+}
 
 val cart = Cart(
     "c1", 3,
@@ -184,9 +245,29 @@ val ride = TestRideState(
     times = Load.Ready(FreeTimes(1, listOf("2026-12-28T02:00:00Z", "2026-12-28T03:15:00Z"))),
 )
 
+val rideLong = ride.copy(
+    bikes = Load.Ready(rideBikes + rideBikes[0].copy(variantId = 3, sku = "SC3-Blue-M", size = "M", finish = "Blue")),
+    times = Load.Ready(FreeTimes(1, listOf("2026-12-28T02:00:00Z", "2026-12-28T06:00:00Z", "2026-12-28T06:45:00Z", "2026-12-28T11:30:00Z"))),
+)
+
 val booking = Booking(
     "v1", "test-ride", "Test ride", "Thử xe", "Hanoi", "Hà Nội", "2026-12-28T03:00:00Z", "booked",
     mapOf("name_en" to "Sample City 3", "name_vi" to "Xe Sample City 3", "size" to "M", "finish" to "Grey", "variant_id" to "2"),
 )
 
 val request = RequestState(Load.Ready(order), warranty)
+
+val workshopServices = listOf(
+    Service("repair-assessment", "Đánh giá sửa chữa", "Repair assessment", minutes = 30, priceVnd = 0, assessment = true),
+    Service("quick-check", "Kiểm tra nhanh", "Quick check", minutes = 30, priceVnd = 150_000),
+)
+const val workshopTime = "2026-12-28T03:00:00Z"
+
+fun workshopFixture(rate: UsdRate? = null, paid: Boolean = false) = WorkshopState(
+    days = List(14) { LocalDate.of(2026, 12, 28).plusDays(it.toLong()) },
+    catalogue = Load.Ready(Services(workshopServices, listOf(WorkshopStore(1, "Hà Nội", "Hanoi")), usdRate = rate)),
+    selectedService = workshopServices.last().takeIf { paid },
+    selectedStoreId = 1,
+    times = Load.Ready(FreeTimes(1, listOf(workshopTime))),
+    time = workshopTime.takeIf { paid },
+)

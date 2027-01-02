@@ -14,6 +14,7 @@ import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.data
 import vn.tori.shop.feature.account.AccountViewModel
 import vn.tori.shop.feature.assistant.AssistantViewModel
+import vn.tori.shop.feature.cart.CartNotice
 import vn.tori.shop.feature.cart.CartViewModel
 import vn.tori.shop.feature.workshop.WorkshopState
 import vn.tori.shop.feature.workshop.WorkshopViewModel
@@ -32,7 +33,10 @@ class WorkshopTest {
     private var today = LocalDate.of(2099, 1, 1)
     private var owner: String? = null
 
-    private fun model() = WorkshopViewModel(shop.api(), visits) { today }
+    private fun model() = WorkshopViewModel(shop.api(), visits) { today }.apply {
+        settled()
+        chooseServiceByCode("repair-assessment")
+    }
 
     private fun setupShop() {
         shop.answers["GET /api/services"] = {
@@ -84,13 +88,17 @@ class WorkshopTest {
     }
 
     @Test
-    fun `loads services and stores, selects assessment first, and advances to first free day`() {
+    fun `waits for service choice before loading times and advances to first free day`() {
         setupShop()
         shop.answers["GET /api/workshop/availability"] = {
             val day = shop.requests.last().target.substringAfter("day=").substringBefore('&')
             shop.reply("""{"service_revision":4,"starts_at":[${if (day == "2099-01-03") "\"$time\"" else ""}]}""")
         }
-        val model = model()
+        val model = WorkshopViewModel(shop.api(), visits) { today }
+        val chooser = model.settled()
+        assertNull(chooser.selectedService)
+        assertTrue(shop.requests.none { it.target.startsWith("/api/workshop/availability") })
+        model.chooseServiceByCode("repair-assessment")
         val state = model.settled()
         assertEquals("repair-assessment", state.selectedService?.code)
         assertEquals(1, state.selectedStoreId)
@@ -281,6 +289,57 @@ class WorkshopTest {
         model.addPaidService(cart)
         model.state.await { it.addedToCart }
         assertEquals(1, shop.asked.count { it.startsWith("POST /api/cart/services") })
+    }
+
+    @Test
+    fun `changing service returns to the chooser and drops its time`() {
+        setupShop()
+        val model = model()
+        model.settled()
+        model.chooseTime(time)
+        model.chooseService(null)
+        val chooser = model.settled()
+        assertNull(chooser.selectedService)
+        assertNull(chooser.time)
+        assertEquals(Load.Loading, chooser.times)
+    }
+
+    @Test
+    fun `blank assessment contact does not start a visitor session`() {
+        setupShop()
+        val model = model()
+        model.settled()
+        model.chooseTime(time)
+        model.bookAssessment("   ")
+        assertFalse(model.state.value.busy)
+        assertTrue(shop.requests.none { it.target.startsWith("/api/bookings/assessment") })
+        assertTrue(visits.all.value.isEmpty())
+    }
+
+    @Test
+    fun `a different store in the returned cart cannot confirm the appointment`() {
+        setupShop()
+        shop.answers["GET /api/cart"] = {
+            shop.reply("""{"checkout_id":"c1","revision":1,"lines":[]}""")
+        }
+        shop.answers["POST /api/cart/services"] = {
+            shop.reply("""{"checkout_id":"c1","revision":2,"lines":[],"services":[{"id":"s1","service":"quick-check","store_id":2,"starts_at":"$time"}]}""", 201)
+        }
+        val cart = CartViewModel(shop.api())
+        val model = model()
+        model.chooseServiceByCode("quick-check")
+        model.settled()
+        model.chooseTime(time)
+        model.addPaidService(cart)
+        assertEquals(CartNotice.ERROR, cart.state.await { it.notice == CartNotice.ERROR }.notice)
+        assertFalse(model.state.value.addedToCart)
+        assertEquals(time, model.state.value.time)
+
+        shop.answers["POST /api/cart/services"] = { shop.refuse("cart_full") }
+        model.addPaidService(cart)
+        assertEquals(CartNotice.FULL, cart.state.await { it.notice == CartNotice.FULL }.notice)
+        assertFalse(model.state.value.addedToCart)
+        assertEquals(time, model.state.value.time)
     }
 
     @Test

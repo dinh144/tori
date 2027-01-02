@@ -28,6 +28,7 @@ data class TestRideState(
     val bikes: Load<List<TestRideBike>> = Load.Loading,
     val stores: List<Store> = emptyList(),
     val bike: TestRideBike? = null,
+    val needsBikeChoice: Boolean = false,
     val day: LocalDate = days.first(),
     val times: Load<FreeTimes> = Load.Loading,
     val time: String? = null,
@@ -49,6 +50,7 @@ class TestRideViewModel(
     val state: StateFlow<TestRideState> = mutableState.asStateFlow()
 
     private var timesJob: Job? = null
+    private var bikesJob: Job? = null
 
     /** The visitor chose the day; keep it as long as it is still offered. */
     private var picked = false
@@ -67,15 +69,22 @@ class TestRideViewModel(
 
     fun refresh() {
         updateDays()
+        bikesJob?.cancel()
         timesJob?.cancel()
         mutableState.update { it.copy(bikes = Load.Loading, times = Load.Loading, time = null) }
-        viewModelScope.launch {
+        bikesJob = viewModelScope.launch {
             val stores = load { api.stores() }
             val bikes = if (stores is Load.Failed) stores else load { api.testRideBikes(slug) }
             mutableState.update { old ->
                 val list = bikes.data.orEmpty()
-                val bike = list.find { it.variantId == old.bike?.variantId && it.storeId == old.bike.storeId } ?: list.find { it.sku == sku } ?: list.firstOrNull()
-                old.copy(bikes = bikes, stores = stores.data.orEmpty(), bike = bike)
+                val previous = old.bike
+                val preferredSku = previous?.sku ?: sku
+                val bike = list.find { it.sku == preferredSku && it.storeId == previous?.storeId }
+                    ?: list.find { it.storeId == previous?.storeId }
+                    ?: list.find { it.sku == preferredSku }
+                    ?: list.firstOrNull()
+                val needsChoice = (previous != null && old.needsBikeChoice) || (preferredSku != null && bike?.sku != preferredSku)
+                old.copy(bikes = bikes, stores = stores.data.orEmpty(), bike = bike, needsBikeChoice = needsChoice)
             }
             loadTimes()
         }
@@ -98,24 +107,44 @@ class TestRideViewModel(
 
     /** The same size and colour there, if that store has it. */
     fun chooseStore(id: Int) {
-        val here = state.value.bikes.data.orEmpty().filter { it.storeId == id }
-        chooseBike(here.find { it.sku == state.value.bike?.sku } ?: here.firstOrNull() ?: return)
-    }
-
-    fun chooseBike(bike: TestRideBike) {
-        val moved = bike.storeId != state.value.bike?.storeId
-        mutableState.update { it.copy(bike = bike, problem = null) }
-        if (moved) loadTimes()
-    }
-
-    fun chooseDay(day: LocalDate) {
-        if (day !in state.value.days) return
-        picked = true
-        mutableState.update { it.copy(day = day, problem = null) }
+        val now = state.value
+        if (now.busy || id == now.bike?.storeId) return
+        val here = now.bikes.data.orEmpty().filter { it.storeId == id }
+        val bike = here.find { it.sku == now.bike?.sku } ?: here.firstOrNull() ?: return
+        val needsChoice = now.needsBikeChoice || bike.sku != now.bike?.sku
+        selectBike(bike, needsChoice)
         loadTimes()
     }
 
-    fun chooseTime(time: String) = mutableState.update { it.copy(time = time, problem = null) }
+    fun chooseBike(bike: TestRideBike) {
+        val now = state.value
+        if (now.busy || bike.storeId != now.bike?.storeId || bike !in now.bikes.data.orEmpty()) return
+        if (bike == now.bike && !now.needsBikeChoice) return
+        // The returned slots are shared across variants at this store, but the visitor must choose a time again.
+        selectBike(bike, needsChoice = false)
+    }
+
+    private fun selectBike(bike: TestRideBike, needsChoice: Boolean) = mutableState.update {
+        it.copy(
+            bike = bike,
+            needsBikeChoice = needsChoice,
+            time = null,
+            times = if (bike.storeId == it.bike?.storeId) it.times else Load.Loading,
+            problem = null,
+        )
+    }
+
+    fun chooseDay(day: LocalDate) {
+        if (state.value.busy || day !in state.value.days) return
+        picked = true
+        mutableState.update { it.copy(day = day, time = null, times = Load.Loading, problem = null) }
+        loadTimes()
+    }
+
+    fun chooseTime(time: String) = mutableState.update {
+        if (it.busy || it.needsBikeChoice || time !in it.times.data?.startsAt.orEmpty()) it
+        else it.copy(time = time, problem = null)
+    }
 
     /** As on the website: until the visitor picks a day, the first one with a free time, or the first day when none has. */
     fun loadTimes() {
@@ -141,8 +170,9 @@ class TestRideViewModel(
         val now = state.value
         val bike = now.bike ?: return
         val time = now.time ?: return
-        val revision = now.times.data?.serviceRevision ?: return
-        if (now.busy) return
+        val times = now.times.data ?: return
+        if (now.busy || now.needsBikeChoice || time !in times.startsAt || contact.isBlank()) return
+        val revision = times.serviceRevision
         val version = visits.session.version
         val retention = visits.sessionVersion
         val wishes = listOf(contact, bike.storeId, time, revision, bike.variantId, retention)

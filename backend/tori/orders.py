@@ -840,6 +840,31 @@ def start_order(
     return view(order, now, payment)
 
 
+@router.get("/checkout/{checkout_id}/order")
+def checkout_order(
+    checkout_id: UUID, request: Request, response: Response, db: Database
+) -> dict[str, str] | None:
+    """Find a submitted order for this checkout without resending the purchase."""
+    with db.begin():
+        checkout = active_checkout(
+            request,
+            response,
+            db,
+            create=False,
+            start=False,
+            pay_checkout_id=checkout_id,
+        )
+        if checkout.id != checkout_id:
+            raise HTTPException(404, detail={"code": "checkout_not_found"})
+        order = db.scalar(
+            select(Order).where(
+                Order.checkout_id == checkout.id,
+                Order.state.in_(("pending", "checking", "kept")),
+            )
+        )
+        return {"id": str(order.id), "state": order.state} if order else None
+
+
 @router.post("/orders", status_code=201, dependencies=[Depends(require_origin)])
 def pay(
     data: PayRequest,

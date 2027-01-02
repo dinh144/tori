@@ -5,6 +5,7 @@ import { formatPrice, shopRequest } from "./api";
 import type { Locale } from "./api";
 import type { Order } from "./customer-order";
 import { Button } from "./components/ui/button";
+import { checkoutPolicyLead, policyLinks, policyNavLabel } from "./policy-links";
 
 export type CardConfirmation = ComponentType<{ clientSecret: string; locale: Locale; dark: boolean; onSubmitted: () => void }>;
 
@@ -42,26 +43,37 @@ function usePaymentOrder(path: string) {
   return order;
 }
 
-export function PendingCheckout({ orderId, locale }: { orderId: string; locale: Locale }) {
+export function CheckoutPolicies({ locale, disclosure = false, lead = true }: { locale: Locale; disclosure?: boolean; lead?: boolean }) {
+  return <nav className="checkout-policies" aria-label={policyNavLabel[locale]}>
+    {disclosure && <strong className="checkout-disclosure">{testMode[locale]}</strong>}
+    {lead && <span>{checkoutPolicyLead[locale]}</span>}
+    {policyLinks.map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
+  </nav>;
+}
+
+export function PendingCheckout({ orderId, locale, embedded = false }: { orderId: string; locale: Locale; embedded?: boolean }) {
   const path = `/orders/${encodeURIComponent(orderId)}`;
   const order = usePaymentOrder(path);
   const text = messages[locale];
   return <section className="checkout-page">
-    <Link to="/cart">← {text.cart}</Link>
-    <h1>{text.checkout}</h1>
+    <Link to="/cart" reloadDocument={embedded}>← {text.cart}</Link>
+    {!embedded && <h1>{text.checkout}</h1>}
     <div role="status">
       <p>{order && !["pending", "checking"].includes(order.state) ? text.blocked : text.pending}</p>
+      {embedded && <p>{text.reference}: <strong>{orderId}</strong></p>}
+      {embedded && order?.state === "checking" && <p>{locale === "vi" ? "Chưa xác nhận thanh toán. Đừng thanh toán lại." : "Payment unconfirmed. Don’t pay again."}</p>}
       <p>{order ? <>{text.total} <strong>{formatPrice(order.total_minor, locale, order.currency)}</strong></> : order === null ? text.unavailable : text.loading}</p>
       {order && ["pending", "checking"].includes(order.state) && <p>{text.blocked}</p>}
     </div>
     <div className="toolbar">
       {order?.state === "pending" && !order.bank && <Button render={<Link to={`/checkout?payment=${encodeURIComponent(orderId)}`} />}>{text.open}</Button>}
-      <Link to={`${path}/result`}>{text.status}</Link>
+      <Link to={`${path}/result`}>{embedded ? (locale === "vi" ? "Kiểm tra đơn hàng" : "Check order") : text.status}</Link>
     </div>
+    {embedded && <CheckoutPolicies locale={locale} disclosure lead={false} />}
   </section>;
 }
 
-export function PaymentConfirmation({ orderId, locale, dark, confirmation: Confirm }: { orderId: string; locale: Locale; dark: boolean; confirmation?: CardConfirmation }) {
+export function PaymentConfirmation({ orderId, locale, dark, confirmation: Confirm, embedded = false }: { orderId: string; locale: Locale; dark: boolean; confirmation?: CardConfirmation; embedded?: boolean }) {
   const [clientSecret, setClientSecret] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -113,5 +125,6 @@ export function PaymentConfirmation({ orderId, locale, dark, confirmation: Confi
       ? <Confirm clientSecret={clientSecret} locale={locale} dark={dark} onSubmitted={() => { setClientSecret(undefined); void navigate(resultPath, { replace: true }); }} />
       : <>{(checked || busy) && <p role="status">{busy ? text.loading : text.waiting}</p>}<Button disabled={busy} onClick={() => void checkSession()}>{checked ? text.retry : text.open}</Button></>)}
     <p><Link to={resultPath}>{text.status}</Link></p>
+    {embedded && <CheckoutPolicies locale={locale} lead={false} />}
   </section>;
 }

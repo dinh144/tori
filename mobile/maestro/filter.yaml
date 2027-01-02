@@ -6,9 +6,7 @@ appId: vn.tori.shop
 - scrollUntilVisible:
     element: "In stock|Còn hàng"
 - tapOn: "In stock|Còn hàng"
-- scrollUntilVisible:
-    element: "(Show bikes|Xem xe).*"
-- tapOn: "(Show bikes|Xem xe).*"
+- tapOn: "(Show results|Xem kết quả).*"
 - assertVisible: "(Remove filter: In stock|Bỏ lọc: Còn hàng)"
 - scrollUntilVisible:
     element:

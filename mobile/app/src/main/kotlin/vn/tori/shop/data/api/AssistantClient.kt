@@ -79,6 +79,7 @@ data class AssistantDoneData(
     @SerialName("product_ids") val productIds: List<String> = emptyList(),
     val sources: List<String> = emptyList(),
     @SerialName("turn_id") val turnId: String,
+    @SerialName("answer_matched") val answerMatched: Boolean = false,
 )
 
 sealed interface AssistantEvent {

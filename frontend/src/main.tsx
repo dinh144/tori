@@ -196,6 +196,12 @@ function App() {
   const currency = locale === "vi" ? "VND" : "USD";
   const copy = messages[locale];
   const { pathname, key: locationKey, state } = useLocation();
+  const [embedded] = useState(() => {
+    try { return sessionStorage.getItem("tori-embedded") === "android"; }
+    catch { return false; }
+  });
+  const embeddedCheckout = embedded && (pathname === "/checkout" || pathname === "/checkout/");
+  const embeddedPage = embeddedCheckout || (embedded && /^\/orders\/[^/]+\/result\/?$/.test(pathname));
   const navigation = useNavigationType();
   const sound = useShopSound(!admin);
 
@@ -236,7 +242,7 @@ function App() {
   return (
     <Look locale={locale} dark={dark}>
       <a className="skip-link" href="#main">{locale === "vi" ? "Tới nội dung" : "Skip to content"}</a>
-      <header className="site-header">
+      {!embeddedPage && <header className="site-header">
         <BrandLink to="/" />
         <ShopMenu locale={locale} />
         <div className="settings">
@@ -258,8 +264,8 @@ function App() {
           <CartTray locale={locale} currency={currency} />
           <PhoneMenu locale={locale} sound={sound} />
         </div>
-      </header>
-      <main id="main" tabIndex={-1}>
+      </header>}
+      <main id="main" tabIndex={-1} className={embeddedPage ? "embedded-shop" : undefined}>
         <PageBoundary locale={locale} path={pathname}><Routes>
           <Route index element={<Home locale={locale} currency={currency} />} />
           <Route path="/bench" element={<RideBench locale={locale} currency={currency} />} />
@@ -287,7 +293,7 @@ function App() {
           <Route path="/search" element={<SearchPage locale={locale} currency={currency} />} />
           <Route path="/gear/:slug" element={<GearPage locale={locale} currency={currency} />} />
           <Route path="/cart" element={<CartPage locale={locale} currency={currency} />} />
-          <Route path="/checkout" element={<CheckoutPage locale={locale} dark={dark} />} />
+          <Route path="/checkout" element={<CheckoutPage locale={locale} dark={dark} embedded={embeddedCheckout} />} />
           <Route path="/orders/:orderId/result" element={<CustomerOrder locale={locale} result />} />
           <Route path="/orders/:orderId" element={<CustomerOrder locale={locale} />} />
           <Route path="/stores" element={<Stores locale={locale} />} />
@@ -301,8 +307,7 @@ function App() {
           <Route path="*" element={<Missing locale={locale}>{copy.unknown}</Missing>} />
         </Routes></PageBoundary>
       </main>
-      <SiteFooter locale={locale} />
-      <ChatDock locale={locale} />
+      {!embeddedPage && <><SiteFooter locale={locale} /><ChatDock locale={locale} /></>}
     </Look>
   );
 }

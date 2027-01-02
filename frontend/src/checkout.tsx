@@ -17,14 +17,14 @@ import { Input } from "./components/ui/input";
 import { RewardRules, WaitingPoints, type Wallet } from "./rewards";
 import { handoverNote, type TradeIn } from "./trade-in-note";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
-import { PendingCheckout, PaymentConfirmation, testMode } from "./payment-confirmation";
+import { CheckoutPolicies, PendingCheckout, PaymentConfirmation, testMode } from "./payment-confirmation";
 import { cardConfirmation as confirmation } from "./card-confirmation";
 import { PlacePicker } from "./place-picker";
-import { checkoutPolicyLead, policyLinks, policyNavLabel } from "./policy-links";
 import { StepList } from "./step-list";
 import { optionText } from "./variant-choices";
 import type { Province } from "./place-picker";
 import { day } from "./warranty";
+import "./checkout-embedded.css";
 
 interface Store { id: number; code: string; name_vi: string; name_en: string }
 interface Slot { id: number; starts_at: string; ends_at: string; available: number }
@@ -58,6 +58,33 @@ interface PayResult { order_id: string; state: string }
 interface PayRequest { checkout_id: string; revision: number; quote_id: string; name: string; email: string; phone: string; payment_method?: PayMethod; fitted_return_terms_revision?: number }
 
 const orderPath = ({ id, state }: { id: string; state: string }) => state === "pending" ? `/checkout?payment=${id}` : `/orders/${id}/result`;
+
+const embeddedText = {
+  vi: { summary: "Tóm tắt đơn hàng", loading: "Đang tải đơn hàng…", failed: "Không tải được trang thanh toán.", uncertain: "Chưa xác nhận thanh toán. Đừng thanh toán lại.", check: "Kiểm tra đơn hàng", pickup: "Chỉ nhận tại cửa hàng", workshop: "Lịch hẹn xưởng" },
+  en: { summary: "Order summary", loading: "Loading order…", failed: "Couldn’t load checkout.", uncertain: "Payment unconfirmed. Don’t pay again.", check: "Check order", pickup: "Store pickup only", workshop: "Workshop appointment" },
+};
+
+function BasketSummary({ cart, locale, prices }: { cart: Cart; locale: Locale; prices: boolean }) {
+  const text = embeddedText[locale];
+  const items = <ul>{cart.lines.map((line) => {
+    const name = (locale === "vi" ? line.name_vi : line.name_en) ?? line.sku;
+    const options = optionText(line.options, locale);
+    const price = locale === "en" && line.unit_usd_minor !== null
+      ? formatPrice(line.unit_usd_minor, locale, "USD")
+      : line.unit_vnd !== null ? formatPrice(line.unit_vnd, locale, "VND") : undefined;
+    return <li key={line.bike_unit_id ?? line.sku}><strong>{line.quantity} × {name}</strong>
+      {options && <small>{options}</small>}
+      {prices && price && <span>{price}</span>}
+      {line.weight_grams === null && <small>{text.pickup}</small>}
+    </li>;
+  })}{cart.services.map((service) => <li key={service.id}><strong>{text.workshop}</strong>
+    <time dateTime={service.starts_at}>{timestamp(service.starts_at, locale)}</time>
+  </li>)}</ul>;
+  return <aside className="embedded-basket" aria-label={text.summary}>
+    <details><summary>{text.summary}</summary>{items}</details>
+    <div className="embedded-basket-wide"><h2>{text.summary}</h2>{items}</div>
+  </aside>;
+}
 
 /** Kept for a reload of this tab. Never a card value, a payment session, an access token or the key of a payment attempt. */
 interface Draft {
@@ -138,32 +165,52 @@ function timestamp(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
 }
 
-export function CheckoutPage({ locale, dark }: { locale: Locale; dark: boolean }) {
+export function CheckoutPage({ locale, dark, embedded = false }: { locale: Locale; dark: boolean; embedded?: boolean }) {
   const [params] = useSearchParams();
   const orderId = params.get("payment");
-  if (orderId) return <PaymentConfirmation key={orderId} orderId={orderId} locale={locale} dark={dark} confirmation={confirmation} />;
-  return <Checkout locale={locale} cardReady={!!confirmation} />;
+  if (orderId) return <PaymentConfirmation key={orderId} orderId={orderId} locale={locale} dark={dark} confirmation={confirmation} embedded={embedded} />;
+  return <Checkout locale={locale} cardReady={!!confirmation} embedded={embedded} />;
 }
 
 /** Waits for the cart, because a saved draft counts only for the checkout it was typed in. */
-function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean }) {
+function Checkout({ locale, cardReady, embedded }: { locale: Locale; cardReady: boolean; embedded: boolean }) {
   const { cart, refresh, notice } = useCart();
   // An order that this tab sent, until it is known whether it was placed.
   const [submitted, setSubmitted] = useState(() => savedDraft<Draft>()?.draft.submitted);
   const [failed, setFailed] = useState(false);
   const [pendingOrder, setPendingOrder] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const [noOrder, setNoOrder] = useState(false);
+  const recovery = useRef(false);
   const navigate = useNavigate();
   const text = messages[locale];
+  const appText = embeddedText[locale];
   const [loaded, setLoaded] = useState(false);
   useEffect(() => { void refresh().finally(() => setLoaded(true)); }, [refresh]);
   const recover = useCallback(async () => {
-    if (!submitted) return;
+    if (!submitted || recovery.current) return;
+    recovery.current = true;
+    setChecking(true);
+    setNoOrder(false);
     setFailed(false);
     try {
+      if (embedded) {
+        const order = await shopRequest<{ id: string; state: string } | null>(`/checkout/${encodeURIComponent(submitted.checkout_id)}/order`);
+        if (order) {
+          clearDraft();
+          if (order.state === "pending" || order.state === "checking") {
+            setPendingOrder(order.id);
+            setSubmitted(undefined);
+          } else void navigate(orderPath(order), { replace: true });
+          return;
+        }
+        setNoOrder(true);
+        return;
+      }
       // Another checkout means that the old one was closed. The server places nothing on a closed checkout: it names the order.
       if ((await getCart()).checkout_id !== submitted.checkout_id) await shopRequest("/orders", "POST", submitted, { "Idempotency-Key": crypto.randomUUID() });
     } catch (caught) {
-      if (!(caught instanceof ShopApiError) || caught.status === 429 || caught.status >= 500) return setFailed(true);
+      if (embedded || !(caught instanceof ShopApiError) || caught.status === 429 || caught.status >= 500) return setFailed(true);
       if (caught.code === "payment_unresolved" && caught.order) {
         setPendingOrder(caught.order.id);
         setSubmitted(undefined);
@@ -173,13 +220,31 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
         clearDraft();
         return void navigate(orderPath(caught.order), { replace: true });
       }
+    } finally {
+      recovery.current = false;
+      setChecking(false);
     }
     setSubmitted(undefined);
-  }, [navigate, submitted]);
+  }, [embedded, navigate, submitted]);
   useEffect(() => { void recover(); }, [recover]);
   const blocked = pendingOrder ?? cart?.pending_order_id;
-  if (blocked) return <PendingCheckout key={blocked} orderId={blocked} locale={locale} />;
-  if (loaded && cart && !submitted) return <CheckoutForm key={cart.checkout_id} locale={locale} cardReady={cardReady} checkoutId={cart.checkout_id} onBlocked={setPendingOrder} />;
+  if (blocked) return <PendingCheckout key={blocked} orderId={blocked} locale={locale} embedded={embedded} />;
+  if (loaded && cart && !submitted) return <CheckoutForm key={cart.checkout_id} locale={locale} cardReady={cardReady} checkoutId={cart.checkout_id} onBlocked={setPendingOrder} onUncertain={setSubmitted} embedded={embedded} />;
+  if (embedded) return <section className="checkout-page">
+    {submitted ? <>
+      <p role="alert">{noOrder ? text.notPlaced : appText.uncertain}</p>
+      {noOrder ? <Button onClick={() => {
+        const saved = savedDraft<Draft>();
+        if (saved?.checkout_id === submitted.checkout_id) writeDraft(saved.checkout_id, { ...saved.draft, submitted: undefined });
+        setSubmitted(undefined);
+      }}>{text.review}</Button>
+        : <Button disabled={checking} onClick={() => void recover()}>{appText.check}</Button>}
+    </> : loaded && notice ? <>
+      <p role="alert">{notice === "staff" ? staffCart[locale] : appText.failed}</p>
+      <Button variant="outline" onClick={() => { setLoaded(false); void refresh().finally(() => setLoaded(true)); }}>{text.retry}</Button>
+    </> : <p role="status">{appText.loading}</p>}
+    <CheckoutPolicies locale={locale} disclosure />
+  </section>;
   return <section className="checkout-page">
     <Link to="/cart">← {text.cart}</Link>
     <h1>{text.checkout}</h1>
@@ -188,7 +253,9 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
   </section>;
 }
 
-function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Locale; cardReady: boolean; checkoutId: string; onBlocked: (orderId: string) => void }) {
+function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onUncertain, embedded }: {
+  locale: Locale; cardReady: boolean; checkoutId: string; onBlocked: (orderId: string) => void; onUncertain: (body: PayRequest) => void; embedded: boolean;
+}) {
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
@@ -593,6 +660,11 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
       ...(terms ? { fitted_return_terms_revision: terms.revision } : {}),
     };
     setSubmitted(body);
+    if (embedded) {
+      // Keep the identifier available even if the WebView closes before the response.
+      const saved = savedDraft<Draft>();
+      if (saved?.checkout_id === checkoutId) writeDraft(checkoutId, { ...saved.draft, submitted: body });
+    }
     try {
       const placed = await shopRequest<PayResult>("/orders", "POST", body, { "Idempotency-Key": requestKey.current });
       if (placed.state === "kept" || placed.state === "pending") playShopSound("order");
@@ -600,7 +672,9 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
       clearDraft();
       void navigate(next, { replace: true });
     } catch (caught) {
-      if (caught instanceof ShopApiError && caught.status === 422) {
+      if (embedded && (!(caught instanceof ShopApiError) || caught.status >= 500 || caught.status === 429)) {
+        onUncertain(body);
+      } else if (caught instanceof ShopApiError && caught.status === 422) {
         requestKey.current = undefined;
         setReady(false);
         goTo(0);
@@ -608,6 +682,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
       } else {
         showError(caught);
       }
+      if (embedded && caught instanceof ShopApiError && caught.status < 500 && caught.status !== 429) setSubmitted(undefined);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -665,14 +740,15 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
   }) : [];
   const money = (amount: number) => formatPrice(amount, locale, quote?.currency ?? "VND");
   if (cart && !cart.lines.length && !cart.services.length) return <section className="checkout-page" ref={page}>
-    <Link to="/cart">← {text.cart}</Link>
-    <h1>{text.checkout}</h1>
+    {!embedded && <><Link to="/cart">← {text.cart}</Link><h1>{text.checkout}</h1></>}
     <p>{text.empty}</p>
-    <Link className="button inverse" to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>
+    {embedded ? <Button render={<Link to="/cart" reloadDocument />}>{text.cart}</Button>
+      : <Link className="button inverse" to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}
+    {embedded && <CheckoutPolicies locale={locale} disclosure />}
   </section>;
-  return <section className="checkout-page" ref={page}>
-    {!requestKey.current && <Link to="/cart">← {text.cart}</Link>}
-    <h1>{text.checkout}</h1>
+  const fields = <>
+    {!embedded && !requestKey.current && <Link to="/cart">← {text.cart}</Link>}
+    {!embedded && <h1>{text.checkout}</h1>}
     <StepList steps={text.steps} current={step} done={locale === "vi" ? "đã xong" : "done"} />
     <h2 tabIndex={-1} ref={heading}>{text.steps[step]}</h2>
     {problems.length ? <p role="alert">{problems.join(" ")} {text.fixCart}</p>
@@ -680,7 +756,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
           ? `Mã sau không dùng được: ${error.discountCodes.join(", ")}. Hãy xóa mã để tiếp tục.`
           : `These codes cannot be used: ${error.discountCodes.join(", ")}. Remove them to continue.`) : text[error.code]}{error.limit && `: ${error.limit.currency ? formatPrice(error.limit.value, locale, error.limit.currency) : error.limit.value}.`}
         {error.code === "aboveMaximum" && error.limit?.currency === "VND" && ` ${depositInstead(locale)}`}</p>}
-    {step < 2 && pickupOnly.length > 0 && <PickupOnly locale={locale} names={pickupOnly} />}
+    {step < 2 && pickupOnly.length > 0 && !embedded && <PickupOnly locale={locale} names={pickupOnly} />}
     {!cart ? <p role="status">{notice ? text.cartError : text.loading}</p> : <>
       {step === 0 && !cart.services.length && <SignInToBuy locale={locale} />}
       {step === 0 && <form className="checkout-fields" noValidate onSubmit={reviewContact}>
@@ -782,13 +858,13 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
         {cardMissing ? <p role="alert">{cardOff ? cashReason("card_off", locale) : text.cardUnavailable}</p> : quote.total_minor > 0 && !quote.payment_method && <><p>{text.reserved}</p>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery}</p>}<p>{testMode[locale]}</p></>}
         {quote.payment_method === "bank_transfer" && <>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery.replace("vào thẻ", "vào tài khoản ngân hàng").replace("your card", "your bank account")}</p>}<p>{locale === "vi" ? "Hàng và lịch được giữ trong 30 phút để bạn chuyển khoản. Đây là chế độ thử: đừng chuyển tiền thật." : "Stock and appointments are held for 30 minutes while you transfer. This is test mode: do not send real money."}</p></>}
         <div className="toolbar"><Button type="button" variant="outline" disabled={busy || !!requestKey.current} onClick={() => goTo(1)}>{text.back}</Button>
-          {!(cardMissing && cardOff) && <Button type="submit" disabled={busy || currencyChanged || cardMissing || (!!terms && !consent)}>{quote.payment_method === "bank_transfer" ? locale === "vi" ? "Đặt hàng và xem mã QR" : "Place order and show the QR code" : quote.payment_method ? locale === "vi" ? "Đặt hàng, trả tiền khi nhận" : "Place order, pay on receipt" : quote.total_minor === 0 ? text.free : text.pay}</Button>}</div>
+          {!(cardMissing && (cardOff || embedded)) && <Button type="submit" disabled={busy || currencyChanged || cardMissing || (!!terms && !consent)}>{quote.payment_method === "bank_transfer" ? locale === "vi" ? "Đặt hàng và xem mã QR" : "Place order and show the QR code" : quote.payment_method ? locale === "vi" ? "Đặt hàng, trả tiền khi nhận" : "Place order, pay on receipt" : quote.total_minor === 0 ? text.free : text.pay}</Button>}</div>
       </form>}
     </>}
     {busy && <p role="status">{text.loading}</p>}
-    <nav className="checkout-policies" aria-label={policyNavLabel[locale]}>
-      <span>{checkoutPolicyLead[locale]}</span>
-      {policyLinks.map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
-    </nav>
+    <CheckoutPolicies locale={locale} disclosure={embedded && step < 2} />
+  </>;
+  return <section className={embedded ? "checkout-page embedded-checkout" : "checkout-page"} ref={page}>
+    {embedded && cart ? <><BasketSummary cart={cart} locale={locale} prices={step < 2} /><div className="embedded-fields">{fields}</div></> : fields}
   </section>;
 }

@@ -54,6 +54,22 @@ class CartTest {
     }
 
     @Test
+    fun `opening the cart checks the same checkout and uses the returned quantity for its badge`() {
+        val model = loaded(line("A", 1))
+        shop.answers["PUT /api/cart/lines/A"] = { cart(2, line("A", 2)) }
+        model.add("A")
+        assertEquals(2, model.settled().cart?.count)
+
+        shop.answers["GET /api/cart"] = { cart(3, line("A", 3)) }
+        model.refresh()
+        val fresh = requireNotNull(model.settled().cart)
+        assertEquals("c1", fresh.checkoutId)
+        assertEquals("A" to 3, fresh.lines.single().let { it.sku to it.quantity })
+        assertEquals(3, fresh.count)
+        assertEquals("GET /api/cart", shop.asked.last())
+    }
+
+    @Test
     fun `a guest cart with a rejected cookie does not report an added item`() {
         val rejectsCookies = object : CookieJar {
             override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
@@ -108,6 +124,17 @@ class CartTest {
         model.refresh()
         assertEquals(1, model.settled().cart!!.count)
         assertNull(model.state.value.notice)
+    }
+
+    @Test
+    fun `an expired session during refusal recovery hides the cart and asks for sign-in`() {
+        val model = loaded(line("A", 1))
+        shop.answers["PUT /api/cart/lines/A"] = { shop.refuse("cart_changed") }
+        shop.answers["GET /api/cart"] = { shop.refuse("session_required", 401) }
+        model.setQuantity("A", 2)
+        val state = model.settled()
+        assertNull(state.cart)
+        assertEquals(CartNotice.SIGN_IN, state.notice)
     }
 
     @Test

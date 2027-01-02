@@ -314,15 +314,37 @@ class AccountTest {
     }
 
     @Test
-    fun `the account and its orders stay on the page when the connection is lost`() {
+    fun `a refused identity check drops the visible profile and cached orders until retry`() {
         serve()
         model.signIn("an@example.test", "a long password")
         settled { it.orders is Load.Ready }
-        shop.close()
+        shop.answers["GET /api/me"] = { shop.reply("offline", 502) }
+        val orderReads = shop.asked.count { it == "GET /api/me/orders" }
         model.refresh()
-        val state = settled { it.error != null }
+        val state = settled { it.profile is Load.Failed }
+        assertEquals(LoadError.SERVER, (state.profile as Load.Failed).error)
+        assertEquals(Load.Loading, state.orders)
+        assertEquals(orderReads, shop.asked.count { it == "GET /api/me/orders" })
+        assertEquals("an@example.test", owner)
+
+        serve()
+        model.refresh()
+        val restored = settled { it.orders is Load.Ready }
+        assertEquals("an@example.test", restored.profile.data?.email)
+        assertEquals(listOf("o1"), restored.orders.data?.map { it.id })
+    }
+
+    @Test
+    fun `a verified account gets a list error when orders cannot be loaded again`() {
+        serve()
+        model.signIn("an@example.test", "a long password")
+        settled { it.orders is Load.Ready }
+        shop.answers["GET /api/me/orders"] = { shop.reply("offline", 502) }
+        model.refresh()
+        val state = settled { it.orders is Load.Failed }
         assertEquals("an@example.test", state.profile.data?.email)
-        assertEquals(1, state.orders.data?.size)
+        assertEquals(LoadError.SERVER, (state.orders as Load.Failed).error)
+        assertNull(state.orders.data)
     }
 
     @Test

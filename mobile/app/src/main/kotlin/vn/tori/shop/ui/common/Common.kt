@@ -113,8 +113,15 @@ fun stateText(state: String): String = when (state) {
 }?.let { stringResource(it) } ?: state
 
 @Composable
-fun ErrorWithRetry(error: LoadError, onRetry: () -> Unit, modifier: Modifier = Modifier, missing: Int = R.string.error_missing) {
-    Centred(modifier) {
+fun ErrorWithRetry(
+    error: LoadError,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    missing: Int = R.string.error_missing,
+    server: Int = R.string.error_server,
+    scrollable: Boolean = true,
+) {
+    Centred(modifier, scrollable = scrollable) {
         Text(
             stringResource(
                 when (error) {
@@ -123,7 +130,7 @@ fun ErrorWithRetry(error: LoadError, onRetry: () -> Unit, modifier: Modifier = M
                     LoadError.MISSING -> missing
                     LoadError.SIGN_IN -> R.string.error_sign_in
                     LoadError.COOKIE -> R.string.error_cookie
-                    LoadError.SERVER -> R.string.error_server
+                    LoadError.SERVER -> server
                 },
             ),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -134,9 +141,14 @@ fun ErrorWithRetry(error: LoadError, onRetry: () -> Unit, modifier: Modifier = M
 }
 
 @Composable
-fun Centred(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Centred(
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val bounds = if (scrollable) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        modifier.then(bounds).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) { content() }
@@ -243,6 +255,8 @@ fun shopTime(time: Instant, vi: Boolean): String =
 fun shopClock(time: String): String = instantOf(time)?.let { shopClock(it) } ?: time
 
 fun shopClock(time: Instant): String = clock.format(time.atZone(shopZone))
+
+fun shopHour(time: String): Int? = instantOf(time)?.atZone(shopZone)?.hour
 
 fun shopToday(): LocalDate = LocalDate.now(shopZone)
 

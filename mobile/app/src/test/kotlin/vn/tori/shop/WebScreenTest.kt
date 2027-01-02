@@ -11,12 +11,14 @@ import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,10 +43,10 @@ class WebScreenTest {
     private lateinit var window: View
     private lateinit var activity: Activity
 
-    private fun open() = restoration.setContent {
+    private fun open(onCart: () -> Unit = {}) = restoration.setContent {
         window = LocalView.current.rootView
         activity = LocalActivity.current!!
-        ToriTheme { WebScreen(origin, "/checkout", "en", "Checkout", {}) }
+        ToriTheme { WebScreen(origin, "/checkout", "en", "Checkout", {}, onCart) }
     }
 
     private fun views(view: View): List<View> =
@@ -109,6 +111,29 @@ class WebScreenTest {
     }
 
     @Test
+    fun `only a cart tap in the shop checkout returns to the native cart`() {
+        var cartOpens = 0
+        open { cartOpens++ }
+        val view = page()
+        fun opensCart(from: String, gesture: Boolean) = rule.runOnIdle {
+            view.loadUrl(from)
+            val request = object : WebResourceRequest {
+                override fun getUrl() = Uri.parse("$origin/cart")
+                override fun isForMainFrame() = true
+                override fun isRedirect() = false
+                override fun hasGesture() = gesture
+                override fun getMethod() = "GET"
+                override fun getRequestHeaders() = emptyMap<String, String>()
+            }
+            shadowOf(view).webViewClient.shouldOverrideUrlLoading(view, request)
+        }
+        assertEquals(false, opensCart("https://bank.example/3ds", true))
+        assertEquals(false, opensCart("$origin/checkout", false))
+        assertEquals(true, opensCart("$origin/checkout", true))
+        assertEquals(1, cartOpens)
+    }
+
+    @Test
     fun `a web page that Android stopped can be opened again and does not close the app`() {
         open()
         val gone = object : RenderProcessGoneDetail() {
@@ -116,7 +141,35 @@ class WebScreenTest {
             override fun rendererPriorityAtExit() = 0
         }
         assertTrue(rule.runOnIdle { shadowOf(page()).webViewClient.onRenderProcessGone(page(), gone) })
+        rule.onNodeWithText("Couldn’t load checkout").assertIsDisplayed()
         rule.onNodeWithText("Try again").assertIsDisplayed()
+    }
+
+    @Test
+    fun `checkout shows its own loading and failure and retries the order address`() {
+        open()
+        rule.onNodeWithText("Loading order…").assertIsDisplayed()
+        val view = page()
+        val address = "$origin/checkout?payment=o1"
+        val client = shadowOf(view).webViewClient
+        fun request(main: Boolean) = object : WebResourceRequest {
+            override fun getUrl() = Uri.parse(address)
+            override fun isForMainFrame() = main
+            override fun isRedirect() = false
+            override fun hasGesture() = false
+            override fun getMethod() = "GET"
+            override fun getRequestHeaders() = emptyMap<String, String>()
+        }
+        val failed = WebResourceResponse("text/html", "utf-8", 503, "Unavailable", emptyMap(), null)
+        rule.runOnIdle {
+            client.doUpdateVisitedHistory(view, address, false)
+            client.onReceivedHttpError(view, request(false), failed)
+        }
+        rule.onNodeWithText("Couldn’t load checkout").assertDoesNotExist()
+        rule.runOnIdle { client.onReceivedHttpError(view, request(true), failed) }
+        rule.onNodeWithText("Couldn’t load checkout").assertIsDisplayed()
+        rule.onNodeWithText("Try again").performClick()
+        assertTrue("location.replace(\"/checkout?payment=o1\")" in shadowOf(view).lastLoadDataWithBaseURL.data)
     }
 
     @Test
