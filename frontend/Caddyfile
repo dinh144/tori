@@ -174,6 +174,22 @@
 	handle @missing {
 		respond 404
 	}
+	# An address the app has no page for shows the app's "page not found", with the status to match.
+	# The list mirrors the routes in src/main.tsx; backend/tests/test_caddyfile.py fails when one is missing.
+	@unknown {
+		not path_regexp (?i)^/(((admin|account)(/.*)?|(bikes|gear|journal)/[^/]+|workshop/bookings/[^/]+|orders/[^/]+(/(result|handover))?|me/bikes|assistant|bench|bike-scale-demo|bikes|cart|checkout|compare|faq|favourites|fit|journal|launch|parts-tools|pre-owned|privacy|returns|rides|riding-gear|routes|scan|search|shipping|stores|support|terms|test-ride|trade-in|workshop)/?)?$
+		not file {
+			root /srv
+		}
+	}
+	handle @unknown {
+		root * /srv
+		header Cache-Control no-cache
+		rewrite * /index.html
+		file_server {
+			status 404
+		}
+	}
 	handle {
 		root * /srv
 		@static {

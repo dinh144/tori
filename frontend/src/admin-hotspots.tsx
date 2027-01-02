@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router";
 import type { Locale } from "./api";
@@ -12,7 +12,7 @@ import type { BikeSummary } from "./admin-size-rules";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect } from "./components/ui/native-select";
-import { ConfirmButton } from "./confirm-button";
+import { ConfirmButton, useLeaveQuestion } from "./confirm-button";
 import { useReducedMotion } from "./home";
 import { bikeFieldOfView, loadModelScene, modelPath, models } from "./live-model";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -124,6 +124,7 @@ function HotspotForm({
   setBusy,
   onSaved,
   onCancel,
+  onTyped,
 }: {
   slug: string;
   data: BikeHotspotsResponse;
@@ -136,6 +137,7 @@ function HotspotForm({
   setBusy: (busy: boolean) => void;
   onSaved: () => void;
   onCancel: () => void;
+  onTyped: () => void;
 }) {
   const [labelVi, setLabelVi] = useState(editing?.vi ?? "");
   const [labelEn, setLabelEn] = useState(editing?.en ?? "");
@@ -215,7 +217,7 @@ function HotspotForm({
   }
 
   return (
-    <form className="admin-panel staff-panels" onSubmit={(e) => void submit(e)} noValidate>
+    <form className="admin-panel staff-panels" onInput={onTyped} onSubmit={(e) => void submit(e)} noValidate>
       <h2 id="hotspot-editor" tabIndex={-1}>{editing ? (vi ? `Sửa điểm bấm #${editing.id}` : `Edit hotspot #${editing.id}`) : (vi ? "Thêm điểm bấm 3D" : "Add 3D hotspot")}</h2>
       <fieldset disabled={busy}>
         <div className="hotspot-pair">
@@ -269,7 +271,7 @@ function HotspotForm({
                   <button
                     type="button"
                     aria-label={vi ? `Bỏ ${sku}` : `Remove ${sku}`}
-                    onClick={() => setSelectedSkus((list) => list.filter((s) => s !== sku))}
+                    onClick={() => { setSelectedSkus((list) => list.filter((s) => s !== sku)); onTyped(); }}
                   >
                     ×
                   </button>
@@ -382,12 +384,19 @@ export function AdminHotspots({ locale }: { locale: Locale }) {
   const previewGlb = previewMedia?.glb_path ?? (selectedSlug && models[selectedSlug] ? modelPath(selectedSlug) : null);
   const previewOrbit = models[selectedSlug] ?? "0deg 82deg auto";
 
+  const form = `${selectedSlug}:${editing?.id ?? "new"}:${version}`;
+  const typedIn = useRef("");
+  const { leave, question } = useLeaveQuestion(locale);
+
   function editHotspot(spot: Hotspot) {
-    setChosenVariant(String(spot.variant_id));
-    setMediaId(String(spot.media_id));
-    setSceneError(false);
-    flushSync(() => setEditing(spot));
-    document.getElementById("hotspot-editor")?.focus();
+    leave(spot.id !== editing?.id && typedIn.current === form, () => {
+      if (spot.id !== editing?.id) typedIn.current = "";
+      setChosenVariant(String(spot.variant_id));
+      setMediaId(String(spot.media_id));
+      setSceneError(false);
+      flushSync(() => setEditing(spot));
+      document.getElementById("hotspot-editor")?.focus();
+    });
   }
 
   async function togglePreview() {
@@ -442,12 +451,16 @@ export function AdminHotspots({ locale }: { locale: Locale }) {
               <label>
                 {vi ? "Chọn mẫu xe" : "Select bike"}
                 <NativeSelect value={selectedSlug} disabled={busy} onChange={(e) => {
-                  setParams({ bike: e.target.value }, { replace: true });
-                  setChosenVariant("");
-                  setMediaId("");
-                  setEditing(null);
-                  setPreviewOpen(false);
-                  setDeleteError("");
+                  const bike = e.target.value;
+                  leave(typedIn.current === form, () => {
+                    typedIn.current = "";
+                    setParams({ bike }, { replace: true });
+                    setChosenVariant("");
+                    setMediaId("");
+                    setEditing(null);
+                    setPreviewOpen(false);
+                    setDeleteError("");
+                  });
                 }}>
                   {bikesState.data.map((bike) => <option key={bike.slug} value={bike.slug}>{vi ? bike.name_vi : bike.name_en}</option>)}
                 </NativeSelect>
@@ -584,7 +597,7 @@ export function AdminHotspots({ locale }: { locale: Locale }) {
                 </section>
               </div>
               <HotspotForm
-                key={`${selectedSlug}:${editing?.id ?? "new"}:${version}`}
+                key={form}
                 slug={selectedSlug}
                 data={data}
                 editing={editing}
@@ -595,7 +608,9 @@ export function AdminHotspots({ locale }: { locale: Locale }) {
                 busy={busy}
                 setBusy={setBusy}
                 onSaved={() => { setEditing(null); setVersion((v) => v + 1); }}
+                onTyped={() => { typedIn.current = form; }}
                 onCancel={() => {
+                  typedIn.current = "";
                   flushSync(() => setEditing(null));
                   document.getElementById(`hotspot-edit-${editing?.id}`)?.focus();
                 }}
@@ -604,6 +619,7 @@ export function AdminHotspots({ locale }: { locale: Locale }) {
           )}
         </>
       )}
+      {question}
     </div>
   );
 }

@@ -314,7 +314,7 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<{ field?: "code" | "name"; text: string }>();
   const problem = useId();
-  const directory = useDirectory();
+  const directory = useDirectory(locale);
 
   const brandsState = useAdminData<Brand[]>(`/admin/brands?v=${version}`);
   const tagsState = useAdminData<Tag[]>(`/admin/tags?v=${version}`);
@@ -433,7 +433,7 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
       <PageHeader title={vi ? "Thương hiệu & nhãn" : "Brands & tags"} action={state.data && <AddButton directory={directory}>{addName}</AddButton>} />
       <ViewTabs label={vi ? "Phân loại quản trị" : "Catalogue classification"} value={tab}
         views={[["brands", vi ? "Thương hiệu" : "Brands"], ["tags", vi ? "Nhãn sản phẩm" : "Product tags"]]}
-        choose={(next) => { setTab(next); setCreateError(undefined); directory.setOpen(null); }}>
+        choose={(next) => directory.leave(() => { setTab(next); setCreateError(undefined); directory.setOpen(null); })}>
         <p className="directory-note">{brands
           ? (vi ? "Khách thấy thương hiệu trên trang sản phẩm và trong bộ lọc." : "Customers see brands on product pages and in the filters.")
           : (vi ? "Nhãn chỉ dùng trong trang quản lý, khách không thấy." : "Tags are for the staff pages only; customers do not see them.")}</p>

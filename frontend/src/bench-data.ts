@@ -185,6 +185,7 @@ export const reasons: Record<string, Localized> = {
   rack_load_unverified: { vi: "Chưa rõ tải trọng baga của xe.", en: "The rack's load rating is not stated." },
   carbon_frame: { vi: "Phụ kiện không dùng cho khung carbon.", en: "The item is not for carbon frames." },
   invalid_recorded_range: { vi: "Số đo đã ghi không hợp lệ.", en: "The recorded measurements are not valid." },
+  invalid_recorded_evidence: { vi: "Bằng chứng đã ghi không hợp lệ.", en: "The recorded evidence is not valid." },
   evidence_for_different_interface: { vi: "Bằng chứng này là của chỗ lắp khác.", en: "This evidence is for a different mount." },
   interface_mismatch: { vi: "Chỗ lắp của xe và phụ kiện không khớp.", en: "The mounts of the bike and the item do not match." },
   installation_clearance_unverified: { vi: "Chưa kiểm tra khoảng trống khi lắp.", en: "The clearance when fitted is not checked." },

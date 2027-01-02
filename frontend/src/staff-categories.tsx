@@ -13,7 +13,7 @@ export function StaffCategories({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const [version, setVersion] = useState(0);
   const { data, error, refreshing, setData } = useAdminData<Category[]>(`/admin/categories?v=${version}`);
-  const directory = useDirectory();
+  const directory = useDirectory(locale);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");

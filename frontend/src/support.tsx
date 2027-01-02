@@ -11,6 +11,7 @@ import { FaultPhotos } from "./fault-photos";
 import type { PhotoPicker } from "./photo-picker";
 import { maxPhotos, PhotoFailed, photoReason, uploadAgain, uploadPhotos, usePhotos } from "./photo-upload";
 import { DraftButton } from "./staff-draft";
+import { useLeaveQuestion } from "./confirm-button";
 import { ErrorState, Loading, Nothing, PageHeader, Rows, useNavCount, WaitButton } from "./states";
 import "./support.css";
 
@@ -70,6 +71,9 @@ export function Support({ locale, embedded }: { locale: Locale; embedded?: boole
   const format = new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", {
     timeZone: "Asia/Ho_Chi_Minh", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   });
+
+  const { leave: ask, question } = useLeaveQuestion(locale);
+  const leave = (go: () => void) => ask(operator && (!!draft.trim() || chosen.photos.length > 0), go);
 
   function choose(id: string) {
     if (selected === id) return;
@@ -277,12 +281,15 @@ export function Support({ locale, embedded }: { locale: Locale; embedded?: boole
           {inbox.threads.length ? <ul className="record-list">
             {inbox.threads.map(t => <li key={t.id}>
               <button className="support-record" type="button" aria-pressed={t.id === selected} disabled={busy} onClick={event => {
-                origin.current = event.currentTarget;
-                if (t.id === selected) threadTitle.current?.focus();
-                else {
+                const row = event.currentTarget;
+                if (t.id === selected) {
+                  origin.current = row;
+                  threadTitle.current?.focus();
+                } else leave(() => {
+                  origin.current = row;
                   focusRoom.current = true;
                   choose(t.id);
-                }
+                });
               }}>
                 <span className="sr-only">{vi ? "Mở trò chuyện" : "Open chat"}</span>
                 <span className="support-record-copy">
@@ -299,14 +306,14 @@ export function Support({ locale, embedded }: { locale: Locale; embedded?: boole
         </section> : <aside>
           {!operator && <Button disabled={busy} variant={!selected ? "default" : "outline"} onClick={() => choose("")}>{vi ? "Cuộc trò chuyện mới" : "New conversation"}</Button>}
           {operator && !inbox.threads.length && <Nothing next={vi ? "Yêu cầu mới tự hiện ở đây." : "New requests appear here by themselves."}>{vi ? "Không có yêu cầu đang chờ." : "No requests waiting."}</Nothing>}
-          {inbox.threads.map(t => <Button key={t.id} aria-pressed={t.id === selected} variant={t.id === selected ? "default" : "outline"} disabled={busy} onClick={() => choose(t.id)}>
+          {inbox.threads.map(t => <Button key={t.id} aria-pressed={t.id === selected} variant={t.id === selected ? "default" : "outline"} disabled={busy} onClick={() => t.id === selected || leave(() => choose(t.id))}>
             {status(t)}{t.customer_name && <span>{t.customer_name}</span>}<small>{format.format(new Date(t.created_at))} · {t.id.slice(0, 6)}</small>
           </Button>)}
         </aside>}
         <div className="support-room">
           {thread ? <div className="support-actions">
             {desk ? <div className="support-identity">
-              <Button variant="ghost" disabled={busy} onClick={() => { focusQueue.current = true; choose(""); }}>
+              <Button variant="ghost" disabled={busy} onClick={() => leave(() => { focusQueue.current = true; choose(""); })}>
                 <ChevronLeft aria-hidden="true" />{vi ? "Về hàng chờ" : "Back to queue"}
               </Button>
               <h2 ref={threadTitle} tabIndex={-1}>{thread.customer_name || (vi ? "Trò chuyện" : "Chat") + " " + thread.id.slice(0, 6)}</h2>
@@ -361,6 +368,7 @@ export function Support({ locale, embedded }: { locale: Locale; embedded?: boole
         </div>
       </div>
       {inbox.role === "admin" && <HoursEditor vi={vi} />}
+      {question}
     </>}
   </section>;
 }

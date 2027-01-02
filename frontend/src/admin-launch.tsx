@@ -16,7 +16,7 @@ const path = "/admin/launch/items";
 export function AdminLaunch({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const { data, error, setData } = useAdminData<VoteItem[]>(path);
-  const directory = useDirectory();
+  const directory = useDirectory(locale);
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState<{ key: string; text: string }>();
   const failed = (key: string) => problem?.key === key ? problem.text : undefined;
