@@ -1219,7 +1219,7 @@ def test_cash_delivery_confirmation_prioritizes_amount_and_refuses_bad_payment(
         assert body.splitlines()[4:7] == [
             "Total with delivery: 500,000 ₫",
             "Unpaid",
-            "Pay this amount to the courier when your order arrives.",
+            "Pay this amount in cash to the courier when your order arrives.",
         ]
         assert "Order date: 02/01/2027" in body
         assert "2 × Bottle cage" in body

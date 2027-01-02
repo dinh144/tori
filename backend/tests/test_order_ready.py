@@ -106,7 +106,8 @@ def test_ready_mails_once_and_shows_to_staff_and_customer(checkout_data: Data) -
         assert client.get(path).json()["appointment"]["ready"] is True
         [mail] = order_mails(order_id)
         assert mail.purpose == "invite_pickup"
-        assert mail.body is not None and "đã có tại cửa hàng" in mail.body
+        assert mail.subject == "Hàng đã sẵn sàng để nhận"
+        assert "Chọn hoặc kiểm tra giờ nhận trong đơn hàng." in mail.body
         # Another press after the mail left sends no second one.
         assert staff.post(ready_path(order_id), headers=headers).status_code == 200
         assert purposes(order_id) == []

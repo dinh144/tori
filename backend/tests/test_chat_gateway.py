@@ -331,7 +331,11 @@ def test_blocked_or_failed_model_keeps_written_help(
     monkeypatch.setattr(
         assistant_ai,
         "without_model",
-        lambda turn, answered: (Found("answer:workshop", "Workshop", help_text), []),
+        lambda turn, answered: (
+            Found("answer:workshop", "Workshop", help_text),
+            [],
+            False,
+        ),
     )
 
     async def rounds(
@@ -352,6 +356,7 @@ def test_blocked_or_failed_model_keeps_written_help(
         assert events[-1].event == "done"
         assert events[-1].data == {
             "mode": "fallback",
+            "answer_matched": False,
             "product_ids": [],
             "sources": ["Workshop"],
             "turn_id": model_turn.id,
