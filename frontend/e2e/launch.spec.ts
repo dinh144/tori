@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { setLanguage } from "./preferences";
 
 test.use({ reducedMotion: "reduce" });
 
@@ -20,8 +21,7 @@ test("opens from the menu, switches section by keyboard and changes language", a
   await expect(page.getByRole("link", { name: "Đăng nhập tài khoản khách hàng để gửi xe của bạn" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Danh sách bình chọn" })).toHaveCount(0);
 
-  if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await setLanguage(page, "en");
   await expect(page.getByRole("heading", { name: "What should Tori stock?", level: 1 })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Customer builds", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("link", { name: "Sign in with a customer account to send your bike" })).toBeVisible();

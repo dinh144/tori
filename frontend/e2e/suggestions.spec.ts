@@ -185,8 +185,8 @@ test("store staff read that the count is of their store", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
   await page.route("**/api/admin/**", (route) => route.fulfill({ json: new URL(route.request().url()).pathname === "/api/admin/suggestions" ? { orders: 4, demo_orders: 3 } : [] }));
-  await page.goto("/admin/orders");
-  await expect(page.getByText("Your store has 4 of them; 3 are demo data.")).toBeVisible();
+  await page.goto("/admin/products");
+  await expect(page.getByText("Add-on suggestions use 4 store orders, including 3 demo orders.")).toBeVisible();
 });
 
 test("staff see demo orders marked, and how many teach the add-ons", async ({ page }) => {
@@ -196,8 +196,9 @@ test("staff see demo orders marked, and how many teach the add-ons", async ({ pa
     return route.fulfill({ json: path === "/api/admin/suggestions" ? { orders: 12, demo_orders: 9 }
       : path === "/api/admin/orders" ? [{ id: "a", state: "kept", payment_reviews: [], customer_name: "An", demo: false }, { id: "b", state: "kept", payment_reviews: [], customer_name: "Khách demo 01", demo: true }] : [] });
   });
+  await page.goto("/admin/products");
+  await expect(page.getByText("Gợi ý mua kèm dựa trên 12 đơn, gồm 9 đơn mẫu.")).toBeVisible();
   await page.goto("/admin/orders");
-  await expect(page.getByText("Gợi ý mua thêm cho khách đang học từ 12 đơn, trong đó 9 đơn là dữ liệu demo.")).toBeVisible();
   await expect(page.getByRole("link", { name: /Khách demo 01/ })).toContainText("Dữ liệu demo");
   await expect(page.getByRole("link", { name: /An/ })).not.toContainText("Dữ liệu demo");
 });

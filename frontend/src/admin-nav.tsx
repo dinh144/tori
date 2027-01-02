@@ -121,7 +121,7 @@ function PageSearch({ pages, locale }: { pages: Item[]; locale: Locale }) {
   const fold = (word: string) => word.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
   return <>
     <button className="desk-search" aria-label={label} aria-keyshortcuts="Control+k Meta+k" onClick={() => toggle(true)}>
-      <Search aria-hidden="true" /> <span>{label}</span><kbd>Ctrl K</kbd>
+      <Search aria-hidden="true" /> <span>{label}</span><kbd aria-hidden="true" />
     </button>
     <CommandDialog open={open} onOpenChange={toggle} title={label} description={vi ? "Dùng phím mũi tên để chọn." : "Use the arrow keys to select."}>
       <Command label={label} shouldFilter={false} className="desk-palette">
@@ -166,7 +166,7 @@ export function AdminNav({ locale, role, counts, account, accountSettings }: Pro
   const current = pages.find(([path]) => pathname === address(path) || (path && pathname.startsWith(address(path) + "/")));
   const label = vi ? "Quản trị" : "Administration";
   return <>
-    <Sidebar collapsible="icon" aria-label={isMobile ? (vi ? "Menu nhân viên" : "Staff menu") : label}>
+    <Sidebar collapsible="icon" role="complementary" aria-label={isMobile ? (vi ? "Menu nhân viên" : "Staff menu") : label}>
       <SidebarHeader className="desk-brand">
         {isMobile ? <strong className="desk-menu-title">{vi ? "Menu nhân viên" : "Staff menu"}</strong> : <BrandLink to="/admin" />}
         {isMobile && <button onClick={() => setOpenMobile(false)} aria-label={vi ? "Đóng" : "Close"}><X /></button>}

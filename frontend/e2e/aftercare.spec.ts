@@ -435,7 +435,10 @@ test("swaps a delivered helmet for its other colour without moving money", async
   }
   await page.reload();
   await expect(page.getByText(/Đã đổi.*Đổi sang/)).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: /^1 × / })).toHaveText(["1 × Giant Path Mips · Cỡ M/L 53-61CM, Phantom Green"]);
+  const item = page.locator(".order-goods").getByRole("listitem").filter({ has: page.getByRole("link", { name: "Giant Path Mips", exact: true }) });
+  await expect(item).toHaveCount(1);
+  await expect(item.getByText("Cỡ M/L 53-61CM, Phantom Green", { exact: true })).toBeVisible();
+  await expect(item.getByText("Số lượng 1", { exact: true })).toBeVisible();
   const after = await (await page.request.get(`/api${path}`)).json();
   expect(after).toMatchObject({ total_minor: before.total_minor, refunds: [] });
   expect(after.aftercare.return_units).toHaveLength(1);

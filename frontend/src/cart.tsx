@@ -396,7 +396,7 @@ export function CartPage({ locale, currency }: Display) {
   if (empty) return <section className="cart-page cart-empty" ref={page} tabIndex={-1}>
     <Nothing next={<><Button render={<Link to="/bikes" />}>{vi ? "Xem xe đạp" : "Shop bikes"}</Button>
       <Link to="/riding-gear">{vi ? "Xem đồ đi xe" : "Shop riding gear"}</Link></>}>
-      {text.empty}
+      <span role="heading" aria-level={1}>{text.empty}</span>
     </Nothing>
   </section>;
   return <section className="cart-page">
