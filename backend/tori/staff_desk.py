@@ -659,6 +659,7 @@ def order_detail(
                         OrderHistory.operation.like("deliver:%"),
                     ),
                     OrderHistory.details.has_key("amount_minor"),
+                    *([Store.id == store_id] if store_id is not None else []),
                 )
                 .order_by(OrderHistory.recorded_at.desc(), OrderHistory.id.desc())
             ).first()

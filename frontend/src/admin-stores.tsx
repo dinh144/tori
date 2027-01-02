@@ -17,8 +17,9 @@ export function AdminStores({ locale, editable }: { locale: Locale; editable: bo
   async function save(store: Store, form: HTMLFormElement) {
     setBusy(store.id); setMessage(null);
     const fields = new FormData(form);
+    const mapUrl = String(fields.get("map_url") ?? "").trim();
     try {
-      const updated = await request<Store>(`/admin/stores/${store.id}`, { method: "PUT", body: JSON.stringify({ address: fields.get("address"), map_url: fields.get("map_url") || null }) });
+      const updated = await request<Store>(`/admin/stores/${store.id}`, { method: "PUT", body: JSON.stringify({ address: fields.get("address"), map_url: mapUrl || null }) });
       setData(stores.map((item) => item.id === updated.id ? updated : item));
       setMessage({ storeId: store.id, ok: true, text: vi ? "Đã lưu thông tin cửa hàng." : "Store information saved." });
     } catch { setMessage({ storeId: store.id, ok: false, text: vi ? "Không lưu được thông tin cửa hàng." : "Could not save store information." }); }
@@ -27,7 +28,7 @@ export function AdminStores({ locale, editable }: { locale: Locale; editable: bo
   return <>
     <h1>{vi ? "Thông tin cửa hàng" : "Store information"}</h1>
     <p>{vi ? "Quản trị viên có thể cập nhật địa chỉ và liên kết bản đồ. Giờ mở cửa được chỉnh ở Lịch xưởng." : "Administrators can update the address and map link. Opening hours are edited in the Workshop calendar."}</p>
-    {stores.map((store) => <form className="admin-panel" key={store.id} onSubmit={(event) => { event.preventDefault(); if (editable) void save(store, event.currentTarget); }}>
+    {stores.map((store) => <form className="admin-panel" key={store.id} onSubmit={(event) => { event.preventDefault(); if (editable && busy === null) void save(store, event.currentTarget); }}>
       <h2>{vi ? store.name_vi : store.name_en}</h2>
       {message?.storeId === store.id && <p role={message.ok ? "status" : "alert"}>{message.text}</p>}
       {editable ? <>

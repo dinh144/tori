@@ -570,6 +570,7 @@ def test_cash_delivery_policy_and_failed_receipt(
             ).json()
             == returned.json()
         )
+        assert staff.get(f"/api/admin/orders/{order_id}").json()["cash_receipt"] is None
     with Session(database_engine()) as db:
         assert db.scalars(
             select(StockMovement.physical_delta).where(

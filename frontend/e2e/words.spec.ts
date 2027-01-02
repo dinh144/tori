@@ -7,9 +7,10 @@ test.use({ colorScheme: "light", reducedMotion: "reduce" });
 const vietnamese = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i;
 const code = /\b[a-z]+(?:_[a-z]+)+\b/;
 // Names, and words that Vietnamese writes the same way.
-const same = /^(Tori|Email|SKU|TORI10|brake-tune|https?:\/\/\S+|[\w.]+\.(com|vn)|Giant [\w ]+ \(\d{4}\))$/;
+const same = /^(Tori|Email|SKU|TORI10|brake-tune|[\w.]+\.(com|vn)|Giant [\w ]+ \(\d{4}\))$/;
 // The name of the language, and a town, stand in English sentences too.
 const names = /Tiếng Việt|Cần Thơ/g;
+const fixedWords = new Set(["https://maps.google.com/..."]);
 
 const shop = ["/", "/bikes", "/bikes/giant-escape-disc-2", "/bikes/trek-marlin-6-gen-3", "/bikes/trek-precaliber-20-7-speed", "/bikes/brompton-c-line-4-speed",
   "/compare?bike=giant-escape-disc-2&bike=trek-marlin-6-gen-3", "/riding-gear", "/parts-tools", "/gear/bell-sidetrack-2", "/fit", "/bench", "/cart", "/checkout",
@@ -93,7 +94,7 @@ async function check(page: Page, path: string) {
   const vi = await words(page, path, "vi");
   const isFact = await read();
   expect.soft(en.filter((text) => vietnamese.test(text.replace(names, "")) && !isWritten(text)), "Vietnamese on the English page").toEqual([]);
-  expect.soft(vi.filter((text) => en.includes(text) && /[a-z]{3}/i.test(text) && !isFact(text)), "the same words on both pages").toEqual([]);
+  expect.soft(vi.filter((text) => en.includes(text) && /[a-z]{3}/i.test(text) && !fixedWords.has(text) && !isFact(text)), "the same words on both pages").toEqual([]);
   expect.soft([...en, ...vi].filter((text) => code.test(text)), "codes").toEqual([]);
 }
 

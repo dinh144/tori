@@ -1,9 +1,17 @@
 import os
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
-from pydantic import AnyHttpUrl, BaseModel, Field, StringConstraints, UrlConstraints
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    Field,
+    StringConstraints,
+    UrlConstraints,
+    field_validator,
+)
 from sqlalchemy import (
     ColumnElement,
     and_,
@@ -73,8 +81,25 @@ class DeskStore(BaseModel):
 
 
 class StoreDetailsUpdate(BaseModel):
-    address: str = Field(min_length=1, max_length=500)
+    address: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
     map_url: Annotated[AnyHttpUrl, UrlConstraints(max_length=2000)] | None = None
+
+    @field_validator("map_url")
+    @classmethod
+    def allowed_map_url(cls, value: AnyHttpUrl | None) -> AnyHttpUrl | None:
+        if value is None:
+            return None
+        parsed = urlsplit(str(value))
+        host = (parsed.hostname or "").lower()
+        allowed = parsed.scheme == "https" and (
+            host in {"maps.app.goo.gl", "maps.google.com", "www.openstreetmap.org"}
+            or (host == "www.google.com" and parsed.path.startswith("/maps/"))
+        )
+        if not allowed:
+            raise ValueError("Map link must point to a supported map service")
+        return value
 
 
 # Below what the column holds: goods sold before can always come back.
@@ -121,10 +146,7 @@ def update_store(
             "address": store.address,
             "map_url": store.map_url,
         }
-        address = data.address.strip()
-        if not address:
-            raise HTTPException(422, detail={"code": "invalid_address"})
-        store.address = address
+        store.address = data.address
         store.map_url = str(data.map_url) if data.map_url else None
         audit_change(
             db,

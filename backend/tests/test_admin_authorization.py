@@ -6,6 +6,7 @@ import test_checkout
 import test_counter
 import test_rewards
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_abuse_limits import at, book, open_days, visitor
 from test_admin import png
@@ -22,7 +23,7 @@ from test_warranty_photos import ask
 
 from tori.db import database_engine
 from tori.main import app
-from tori.models import Store
+from tori.models import AdminAuditEvent, Store
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
@@ -86,12 +87,22 @@ def test_admin_authorization(
             headers=headers,
             json={
                 "address": "  1 Main Street  ",
-                "map_url": "https://example.com/store",
+                "map_url": "https://maps.google.com/store",
             },
         )
         assert updated.status_code == 200, updated.text
         assert updated.json()["address"] == "1 Main Street"
-        assert updated.json()["map_url"] == "https://example.com/store"
+        assert updated.json()["map_url"] == "https://maps.google.com/store"
+        with Session(database_engine()) as db:
+            assert (
+                db.scalar(
+                    select(AdminAuditEvent.id).where(
+                        AdminAuditEvent.action == "store.update",
+                        AdminAuditEvent.subject_id == str(store),
+                    )
+                )
+                is not None
+            )
         assert (
             admin.put(
                 f"/api/admin/stores/{store}",
@@ -111,6 +122,19 @@ def test_admin_authorization(
             ).status_code
             == 422
         )
+        for map_url in (
+            "http://maps.google.com/store",
+            "https://example.com/store",
+            "javascript:alert(1)",
+        ):
+            assert (
+                admin.put(
+                    f"/api/admin/stores/{store}",
+                    headers=headers,
+                    json={"address": "1 Main Street", "map_url": map_url},
+                ).status_code
+                == 422
+            )
         assert (
             admin.put(
                 "/api/admin/stores/2147483648",
