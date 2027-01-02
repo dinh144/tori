@@ -184,6 +184,7 @@ for (const locale of ["vi", "en"] as const) test(`counter payment layout and cas
   const amount = cart.getByText(vi ? /^500\.000\s*₫$/ : /^₫\s*500,000$/);
   for (const width of phone ? [390] : [1024, 1440]) {
     await page.setViewportSize({ width, height: phone ? 844 : 900 });
+    await cart.locator(".counter-ticket").evaluate((ticket) => { ticket.scrollTop = 0; });
     const [scanBox, lineBox, cashBox] = await Promise.all([scan.boundingBox(), cart.getByRole("combobox").first().boundingBox(), cash.boundingBox()]);
     expect(lineBox!.y).toBeGreaterThan(scanBox!.y);
     expect(cashBox!.y).toBeGreaterThan(lineBox!.y);

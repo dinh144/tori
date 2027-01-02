@@ -51,7 +51,7 @@ test("staff take the cash of a finished repair once, an admin refunds it, and it
   await till(page, false);
   await page.goto("/admin/workshop/assessments");
   await page.getByRole("radio", { name: "Đã kiểm tra" }).or(page.getByRole("tab", { name: "Đã kiểm tra" })).click();
-  const row = page.getByRole("button", { name: `repair-${test.info().project.name}@example.test` });
+  const row = page.getByRole("button", { name: new RegExp(`repair-${test.info().project.name}@example\\.test`) });
   await expect(row).toContainText("Chưa thu");
   // The words stay whole on a narrow screen.
   expect(await row.getByText("Chưa thu", { exact: true }).evaluate((label) => label.getClientRects().length)).toBe(1);
@@ -87,7 +87,9 @@ test("staff take the cash of a finished repair once, an admin refunds it, and it
   await question.getByRole("button", { name: "Thu tiền" }).dblclick();
   await expect(page.getByRole("heading", { name: "Đã thu tiền sửa xe" })).toBeFocused();
   await expect(page.getByText("Tiền thối lại 165.000 ₫")).toBeVisible();
+  await page.getByRole("button", { name: "Về danh sách lịch hẹn" }).click();
   await expect(row).toContainText("Đã thu");
+  await row.click();
   expect(sent).toHaveLength(1);
   await expect(page.getByText("Ghi nhầm? Hãy báo quản trị viên để hoàn tiền.")).toBeVisible();
   await looks(page, "staff-paid");
@@ -138,6 +140,7 @@ test("staff take the cash of a finished repair once, an admin refunds it, and it
   await take.click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Thu tiền" }).click();
   await expect(page.getByRole("heading", { name: "Đã thu tiền sửa xe" })).toBeFocused();
+  await page.getByRole("button", { name: "Về danh sách lịch hẹn" }).click();
   await expect(row).toContainText("Đã thu");
   await till(page, false);
 });
@@ -199,9 +202,11 @@ for (const [locale, title, sentence] of [
     await expect(staff.getByText(sentence)).toHaveCount(1);
     await staff.waitForLoadState("networkidle");
     await expect(staff.getByRole("button", { name: /Thu tiền|Take payment/ })).toHaveCount(0);
-    const row = staff.getByRole("button", { name: `khach-cu-${test.info().project.name}@example.test` });
+    await staff.getByRole("button", { name: locale === "vi" ? "Về danh sách lịch hẹn" : "Back to visits" }).click();
+    const row = staff.getByRole("button", { name: new RegExp(`khach-cu-${test.info().project.name}@example\\.test`) });
     await expect(row).toBeVisible();
     await expect(row).not.toContainText(/Chưa thu|Đã thu|Not paid|· Paid/);
+    await row.click();
     await looks(staff, `staff-old-${locale}`);
   });
 }

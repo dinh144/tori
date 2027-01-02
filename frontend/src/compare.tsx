@@ -114,7 +114,10 @@ export function Comparison({ locale, currency }: Display) {
     {catalogue.status === "loading" && <div role="status">{vi ? "Đang tải danh sách xe…" : "Loading bikes…"}<Skeleton className="loading-row" /></div>}
     {catalogue.status === "error" && <div className="error-state">
       <p role="alert">{vi ? "Không tải được danh sách xe." : "Couldn’t load bikes."}</p>
-      <Button onClick={() => retryCatalogue((value) => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>
+      <div className="toolbar">
+        <Button onClick={() => retryCatalogue((value) => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>
+        <Link className="link" to="/">{vi ? "Về trang chủ" : "Go to the home page"}</Link>
+      </div>
     </div>}
     {fallback && <p>{vi ? "Chưa có giá USD. Giá hiển thị bằng VND." : "USD unavailable. Prices shown in VND."}</p>}
     {!slugs.length && catalogue.status === "ready" && (cards.length < 2 ? <div>

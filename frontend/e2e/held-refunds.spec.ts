@@ -151,5 +151,9 @@ test("store staff see neither the page nor its link", async ({ page }) => {
 
 test("two held refunds of one amount are told apart by their order", async ({ page }) => {
   await open(page, { rows: [refused, refund("e", "f", 14_790_000, "refund_refused", true)] });
-  for (const order of ["b0000000", "f0000000"]) await expect(page.getByRole("region", { name: new RegExp(`14\\.790\\.000.*${order}`) })).toHaveCount(1);
+  for (const order of ["B0000000", "F0000000"]) {
+    const card = page.getByRole("region", { name: new RegExp(`14\\.790\\.000.*${order}`) });
+    await expect(card).toHaveCount(1);
+    await expect(card.getByRole("link", { name: order })).toBeVisible();
+  }
 });

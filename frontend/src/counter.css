@@ -12,7 +12,8 @@
 .counter-desk { display: grid; align-items: start; gap: var(--space-16); }
 .counter-desk > * { min-width: 0; }
 .counter-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .5rem; }
-.counter-field > button { min-height: 2.75rem; }
+.counter-field > button, .counter-field input { min-height: 2.75rem; }
+.counter-field > label { margin-block-end: 0; }
 .counter-field > [role="alert"] { grid-column: 1 / -1; }
 .counter-search, .counter-basket { padding: var(--space-16); border: 1px solid var(--line); }
 .counter-search .counter-field { margin: 0; }
@@ -62,6 +63,8 @@
 }
 @media (min-width: 60rem) and (min-height: 40rem) {
   .counter-basket { position: sticky; top: var(--space-16); max-height: calc(100dvh - 2 * var(--space-16)); }
+  /* Leave room for the staff header, counter heading and store controls on first paint. */
+  .desk-body .counter-basket { max-height: calc(100dvh - 15rem); }
   .counter-ticket { overflow-y: auto; }
 }
 @media (min-width: 75rem) {

@@ -150,9 +150,10 @@ test("while bank transfer is off no page speaks of it", async ({ page }) => {
   await bank(page, "off");
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
   for (const path of ["/terms", "/returns", "/privacy"]) {
-    const asked = page.waitForResponse("**/api/checkout/payment-methods");
+    // Terms and privacy use the payment methods setting. Returns has no conditional payment copy.
+    const asked = path === "/returns" ? undefined : page.waitForResponse("**/api/checkout/payment-methods");
     await page.goto(path);
-    await asked;
+    if (asked) expect((await (await asked).json()).bank_transfer).toBe(false);
     await expect(page.getByRole("article")).toContainText("Stripe");
     await expect(page.getByRole("article")).not.toContainText(/bank transfer|VietQR|SePay/i);
   }

@@ -13,7 +13,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
     await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
     const requestedStores: (string | null)[] = [];
-    await page.route(/\/api\/admin\/reconciliation\?/, (route) => {
+    await page.route((url) => url.pathname === "/api/admin/reconciliation", (route) => {
       const query = new URL(route.request().url()).searchParams;
       requestedStores.push(query.get("store_id"));
       const scoped = query.get("period") === "12w" && query.get("store_id") === "1" && query.get("demo") === "false";
@@ -68,7 +68,10 @@ for (const role of ["customer", "staff"]) {
       return route.fulfill({ status: 403 });
     });
     await page.goto("/admin/reconciliation");
-    await expect(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: role === "customer" ? "Khu vực dành cho nhân viên" : "Bạn không có quyền truy cập" })).toBeVisible();
+    if (role === "customer") {
+      await expect(page.getByRole("link", { name: "Về tài khoản" })).toHaveAttribute("href", "/account");
+    }
     await expect(page.getByRole("heading", { name: "Đối soát thanh toán" })).toHaveCount(0);
     expect(requested).toBe(false);
   });

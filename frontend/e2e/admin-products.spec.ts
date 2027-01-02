@@ -176,6 +176,7 @@ test("a product goes from a draft to an order, a new price and the archive", asy
 
   await live.getByRole("link", { name: "Nhập kho" }).click();
   await page.getByLabel("Cửa hàng").selectOption({ label: "Thành phố Hồ Chí Minh" });
+  await page.getByRole("button", { name: "Nhập lô mới" }).click();
   const receive = page.locator("form").filter({ has: page.getByLabel("Lô hàng") });
   await receive.getByLabel("SKU").fill(sku);
   await receive.getByLabel("Lô hàng").fill("L1");

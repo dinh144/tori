@@ -192,7 +192,8 @@ for (const scheme of ["light", "dark"] as const) {
       const address = page.getByRole("textbox", { name: "Đường dẫn", exact: true });
       await page.getByRole("button", { name: "Lưu bản nháp" }).click();
       await expect(address).toBeFocused();
-      await expect(page.getByText("Nhập đường dẫn bài viết.")).toBeVisible();
+      await expect(page.getByRole("main").getByText("Nhập đường dẫn bài viết.", { exact: true })).toBeVisible();
+      await expect(address).toHaveAccessibleDescription(/Nhập đường dẫn bài viết\./);
       await address.fill(slug);
       await page.getByLabel("Tiêu đề", { exact: true }).fill(content.vi.title);
       await page.getByLabel("Mô tả", { exact: true }).fill(content.vi.description);
@@ -207,7 +208,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.getByLabel("Description", { exact: true }).fill(content.en.description);
       await page.getByLabel("Body", { exact: true }).fill(content.en.body);
       await page.getByRole("button", { name: "Lưu bản nháp" }).click();
-      await expect(page.getByRole("status")).toHaveText("Đã lưu bản nháp.");
+      await expect(page.getByRole("main").getByRole("status")).toHaveText("Đã lưu bản nháp.");
       await expect(publish).toBeEnabled();
       await screenshot(page, info, "admin-editor");
       await publish.click();
@@ -218,7 +219,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Lưu trữ", exact: true }).click();
       await screenshot(page, info, "admin-editor-archive");
       await page.getByRole("alertdialog").getByRole("button", { name: "Lưu trữ" }).click();
-      await expect(page.getByRole("status")).toHaveText("Đã lưu trữ");
+      await expect(page.getByRole("main").getByRole("status")).toHaveText("Đã lưu trữ");
       await expect(page.getByRole("button", { name: "Lưu bản nháp" })).toHaveCount(0);
     });
 
