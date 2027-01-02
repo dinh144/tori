@@ -9,7 +9,7 @@ import { pathTitle, shopDescription, tabTitle, usePageTitle } from "./page-title
 import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
-import { ProductShape } from "./states";
+import { PageHeader, ProductShape } from "./states";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
 import "./assistant.css";
 import { PartViewer } from "./handover";
@@ -133,7 +133,7 @@ const transitionName = (slug: string) => "bike-" + encodeURIComponent(slug).repl
 
 function Missing({ locale, children }: { locale: Locale; children: string }) {
   usePageTitle(children);
-  return <><h1>{children}</h1><p><Link className="button" to="/bikes">{messages[locale].all}</Link></p></>;
+  return <PageHeader title={children} action={<Button render={<Link to="/bikes" />}>{messages[locale].all}</Button>} />;
 }
 
 function BikePage({ locale, currency }: Display) {
@@ -235,32 +235,38 @@ function App() {
   }, [locale]);
   if (admin) return <Look locale={locale} dark={dark}><PageBoundary locale={locale} path={pathname}><Admin locale={locale} setLocale={setLocale} dark={dark} setDark={setDark} /></PageBoundary></Look>;
 
+  const preferences = <>
+    <label className="language">
+      <span className="language-code" aria-hidden="true">{locale.toUpperCase()}</span>
+      <span className="preference-name" aria-hidden="true">{copy.language}</span>
+      <NativeSelect aria-label={copy.language} value={locale} onChange={(event) => setLocale(event.target.value === "en" ? "en" : "vi")}>
+        <NativeSelectOption lang="vi" value="vi">Tiếng Việt · VND</NativeSelectOption>
+        <NativeSelectOption lang="en" value="en">English · USD</NativeSelectOption>
+      </NativeSelect>
+    </label>
+    <label className="theme">
+      <Switch className="hint" aria-label={copy.dark} checked={dark} onCheckedChange={setDark} />
+      <span className="preference-name" aria-hidden="true">{copy.dark}</span>
+    </label>
+  </>;
+
   return (
     <Look locale={locale} dark={dark}>
       <a className="skip-link" href="#main">{locale === "vi" ? "Tới nội dung" : "Skip to content"}</a>
-      {!embeddedSupport && <header className="site-header">
+      {!embeddedSupport && <NoticeBell locale={locale}>{(bell, menuItem) => <header className="site-header">
         <BrandLink to="/" />
         <ShopMenu locale={locale} />
         <div className="settings">
-          <label className="language">
-            <span aria-hidden="true">{locale.toUpperCase()}</span>
-            <NativeSelect aria-label={copy.language} value={locale} onChange={(event) => setLocale(event.target.value === "en" ? "en" : "vi")}>
-              <NativeSelectOption lang="vi" value="vi">Tiếng Việt · VND</NativeSelectOption>
-              <NativeSelectOption lang="en" value="en">English · USD</NativeSelectOption>
-            </NativeSelect>
-          </label>
-          <label className="theme">
-            <Switch className="hint" aria-label={copy.dark} checked={dark} onCheckedChange={setDark} />
-            <span className="sr-only">{copy.dark}</span>
-          </label>
+          <div className="desktop-preferences">{preferences}</div>
           <NavLink to="/account">{locale === "vi" ? "Tài khoản" : "Account"}</NavLink>
           <SearchBar locale={locale} scanLabel={locale === "vi" ? "Quét nhãn" : "Scan a label"} />
-          <NoticeBell locale={locale} />
+          <ChatDock locale={locale} />
+          {bell}
           <SoundToggle locale={locale} on={sound} />
           <CartTray locale={locale} currency={currency} />
-          <PhoneMenu locale={locale} sound={sound} />
+          <PhoneMenu locale={locale} sound={sound} preferences={preferences} notices={menuItem} />
         </div>
-      </header>}
+      </header>}</NoticeBell>}
       <main id="main" tabIndex={-1}>
         <PageBoundary locale={locale} path={pathname}><Routes>
           <Route index element={<Home locale={locale} currency={currency} />} />
@@ -304,7 +310,6 @@ function App() {
         </Routes></PageBoundary>
       </main>
       {!embeddedSupport && <SiteFooter locale={locale} />}
-      <ChatDock locale={locale} />
     </Look>
   );
 }

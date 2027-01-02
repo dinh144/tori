@@ -1,12 +1,11 @@
-import { Bell, BellOff, BellRing } from "lucide-react";
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { createPortal } from "react-dom";
+import { BellOff, BellRing } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Link, useNavigate } from "react-router";
 import { orderCode } from "./api";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { request, RequestError } from "./staff-request";
-import "./notices.css";
+import { ErrorState, Nothing } from "./states";
 
 type Notice = { id: string; kind: string; reference: string | null; created_at: string; read: boolean };
 export type Notices = { unread: number; items: Notice[] } | null;
@@ -112,72 +111,74 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
-/** The bell of a signed-in customer; guests and staff get nothing. */
-export function CustomerBell({ locale, data, setData, cancel, load }: {
-  locale: Locale; data: NonNullable<Notices>; setData: Dispatch<SetStateAction<Notices>>; cancel: () => void; load: () => void;
+/** The customer inbox, opened in the page flow below the shop bar. */
+export function CustomerNotices({ locale, data, setData, cancel, close, load, loadFailed, loading }: {
+  locale: Locale; data: Notices; setData: Dispatch<SetStateAction<Notices>>; cancel: () => void;
+  close: (restore?: boolean) => void; load: () => void; loadFailed: boolean; loading: boolean;
 }) {
   const vi = locale === "vi";
   const navigate = useNavigate();
-  const [fresh, setFresh] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
-  const [openCount, setOpenCount] = useState(0);
-  const panel = useRef<HTMLDivElement>(null);
+  const [reading, setReading] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
-
   const label = vi ? "Thông báo" : "Notifications";
+  useLayoutEffect(() => { title.current?.focus(); }, []);
 
-  function read(ids: string[]) {
-    if (!ids.length) return;
+  function read(ids: string[], destination?: string) {
+    if (!ids.length || reading) {
+      if (destination) close(false);
+      return;
+    }
     setFailed(false);
-    // An answer on its way was asked before this and would bring the count back.
-    cancel();
-    setData((now) => now && { unread: now.items.filter((one) => !one.read && !ids.includes(one.id)).length, items: now.items.map((one) => ids.includes(one.id) ? { ...one, read: true } : one) });
-    request("/me/notices/read", { method: "POST", body: JSON.stringify({ ids }) }).catch((failure: unknown) => {
-      if (failure instanceof RequestError && failure.status === 401) {
-        panel.current?.hidePopover();
+    if (!destination) setReading(true);
+    request("/me/notices/read", { method: "POST", body: JSON.stringify({ ids }) }).then(() => {
+      if (!destination) cancel();
+      setData((now) => {
+        if (!now) return now;
+        const items = now.items.map((one) => ids.includes(one.id) ? { ...one, read: true } : one);
+        return { unread: items.filter((one) => !one.read).length, items };
+      });
+    }).catch((failure: unknown) => {
+      if (failure instanceof RequestError && (failure.status === 401 || failure.status === 403)) {
+        close(false);
         setData(null);
-        void navigate("/account/login");
-      } else {
+        if (!destination) void navigate("/account/login");
+      } else if (!destination) {
         setFailed(true);
-        load();
       }
-    });
+    }).finally(() => setReading(false));
+    if (destination) close(false);
   }
 
-  return <>
-    <button type="button" className="bell" popoverTarget="notices" aria-label={data.unread ? `${label}, ${data.unread} ${vi ? "chưa đọc" : "unread"}` : label}>
-      <Bell aria-hidden="true" />
-      {!!data.unread && <span aria-hidden="true">{data.unread}</span>}
-    </button>
-    {createPortal(<div ref={panel} id="notices" popover="auto" className="notices" role="dialog" aria-labelledby="notices-title"
-      // Opening the list reads it; what was new stays marked until the list is closed.
-      onToggle={(event) => {
-        if (event.newState !== "open") return setFresh([]);
-        setOpenCount((count) => count + 1);
-        const ids = data.items.filter((one) => !one.read).map((one) => one.id);
-        setFresh(ids);
-        read(ids);
-        title.current?.focus();
-      }}>
+  return <div role="dialog" aria-labelledby="notices-title" onKeyDown={(event) => {
+    if (event.key === "Escape") { event.preventDefault(); close(); }
+  }}>
+    <div className="notices-heading">
       <h2 id="notices-title" ref={title} tabIndex={-1}>{label}</h2>
-      {failed && <p role="alert">{vi ? "Chưa đánh dấu được là đã đọc. Hãy thử lại." : "Could not mark as read. Try again."}</p>}
-      <div className="toolbar">
-        {!!data.items.length && <Button variant="outline" onClick={() => { setFresh([]); read(data.items.map((one) => one.id)); title.current?.focus(); }}>{vi ? "Đánh dấu đã đọc tất cả" : "Mark all as read"}</Button>}
-        {openCount > 0 && <PushToggle key={openCount} locale={locale} />}
-        <Button variant="outline" onClick={() => panel.current?.hidePopover()}>{vi ? "Đóng" : "Close"}</Button>
-      </div>
-      {data.items.length ? <ul>
+      <Button variant="ghost" onClick={() => close()}>{vi ? "Đóng" : "Close"}</Button>
+    </div>
+    {loadFailed ? <ErrorState title={vi ? "Không tải được thông báo." : "Couldn’t load notifications."}
+      action={<Button variant="outline" disabled={loading} onClick={load}>{vi ? "Thử lại" : "Try again"}</Button>} />
+      : data?.items.length ? <ul>
         {data.items.map((one) => {
           const words = kinds[one.kind] ?? unknown;
-          const isNew = fresh.includes(one.id) || !one.read;
+          const isNew = !one.read;
+          const destination = words.path(one.reference ?? "");
           return <li key={one.id} data-new={isNew || undefined}>
-            <Link to={words.path(one.reference ?? "")} onClick={() => { panel.current?.hidePopover(); read([one.id]); }}>
-              {words[locale](orderCode(one.reference ?? ""))}{isNew && <span className="sr-only">{vi ? " (mới)" : " (new)"}</span>}
+            <Link to={destination} onClick={() => read(isNew ? [one.id] : [], destination)}>
+              {words[locale](orderCode(one.reference ?? ""))}{isNew && <span className="notices-new">{vi ? " (mới)" : " (new)"}</span>}
             </Link>
             <small>{new Date(one.created_at).toLocaleString(vi ? "vi-VN" : "en-US", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" })}</small>
           </li>;
         })}
-      </ul> : <p>{vi ? "Chưa có thông báo." : "No notifications yet."}</p>}
-    </div>, document.body)}
-  </>;
+      </ul> : <Nothing>{vi ? "Chưa có thông báo." : "No notifications yet."}</Nothing>}
+    {data && <div className="toolbar">
+      {!!data.unread && <Button variant="outline" disabled={reading}
+        onClick={() => read(data.items.filter((one) => !one.read).map((one) => one.id))}>
+        {vi ? "Đánh dấu đã đọc tất cả" : "Mark all as read"}
+      </Button>}
+      <PushToggle locale={locale} />
+    </div>}
+    {failed && <p role="alert">{vi ? "Chưa đánh dấu được là đã đọc. Hãy thử lại." : "Could not mark as read. Try again."}</p>}
+  </div>;
 }

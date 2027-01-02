@@ -8,7 +8,7 @@ import { usePageTitle } from "./page-title";
 import { ProductTile } from "./product-list";
 import { RateCredit } from "./rate-credit";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { CardShapes, Loading, Nothing } from "./states";
+import { CardShapes, ErrorState, Loading, Nothing, PageHeader } from "./states";
 
 type Favourites = { cards: ProductCard[]; gone: { slug: string; name: string }[] };
 
@@ -43,11 +43,12 @@ export function FavouritesPage({ locale, currency }: Display) {
   </>;
 
   return <>
-    <h1 ref={heading} tabIndex={-1}>{title}</h1>
-    {error ? <p role="alert">{vi ? "Không tải được danh sách. Hãy tải lại trang." : "Could not load the list. Reload the page."}</p>
+    <PageHeader title={title} headingRef={heading} />
+    {error ? <ErrorState title={vi ? "Không tải được danh sách." : "Couldn’t load favourites."}
+      action={<Button onClick={() => setVersion((current) => current + 1)}>{vi ? "Thử lại" : "Try again"}</Button>} />
       : data === undefined ? <Loading locale={locale}><CardShapes count={4} /></Loading>
       : data === null ? <p className="notice" data-tone="info"><Link to="/account/login" state={{ next: "/favourites" }}>{vi ? "Đăng nhập tài khoản khách hàng để xem sản phẩm đã lưu" : "Sign in with a customer account to see what you saved"}</Link></p>
-      : !data.cards.length && !data.gone.length ? <Nothing next={<Link to="/bikes">{vi ? "Xem xe đạp" : "Shop bikes"}</Link>}>{vi ? "Bạn chưa lưu sản phẩm nào." : "You have not saved anything yet."}</Nothing>
+      : !data.cards.length && !data.gone.length ? <Nothing next={<Button render={<Link to="/bikes" />}>{vi ? "Xem xe đạp" : "Shop bikes"}</Button>}>{vi ? "Bạn chưa lưu sản phẩm nào." : "You have not saved anything yet."}</Nothing>
       : <>
         {!!data.cards.length && <ul className="shop-list" aria-label={title}>
           {data.cards.map((card) => <li key={card.slug}>

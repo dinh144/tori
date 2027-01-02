@@ -14,8 +14,8 @@ const plain = {
 };
 const field = {
   height: "auto",
-  minHeight: "3.25rem",
-  padding: ".7rem 1.25rem",
+  minHeight: "var(--control-height)",
+  padding: ".45rem 1rem",
   fontSize: "inherit",
   lineHeight: "inherit",
   color: "var(--text)",
@@ -67,22 +67,22 @@ export const theme = {
       "--font-size-sm": ".875rem",
       "--font-size-base": "1rem",
       "--font-size-lg": "1.2rem",
-      "--text-body-leading": "1.55",
+      "--text-body-leading": "1.5",
       "--text-label-leading": "1.55",
       "--radius-inner": ".6rem",
       "--radius-element": "999px",
       "--radius-container": "1.75rem",
       "--radius-full": "999px",
-      // 44 px is the smallest target on a phone.
-      "--size-element-sm": "2.75rem",
-      "--size-element-md": "2.75rem",
-      "--size-element-lg": "3.25rem",
+      // The shared control height follows the shop breakpoint.
+      "--size-element-sm": "var(--control-height)",
+      "--size-element-md": "var(--control-height)",
+      "--size-element-lg": "var(--control-height)",
     },
     components: {
       button: {
         base: {
           height: "auto",
-          minHeight: "2.75rem",
+          minHeight: "var(--control-height)",
           padding: ".5rem 1.1rem",
           fontSize: "inherit",
           lineHeight: "inherit",
@@ -92,8 +92,8 @@ export const theme = {
           borderStyle: "solid",
         },
         "variant:default": {
-          minHeight: "3.25rem",
-          padding: ".7rem 1.6rem",
+          minHeight: "var(--control-height)",
+          padding: ".45rem 1.25rem",
           color: "var(--primary-foreground)",
           backgroundColor: "var(--primary)",
           borderColor: "var(--primary)",
@@ -102,7 +102,9 @@ export const theme = {
           [idle]: disabled,
         },
         "variant:outline": plain,
-        "variant:link": plain,
+        "variant:link": { ...plain, backgroundColor: "transparent", borderColor: "transparent", paddingInline: "0", ":hover": { textDecoration: "underline" } },
+        "variant:ghost": { ...plain, backgroundColor: "transparent", borderColor: "transparent", ":hover": { backgroundColor: "var(--stage)" } },
+        "variant:destructive": { ...plain, color: "var(--color-on-error)", backgroundColor: "var(--destructive)", borderColor: "var(--destructive)" },
       },
       "text-input": { base: field },
       selector: { base: field },

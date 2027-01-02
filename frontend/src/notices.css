@@ -1,10 +1,12 @@
-.settings .bell { position: relative; }
-.site-header { anchor-name: --notices-header; }
-.bell > span { position: absolute; top: .1rem; right: 0; min-width: 1.15rem; padding-inline: .25rem; border-radius: 1rem; color: var(--on-inverse); background: var(--inverse); font-size: .7rem; font-weight: 700; line-height: 1.15rem; text-align: center; }
-.notices { --notices-top: 5rem; inset: var(--notices-top) var(--edge) .5rem auto; top: max(.5rem, calc(anchor(--notices-header bottom, var(--notices-top)) + .5rem)); width: min(26rem, 100% - 2 * var(--edge)); height: fit-content; max-height: calc(100dvh - var(--notices-top) - .5rem); max-height: stretch; margin: 0; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
-@media (max-width: 43.75em) { .notices { --notices-top: 6rem; } }
-.notices h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
-.notices ul { margin: .5rem 0 0; padding: 0; list-style: none; }
-.notices li { display: grid; padding-block: .6rem; border-top: 1px solid var(--line); }
+.bell { position: relative; }
+.bell svg { width: 22px; height: 22px; }
+.bell > span { min-width: 1.15rem; padding-inline: .25rem; border-radius: 1rem; color: var(--on-inverse); background: var(--inverse); font-size: .7rem; font-weight: 700; line-height: 1.15rem; text-align: center; }
+.settings > .bell > span { position: absolute; top: .1rem; right: 0; }
+.notices { width: min(26rem, calc(100% - 32px)); margin: 8px max(16px, calc((100% - 1200px) / 2)) 0 auto; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
+.notices-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.notices h2 { margin: 0; font-size: var(--h-2); }
+.notices ul { margin: 8px 0; padding: 0; list-style: none; }
+.notices li { display: grid; padding-block: 12px; border-top: 1px solid var(--line); }
 .notices li[data-new] { font-weight: 600; }
-.notices small { color: var(--muted); font-weight: 400; }
+.notices small, .notices-new { color: var(--muted); font-size: var(--small); font-weight: 400; }
+.notices .nothing { padding: 12px 0; }

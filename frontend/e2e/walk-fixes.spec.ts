@@ -360,12 +360,7 @@ test("the review step asks a guest for no points and keeps the chat bird off its
   await expect(page.locator(".checkout-totals")).toBeVisible();
   await expect(page.getByText("Hãy đăng nhập nếu bạn muốn trả tiền khi nhận hàng.")).toBeVisible();
   expect(refused).toEqual([]);
-  if (page.viewportSize()!.width <= 720) {
-    // It stands in the empty end of the footer, so no scrolling brings it over any words.
-    const top = await page.locator(".chat-open").evaluate((bird) => bird.getBoundingClientRect().top + scrollY);
-    const end = await page.locator(".site-footer > :last-child").evaluate((words) => words.getBoundingClientRect().bottom + scrollY);
-    expect(top).toBeGreaterThan(end);
-  }
+  await expect(page.locator(".site-header .chat-open")).toBeVisible();
   await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
   expect(await underBird(page)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("review-end.png"), fullPage: true });
@@ -431,10 +426,10 @@ test("the phone purchase details and checkout errors are clear of overlays", asy
   const buy = page.locator(".product-buy");
   await expect(buy).toHaveCSS("position", "static");
   await expect(page.locator(".product-deal").filter({ hasText: "Đổi ý" })).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(page.locator(".chat-open")).toHaveCSS("position", "absolute");
+  await expect(page.locator(".site-header .chat-open")).toBeVisible();
   await expect(page.getByText("Nhựa polycarbonate và xốp EPS", { exact: true })).toBeVisible();
   await page.goto("/checkout");
-  await expect(page.locator(".chat-open")).toHaveCSS("position", "absolute");
+  await expect(page.locator(".site-header .chat-open")).toBeVisible();
 });
 
 test("the home bike's overview shows short Vietnamese specifications", async ({ page }) => {

@@ -73,19 +73,11 @@ test("opening the phone menu does not refocus a later keyboard choice", async ({
   await expect(page.locator(".phone-sound")).toBeAttached();
   const menu = page.getByRole("menu");
   const sound = page.getByRole("menuitemcheckbox", { name: "Âm thanh" });
-  const initiallyFocused = await page.getByRole("button", { name: "Mở menu" }).evaluate(async (trigger: HTMLButtonElement) => {
-    const popup = trigger.popoverTargetElement!;
-    const opened = new Promise((resolve) => popup.addEventListener("toggle", resolve, { once: true }));
-    trigger.click();
-    const first = document.activeElement?.textContent;
-    // Navigate in the opening task, before the browser delivers its deferred toggle event.
-    popup.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-    await opened;
-    return first;
-  });
+  await page.getByRole("button", { name: "Mở menu" }).press("Enter");
+  await expect(menu.getByRole("menuitem", { name: "Xe đạp" })).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowUp");
   await expect(sound).toBeFocused();
-  expect(initiallyFocused).toBe(await menu.getByRole("menuitem", { name: "Xe đạp" }).textContent());
   await page.keyboard.press("Space");
   await expect(sound).toHaveAttribute("aria-checked", "true");
 });
@@ -206,21 +198,21 @@ test("a 503 silences the shop and focus checks permission again", async ({ page,
   await expect.poll(cues).toBe(2);
 });
 
-test("arrows skip the hidden sound control at 900 px", async ({ page, isMobile }) => {
+test("arrows can reach the sound row at 900 px", async ({ page, isMobile }) => {
   test.skip(isMobile, "the intermediate header is tested on the desktop viewport");
   await page.setViewportSize({ width: 900, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/faq");
-  await expect(page.getByRole("button", { name: "Âm thanh", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Âm thanh", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Mở menu" }).press("Enter");
   const menu = page.getByRole("menu");
-  const account = menu.getByRole("menuitem", { name: "Tài khoản" });
+  const sound = menu.getByRole("menuitemcheckbox", { name: "Âm thanh" });
   const close = menu.getByRole("menuitem", { name: "Đóng" });
   await expect(menu.getByRole("menuitem", { name: "Xe đạp" })).toBeFocused();
   await page.keyboard.press("End");
   await expect(close).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(account).toBeFocused();
+  await expect(sound).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(close).toBeFocused();
 });

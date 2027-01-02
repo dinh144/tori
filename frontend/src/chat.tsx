@@ -384,7 +384,7 @@ function watchWidth(changed: () => void) {
   return () => query.removeEventListener("change", changed);
 }
 
-/** The bird in the corner of every shop page. Its panel stays open while browsing. */
+/** The bird in the shop header. Its panel stays open while browsing. */
 export function ChatDock({ locale }: { locale: Locale }) {
   const copy = words[locale];
   const { open, setOpen } = useChat();

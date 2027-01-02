@@ -5,8 +5,8 @@ import { Link, type LinkProps } from "react-router"
 
 type ButtonProps = Omit<React.ComponentProps<"button">, "type"> & {
   type?: "button" | "submit" | "reset"
-  /** `default` is the main action. The others share one plain look. */
-  variant?: "default" | "outline" | "secondary" | "ghost" | "link"
+  /** `default` is the main action. Use outline for secondary actions and ghost or link for utilities. */
+  variant?: "default" | "outline" | "secondary" | "ghost" | "link" | "destructive"
   size?: "default" | "xs" | "sm" | "lg" | "icon" | "icon-xs" | "icon-sm" | "icon-lg"
   /** A router link, or another element, to draw as this button. */
   render?: React.ReactElement
@@ -41,7 +41,7 @@ function Button({ variant = "default", size = "default", render, loading, disabl
     <AstryxButton
       data-slot="button"
       // The theme chooses the look by this name.
-      data-variant={variant === "ghost" || variant === "secondary" ? "outline" : variant}
+      data-variant={variant === "secondary" ? "outline" : variant}
       {...props}
       {...link}
       ref={merged}

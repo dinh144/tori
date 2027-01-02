@@ -5,11 +5,11 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Skeleton } from "./components/ui/skeleton";
 import { Switch } from "./components/ui/switch";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "./components/ui/table";
+import { RecordList, RecordCell, TableBody, TableFooter, TableHead, TableHeader, TableRow } from "./components/ui/table";
 import { lazyPage } from "./lazy-page";
 import { kinds, LoadStatus } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { Loading, Nothing } from "./states";
+import { Loading, Nothing, PageHeader } from "./states";
 import { ViewTabs } from "./view-tabs";
 import "./staff-revenue.css";
 
@@ -99,20 +99,22 @@ function MoneyTable({ locale, title, first, rows, total, currency, shares }: {
 }) {
   const vi = locale === "vi";
   const money = moneyIn(currency, locale);
+  const taken = vi ? "Đã thu" : "Taken";
+  const refunded = vi ? "Đã hoàn" : "Refunded";
   const id = `revenue-${currency}-${rows[0]?.key}`;
   const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
   return <section><h3 id={id}>{title}</h3>
-    <Table className="revenue-table" aria-labelledby={id}>
-      <TableHeader><TableRow><TableHead>{first}</TableHead><TableHead>{vi ? "Đã thu" : "Taken"}</TableHead><TableHead>{vi ? "Đã hoàn" : "Refunded"}</TableHead></TableRow></TableHeader>
-      <TableBody>{rows.map((row) => {
+    <RecordList className="revenue-table" aria-labelledby={id}>
+      <TableHeader role="rowgroup"><TableRow role="row"><TableHead>{first}</TableHead><TableHead>{taken}</TableHead><TableHead>{refunded}</TableHead></TableRow></TableHeader>
+      <TableBody role="rowgroup">{rows.map((row) => {
         const share = shares && total.captured_sales_minor > 0 ? row.captured_sales_minor / total.captured_sales_minor : undefined;
-        return <TableRow key={row.key}>
-          <TableHead scope="row">{row.name}{share !== undefined && <> <small>{percent.format(share)}</small><span className="revenue-share" style={{ width: `${share * 100}%` }} /></>}</TableHead>
-          <TableCell>{money(row.captured_sales_minor)}</TableCell><TableCell>{money(row.settled_sale_refunds_minor)}</TableCell>
+        return <TableRow role="row" key={row.key}>
+          <TableHead role="rowheader" scope="row">{row.name}{share !== undefined && <> <small>{percent.format(share)}</small><span className="revenue-share" style={{ width: `${share * 100}%` }} /></>}</TableHead>
+          <RecordCell label={taken}>{money(row.captured_sales_minor)}</RecordCell><RecordCell label={refunded}>{money(row.settled_sale_refunds_minor)}</RecordCell>
         </TableRow>;
       })}</TableBody>
-      <TableFooter><TableRow><TableHead scope="row">{vi ? "Tổng" : "Total"}</TableHead><TableCell>{money(total.captured_sales_minor)}</TableCell><TableCell>{money(total.settled_sale_refunds_minor)}</TableCell></TableRow></TableFooter>
-    </Table>
+      <TableFooter role="rowgroup"><TableRow role="row"><TableHead role="rowheader" scope="row">{vi ? "Tổng" : "Total"}</TableHead><RecordCell label={taken}>{money(total.captured_sales_minor)}</RecordCell><RecordCell label={refunded}>{money(total.settled_sale_refunds_minor)}</RecordCell></TableRow></TableFooter>
+    </RecordList>
   </section>;
 }
 
@@ -165,8 +167,8 @@ export function StaffRevenue({ locale }: { locale: Locale }) {
   // Kept while another period loads, so that the switch stays where it is.
   if (data && data.has_demo !== hasDemo) setHasDemo(data.has_demo);
   const full = (first: string, last: string) => dayRange(first, last, locale, { dateStyle: "medium" });
-  return <><h1>{vi ? "Doanh thu" : "Revenue"}</h1>
-    <p>{vi ? "Tiền mặt tính vào ngày trao hàng, thẻ vào ngày đặt hàng, tiền hoàn vào ngày trả lại khách." : "Cash counts on the day of handover, a card on the day of the order, a refund on the day it was paid back."}</p>
+  return <><PageHeader title={vi ? "Doanh thu" : "Revenue"}
+    description={vi ? "Tiền mặt tính vào ngày trao hàng, thẻ vào ngày đặt hàng, tiền hoàn vào ngày trả lại khách." : "Cash counts on the day of handover, a card on the day of the order, a refund on the day it was paid back."} />
     {hasDemo && <div className="toolbar revenue-demo"><label><Switch checked={demo} onCheckedChange={setDemo} /> {vi ? "Tính cả đơn mẫu" : "Include demo orders"}</label>{demo && <Badge variant="outline" className="desk-data-note">{vi ? "Có dữ liệu mẫu" : "Includes demo data"}</Badge>}</div>}
     <ViewTabs label={vi ? "Kỳ" : "Period"} value={period} choose={setPeriod} views={[["30d", vi ? "30 ngày" : "30 days"], ["12w", vi ? "12 tuần" : "12 weeks"], ["6m", vi ? "6 tháng" : "6 months"]]}>
       {!data ? <><LoadStatus locale={locale} error={error} />{error && <Button variant="outline" disabled={refreshing} onClick={() => setTries(tries + 1)}>{vi ? "Thử lại" : "Try again"}</Button>}</> : <>
