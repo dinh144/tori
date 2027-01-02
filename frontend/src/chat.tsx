@@ -299,7 +299,9 @@ function useChatState() {
       deleting.current?.abort();
       deleting.current = null;
       clearLocal();
-      setClearing(sessionStorage.getItem(clearPending) ? "failed" : undefined);
+      // A deletion that failed belongs to the person before.
+      sessionStorage.removeItem(clearPending);
+      setClearing(undefined);
       return;
     }
     if (controller.current || confirming || deleting.current) return;

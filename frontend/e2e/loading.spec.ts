@@ -179,3 +179,15 @@ for (const [colorScheme, language, line, other] of [["light", "vi", "Đang tải
     expect(await page.locator("body").evaluate(colours)).toEqual(first);
   });
 }
+
+test("reviews and the condition of a pre-owned bike say when their files are gone", async ({ page }) => {
+  await page.route(/\/assets\/(reviews|pre-owned-panel)-[^/]+\.js$/, (route) => route.fulfill({ status: 404, body: "" }));
+  await page.route("**/api/bikes/specialized-sirrus-x-2-0?*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pre_owned: { unit_code: "USED-1" } } });
+  });
+  await page.goto("/bikes/specialized-sirrus-x-2-0");
+  for (const text of ["Không tải được đánh giá của khách hàng.", "Không tải được tình trạng của xe cũ này."]) {
+    await expect(page.getByRole("alert").filter({ hasText: text }).getByRole("button", { name: "Tải lại trang" })).toBeVisible();
+  }
+});

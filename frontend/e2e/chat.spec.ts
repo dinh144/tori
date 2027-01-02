@@ -202,12 +202,19 @@ test("signing out takes the conversation away", async ({ page }) => {
   await hear("text", "Đơn gần nhất của bạn đang chờ.");
   await hear("done", done);
   await expect(page.getByText("Đơn gần nhất của bạn đang chờ.")).toHaveCount(2); // On the page, and read aloud.
+  // A deletion that failed must not block the next person.
+  await page.route("**/api/chat/history", (route) => route.fulfill({ status: 503 }));
+  await page.getByRole("button", { name: "Chat mới" }).press("Enter");
+  await expect(page.getByText("Không thể xóa lịch sử trò chuyện.")).toBeVisible();
   await page.getByRole("button", { name: "Đóng khung chat" }).press("Enter");
   await page.unroute("**/api/me");
   await page.getByRole("button", { name: "Đăng xuất" }).press("Enter");
   await expect(page).toHaveURL(/\/account\/login$/);
   await open(page).press("Enter");
   await expect(page.getByText("Đơn gần nhất của bạn đang chờ.")).toHaveCount(0);
+  await expect(page.getByText("Không thể xóa lịch sử trò chuyện.")).toHaveCount(0);
+  await field(page).fill("Xe đạp");
+  await expect(page.getByRole("button", { name: "Gửi câu hỏi" })).toBeEnabled();
 });
 
 test("a comparison lists the parts that buyers compare, once the words are there", async ({ page }, info) => {

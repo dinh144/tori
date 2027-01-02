@@ -128,3 +128,17 @@ test("the staff menu keeps the focus after a page is chosen", async ({ page, bas
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(isMobile ? menu : link).toBeFocused();
 });
+
+test("the phone menu closes when Back opens another page", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Only a phone has the menu");
+  await page.goto("/stores");
+  await page.getByRole("contentinfo").getByRole("link", { name: "Bình chọn" }).click();
+  await expect(page).toHaveURL(/\/launch$/);
+  const menu = page.getByRole("button", { name: "Mở menu" });
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/stores$/);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
+});

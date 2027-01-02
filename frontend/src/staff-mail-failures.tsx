@@ -20,6 +20,7 @@ const kinds: Record<string, [string, string]> = {
   notify_not_delivered: ["Đơn hàng không giao được", "Undelivered order"],
   notify_warranty: ["Phản hồi bảo hành", "Warranty response"],
   remind_test_ride: ["Nhắc lịch thử xe", "Test ride reminder"],
+  remind_workshop: ["Nhắc lịch xưởng", "Workshop reminder"],
   notify_back_in_stock: ["Hàng đã có lại", "Back in stock"],
   notify_ride: ["Cập nhật chuyến đạp chung", "Group ride update"],
 };

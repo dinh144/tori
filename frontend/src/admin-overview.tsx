@@ -16,6 +16,17 @@ export function pickupsToday(queue: Queue) {
   return new Set(queue.items.filter(item => item.step === "collect" && item.due_at && date.format(new Date(item.due_at)) === queue.day).map(item => item.order_id)).size;
 }
 
+type Stock = { items: unknown[]; low_threshold: number };
+/** Sold-out goods need attention too; the server lists them apart, at most 50 of each. */
+export function lowStock(low: Stock | undefined, soldOut: Stock | undefined, vi: boolean) {
+  return {
+    name: low?.low_threshold === 0 ? vi ? "Đã hết hàng · Mức sắp hết: Chưa bật" : "Sold out · Low level: Off" : vi ? "Sắp hết hoặc đã hết hàng" : "Low or sold out",
+    level: low?.items.length ? "low" : "zero",
+    n: low && soldOut && low.items.length + soldOut.items.length,
+    more: low?.items.length === 50 || soldOut?.items.length === 50,
+  };
+}
+
 export function AdminOverview({ locale, admin }: { locale: Locale; admin: boolean }) {
   const vi = locale === "vi";
   const [selected, select] = useState(0);
@@ -25,19 +36,21 @@ export function AdminOverview({ locale, admin }: { locale: Locale; admin: boolea
   const returns = useAdminData<unknown[]>("/admin/returns?offset=0");
   const community = useAdminData<{ questions: { answer: unknown; hidden: boolean }[] }>("/staff/community");
   const pickups = useAdminData<Queue>(store ? "/admin/pickup-queue/" + store.id : null);
-  const stock = useAdminData<{ items: unknown[]; low_threshold: number }>(store ? "/admin/stock-balances/" + store.id + "?level=low" : null);
+  const low = useAdminData<Stock>(store ? "/admin/stock-balances/" + store.id + "?level=low" : null);
+  const soldOut = useAdminData<Stock>(store ? "/admin/stock-balances/" + store.id + "?level=zero" : null);
+  const stock = lowStock(low.data, soldOut.data, vi);
   const waiting = community.data?.questions.filter(row => row.answer === null && !row.hidden).length;
   const today = pickups.data && pickupsToday(pickups.data);
   useNavCount("orders", checks.data?.count);
   useNavCount("pickup-queue", today);
   useNavCount("community", waiting);
-  useNavCount("stock", stock.data?.items.length);
+  useNavCount("stock", stock.n);
   useNavCount("returns", returns.data?.length);
   const tasks = [
     { icon: ClipboardCheck, name: vi ? "Đơn cần kiểm tra thanh toán" : "Payments to review", path: "orders?state=payment_review", n: checks.data?.count },
     { icon: ShoppingBag, name: vi ? "Nhận hàng hôm nay" : "Pickups today", path: "pickup-queue?store=" + (store?.id ?? ""), n: today },
-    { icon: Boxes, name: vi ? "Sắp hết hàng" : "Low stock", path: "stock?level=low&store=" + (store?.id ?? ""), n: stock.data?.items.length, limited: true },
-    { icon: RotateCcw, name: vi ? "Đang chờ trả hoặc đổi" : "Open returns", path: "returns", n: returns.data?.length, limited: true },
+    { icon: Boxes, name: stock.name, path: "stock?level=" + stock.level + "&store=" + (store?.id ?? ""), n: stock.n, more: stock.more },
+    { icon: RotateCcw, name: vi ? "Đang chờ trả hoặc đổi" : "Open returns", path: "returns", n: returns.data?.length, more: returns.data?.length === 50 },
     { icon: MessagesSquare, name: vi ? "Câu hỏi chưa trả lời" : "Unanswered questions", path: "community", n: waiting },
   ];
   const active = tasks.filter(({ n }) => n !== undefined && n > 0);
@@ -50,15 +63,15 @@ export function AdminOverview({ locale, admin }: { locale: Locale; admin: boolea
         ? <StoreSelect stores={stores.data} value={store.id} setValue={select} locale={locale} />
         : <span className="desk-data-note">{store[vi ? "name_vi" : "name_en"]}</span>)}
     </div>
-    {!!active.length && <div className="desk-tasks">{active.map(({ icon: Icon, name, path, n, limited }) =>
+    {!!active.length && <div className="desk-tasks">{active.map(({ icon: Icon, name, path, n, more }) =>
       <Link key={name} to={"/admin/" + path}>
         <Icon aria-hidden="true" /><ArrowUpRight aria-hidden="true" />
-        <strong>{n}{limited && n === 50 && "+"}</strong>
+        <strong>{n}{more && "+"}</strong>
         <span>{name}</span>
       </Link>)}</div>}
     {!!quiet.length && <ul className="desk-quiet-tasks">{quiet.map(({ name, path, n }) =>
       <li key={path}><Link to={"/admin/" + path}><span>{name}</span><span>{n ?? "—"}</span></Link></li>)}</ul>}
-    {(checks.error || pickups.error || stock.error || returns.error || community.error || stores.error) && <p role="alert">{vi ? "Không tải được một số số liệu. Mở từng mục để kiểm tra." : "Some counts are unavailable. Open each queue to check."}</p>}
+    {(checks.error || pickups.error || low.error || soldOut.error || returns.error || community.error || stores.error) && <p role="alert">{vi ? "Không tải được một số số liệu. Mở từng mục để kiểm tra." : "Some counts are unavailable. Open each queue to check."}</p>}
     {admin && <Performance locale={locale} />}
   </>;
 }
