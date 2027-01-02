@@ -235,6 +235,7 @@ def test_admin_authorization(
             "PUT users/{user_id}/lock": {**reason, "locked": True},
             "GET revenue": None,
             "GET revenue/report": None,
+            "POST revenue/ask": {"question": "doanh thu"},
             "GET assistant": None,
             "PATCH assistant": {"enabled": False},
             "GET assistant/turns": None,

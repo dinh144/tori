@@ -130,12 +130,22 @@ def test_nothing_personal_is_worked_out_before_the_customer_agrees(
         patch.setattr(suggestions, "past_baskets", forbidden)
         shown = buyer.get(mine).json()
         assert (shown["enabled"], shown["offer"]) == (False, None)
-        quoted, _ = service_quote(buyer, stores[0])
+        quoted, body = service_quote(buyer, stores[0])
         assert quoted["point_offer"] is None
         assert buyer.get("/api/me/home").json()["on"] is False
     with Session(database_engine()) as db:
-        stored = db.scalars(select(Quote).order_by(Quote.expires_at.desc())).first()
-        assert stored is not None and stored.snapshot["quote"]["point_offer"] is None
+        # A fixture quote can sort ahead of the one the checkout API returned.
+        db.add(
+            Quote(
+                checkout_id=UUID(body["checkout_id"]),
+                cart_revision=body["revision"],
+                expires_at=database_time(db) + timedelta(days=1),
+                snapshot={},
+            )
+        )
+        db.flush()
+        stored = db.get_one(Quote, UUID(quoted["quote_id"]))
+        assert stored.snapshot["quote"]["point_offer"] is None
         user = db.get_one(User, buyer_id(sku))
         account = db.get(RewardAccount, user.id)
         assert user.personal_home is False

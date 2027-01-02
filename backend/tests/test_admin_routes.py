@@ -20,6 +20,7 @@ staff_writes_outside_admin = {
 drafts = {
     "/api/admin/products/{slug}/description-draft",
     "/api/admin/products/{slug}/review-summary",
+    "/api/admin/revenue/ask",
 }
 
 
