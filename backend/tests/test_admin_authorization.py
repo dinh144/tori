@@ -83,6 +83,7 @@ def test_admin_authorization(
         original = next(row for row in stores_before.json() if row["id"] == store)
         updated = admin.put(
             f"/api/admin/stores/{store}",
+            headers=headers,
             json={
                 "address": "  1 Main Street  ",
                 "map_url": "https://example.com/store",
@@ -94,6 +95,7 @@ def test_admin_authorization(
         assert (
             admin.put(
                 f"/api/admin/stores/{store}",
+                headers=headers,
                 json={"address": "   ", "map_url": None},
             ).status_code
             == 422
@@ -101,6 +103,7 @@ def test_admin_authorization(
         assert (
             admin.put(
                 f"/api/admin/stores/{store}",
+                headers=headers,
                 json={
                     "address": "1 Main Street",
                     "map_url": "https://example.com/" + "a" * 2000,
@@ -111,6 +114,7 @@ def test_admin_authorization(
         assert (
             admin.put(
                 "/api/admin/stores/2147483648",
+                headers=headers,
                 json={"address": "1 Main Street", "map_url": None},
             ).status_code
             == 404
