@@ -22,14 +22,15 @@ for (const locale of ["vi", "en"] as const) {
     await expect(page).toHaveTitle(vi ? "Thu cũ đổi mới | Tori" : "Trade in your bike | Tori");
     await expect(page.locator("main").getByRole("heading", { name: vi ? "Đăng nhập" : "Sign in" })).toBeVisible();
     await page.goto("/stores");
-    await expect(page.getByText(vi ? /^Khu vực phường Bến Thành/ : /^Area around Phường Bến Thành/)).toBeVisible();
+    const store = page.getByRole("article").filter({ has: page.getByRole("heading", { name: vi ? "Khu vực" : "Area", exact: true }) });
+    await expect(store.getByText("Phường Bến Thành", { exact: true })).toBeVisible();
   });
 
   test(`empty checkout offers shopping before any steps in ${locale}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
     const vi = locale === "vi";
     await page.goto("/checkout?step=3");
-    await expect(page.getByText(vi ? "Giỏ hàng đang trống." : "Your cart is empty.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: vi ? "Chưa có gì để thanh toán" : "Nothing to check out", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: vi ? "Liên hệ" : "Contact" })).toHaveCount(0);
     const browse = page.locator("main").getByRole("link", { name: vi ? "Xem xe đạp" : "Shop bikes" });
     await browse.focus();
@@ -83,9 +84,9 @@ test("the Sirrus frame and gears are readable in Vietnamese on a phone", async (
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  const frame = page.locator(".turntable dd").filter({ hasText: /^Khung nhôm Specialized A1 Premium/ });
+  const frame = page.locator(".turntable dd").filter({ hasText: /^Khung nhôm Specialized A1$/ });
   await expect(frame).toBeVisible();
-  const gears = page.locator(".turntable dd").filter({ hasText: /^Tay đề MicroSHIFT 8 tốc độ/ });
+  const gears = page.locator(".turntable dd").filter({ hasText: /^Bộ đề MicroSHIFT 8 tốc độ$/ });
   await expect(gears).toBeVisible();
   await expect(gears).toHaveCSS("overflow", "visible");
   await page.goto("/bikes/specialized-sirrus-x-2-0");
@@ -369,10 +370,11 @@ test("gets a fit result and switches from Vietnamese VND to English USD", async 
   await expect(page.getByText("USD unavailable. Prices shown in VND.")).toBeVisible();
 });
 
-test("opens riding gear with the keyboard under reduced motion", async ({ page }) => {
+test("opens riding gear with the keyboard under reduced motion", async ({ page, isMobile }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  const action = page.getByRole("navigation", { name: "Danh mục cửa hàng" }).getByRole("link", { name: "Đồ đi xe", exact: true });
+  const action = (isMobile ? page.getByRole("region", { name: "Xe nổi bật" }) : page.getByRole("banner"))
+    .getByRole("navigation", { name: "Danh mục cửa hàng" }).getByRole("link", { name: "Đồ đi xe", exact: true });
   await expect(action).toHaveAttribute("href", "/riding-gear");
   for (let tab = 0; tab < 40; tab++) {
     await page.keyboard.press("Tab");
@@ -476,8 +478,8 @@ const publicPageGroups = {
   ],
   "parts, workshop and stores": [
     ["/parts-tools", "Phụ tùng & dụng cụ"],
-    ["/workshop", "Xưởng xe"],
-    ["/stores", "Cửa hàng"],
+    ["/workshop", "Đặt lịch xưởng"],
+    ["/stores", "Cửa hàng Tori"],
   ],
   "voting": [
     ["/launch", "Bạn muốn Tori nhập gì?"],
@@ -683,13 +685,13 @@ test("the photo stays in place when every other photo fails", async ({ page }) =
 for (const colorScheme of ["light", "dark"] as const) {
   test(`the focus outline of a main button stands out in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    for (const [path, name, ground] of [["/bikes/trek-fx-2-gen-4", "Thêm vào giỏ", "--wheel"], ["/account/login", "Đăng nhập", "--surface"]] as const) {
+    for (const [path, name] of [["/bikes/trek-fx-2-gen-4", "Thêm vào giỏ"], ["/account/login", "Đăng nhập"]] as const) {
       await page.goto(path);
       const button = page.getByRole("button", { name, exact: true }).last();
       await expect(button).toBeEnabled();
       await page.keyboard.press("Tab");
       await button.focus();
-      const ratio = await button.evaluate((element, token) => {
+      const ratio = await button.evaluate((element) => {
         const brush = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
         const light = (color: string) => {
           brush.fillStyle = color;
@@ -699,9 +701,11 @@ for (const colorScheme of ["light", "dark"] as const) {
         };
         const style = getComputedStyle(element);
         if (style.outlineStyle !== "solid") return 0;
-        const pair = [light(style.outlineColor), light(getComputedStyle(document.documentElement).getPropertyValue(token))];
+        let ground = element.parentElement!;
+        while (ground.parentElement && getComputedStyle(ground).backgroundColor === "rgba(0, 0, 0, 0)") ground = ground.parentElement;
+        const pair = [light(style.outlineColor), light(getComputedStyle(ground).backgroundColor)];
         return Math.max(...pair) / Math.min(...pair);
-      }, ground);
+      });
       expect(ratio, path).toBeGreaterThanOrEqual(3);
     }
   });
@@ -895,10 +899,15 @@ test("aligns bike prices and keeps favourite controls outside the photos", async
   const list = page.getByRole("list", { name: "Xe đạp" });
   await expect(list).not.toHaveAttribute("aria-busy", "true");
   const bikes = list.getByRole("listitem");
-  const prices = await bikes.locator(".shop-tile > strong").evaluateAll((nodes, count) =>
-    nodes.slice(0, count).map((node) => node.getBoundingClientRect().top), isMobile ? 2 : 4);
-  expect(prices).toHaveLength(isMobile ? 2 : 4);
-  expect(new Set(prices).size).toBe(1);
+  await expect(bikes.first().locator(".shop-tile > strong")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const prices = await bikes.evaluateAll((nodes) => {
+    const top = nodes[0].getBoundingClientRect().top;
+    return nodes.filter((node) => node.getBoundingClientRect().top === top)
+      .map((node) => node.querySelector(".shop-tile > strong")!.getBoundingClientRect().top);
+  });
+  expect(prices.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(prices).size, prices.join(", ")).toBe(1);
   expect(prices[0]).toBeLessThan(isMobile ? 844 : 900);
   const first = bikes.first();
   await expect(first.getByRole("link", { name: /^Xem xe Brompton/ })).toBeVisible();

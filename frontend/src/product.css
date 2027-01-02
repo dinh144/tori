@@ -13,7 +13,7 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .product-top {
   display: grid;
   gap: var(--space-12);
-  max-width: calc(1200px + 2 * var(--space-16));
+  width: min(100%, calc(1200px + 2 * var(--space-16)));
   margin-inline: auto;
   padding: var(--space-8) var(--space-16) var(--space-24);
 }

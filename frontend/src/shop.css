@@ -86,30 +86,6 @@
 .compare-selectors label { display: grid; gap: .3rem; font-weight: 600; }
 .compare-options { display: flex; flex-wrap: wrap; gap: .4rem 2rem; }
 .compare-pair-link { margin-block: .5rem 1rem; }
-.compare-three { margin-block: .6rem 1.5rem; }
-.compare-three-heading, .compare-three-presets { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
-.compare-three-heading { justify-content: space-between; }
-.compare-three-heading p, .compare-three-controls, .compare-three-source { color: var(--muted); font-size: var(--small); }
-.compare-three-controls { margin-block: .6rem; }
-.compare-three-controls:has(p:empty):not(:has(.compare-three-presets)) { margin-block: 0 .6rem; }
-.compare-three-presets { gap: .5rem; }
-.compare-three-presets button[aria-pressed="true"] { background: var(--chosen); color: var(--on-chosen); }
-.compare-three-presets + p { margin-top: .35rem; }
-.compare-three-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(.45rem, 2vw, 1.1rem); }
-.compare-three-grid article { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--panel); }
-.compare-three-stage { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; background: radial-gradient(ellipse at center, color-mix(in srgb, var(--stage), var(--bench-lit) 30%), var(--stage) 78%); }
-.compare-three-stage img { width: 84%; height: 84%; object-fit: contain; }
-.compare-three-model { position: absolute; inset: 0; visibility: hidden; }
-.compare-three-stage[data-ready] .compare-three-model { visibility: visible; }
-.compare-three-stage[data-ready] { cursor: grab; touch-action: pan-y; }
-.compare-three-stage[data-ready]:active { cursor: grabbing; }
-.compare-three-stage:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
-.compare-three-model .model-canvas { pointer-events: none; }
-.compare-three-note { padding: clamp(.55rem, 2vw, 1.15rem); overflow-wrap: anywhere; }
-.compare-three-note h3 { font-size: clamp(.95rem, 2vw, 1.35rem); }
-.compare-three-note ul { display: grid; gap: .2rem; margin-block: .3rem; padding-inline-start: 1rem; font-size: var(--small); list-style: disc; }
-.compare-three-source { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .6rem; }
-.compare-three-source time { white-space: nowrap; }
 .comparison, .comparison :is(thead, tbody, th, td) { display: block; }
 .comparison { margin-block: .6rem var(--s-4); }
 .comparison thead { position: sticky; top: 0; z-index: 1; background: var(--surface); font-family: var(--display); font-size: clamp(1rem, 1.6vw, 1.35rem); }
