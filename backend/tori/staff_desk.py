@@ -17,7 +17,7 @@ from sqlalchemy import (
     select,
     true,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from tori.accents import fold, folded
@@ -280,21 +280,29 @@ def desk_counter_sale(
     )
 
 
-def shipment_scope(store_id: int) -> ColumnElement[bool]:
+# A store, or the column that holds it.
+StoreId = int | InstrumentedAttribute[int | None]
+
+
+def shipment_scope(store_id: StoreId) -> ColumnElement[bool]:
     return Shipment.store_id == store_id
 
 
-def transfer_scope(store_id: int) -> ColumnElement[bool]:
+def transfer_scope(store_id: StoreId) -> ColumnElement[bool]:
     return or_(
         Transfer.source_store_id == store_id, Transfer.destination_store_id == store_id
     )
 
 
-def unit_scope(store_id: int) -> ColumnElement[bool]:
+def unit_scope(store_id: StoreId) -> ColumnElement[bool]:
     return or_(
-        OrderUnit.shipment_id.in_(select(Shipment.id).where(shipment_scope(store_id))),
+        OrderUnit.shipment_id.in_(
+            select(Shipment.id).where(shipment_scope(store_id)).correlate(User)
+        ),
         OrderUnit.pickup_store_id == store_id,
-        OrderUnit.transfer_id.in_(select(Transfer.id).where(transfer_scope(store_id))),
+        OrderUnit.transfer_id.in_(
+            select(Transfer.id).where(transfer_scope(store_id)).correlate(User)
+        ),
     )
 
 
@@ -327,14 +335,18 @@ def trade_in_scope(store_id: int) -> ColumnElement[bool]:
     )
 
 
-def order_scope(store_id: int) -> ColumnElement[bool]:
+def order_scope(store_id: StoreId) -> ColumnElement[bool]:
+    # Named, because a join condition does not find the users of its query by itself.
     return or_(
         Order.id.in_(
             select(OrderLine.order_id)
             .join(OrderUnit, OrderUnit.line_id == OrderLine.id)
             .where(unit_scope(store_id))
+            .correlate(User)
         ),
-        Order.id.in_(select(Booking.order_id).where(Booking.store_id == store_id)),
+        Order.id.in_(
+            select(Booking.order_id).where(Booking.store_id == store_id).correlate(User)
+        ),
     )
 
 
