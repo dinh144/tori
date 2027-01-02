@@ -7,6 +7,7 @@ import { StockAlertConfirm, StockAlertList } from "./stock-alert";
 import { AccountAddresses } from "./account-addresses";
 import { AssistantMemory } from "./assistant-memory";
 import { clearRecentlyViewed } from "./recently-viewed";
+import { AccountServiceHistory, historyTitle } from "./account-service-history";
 import { AccountSecurity } from "./account-security";
 import { orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
@@ -445,6 +446,7 @@ function AccountHome({ locale }: { locale: Locale }) {
     {profile && <><p>{profile.email}</p><p>{copy.logoutHelp}</p><Button variant="outline" onClick={() => void logout()}>{copy.logout}</Button></>}
     {profile && profile.role !== "customer" && <Link to="/admin">{locale === "vi" ? "Mở trang quản lý" : "Open the staff pages"}</Link>}
     {profile && profile.role === "customer" && <Link to="/account/addresses">{locale === "vi" ? "Sổ địa chỉ" : "Address book"}</Link>}
+    {profile?.role === "customer" && <Link to="/account/service-history">{historyTitle[locale]}</Link>}
     {profile && <Link to="/account/security">{locale === "vi" ? "Bảo mật và dữ liệu" : "Security and data"}</Link>}
     <Link to="/me/bikes">{locale === "vi" ? "Xe của tôi" : "My bikes"}</Link>
     {profile && profile.role === "customer" && <Link to="/favourites">{locale === "vi" ? "Sản phẩm yêu thích" : "Favourites"}</Link>}
@@ -517,6 +519,7 @@ export function Account({ locale }: { locale: Locale }) {
   if (location.pathname === "/account/stock-alert") return <StockAlertConfirm key={location.key} locale={locale} />;
   if (location.pathname === "/account/staff-invite") return <Suspense fallback={<Loading locale={locale} />}><StaffInvite key={location.key} locale={locale} /></Suspense>;
   if (location.pathname === "/account/addresses") return <AccountAddresses locale={locale} />;
+  if (location.pathname === "/account/service-history") return <AccountServiceHistory locale={locale} />;
   if (location.pathname === "/account/security") return <AccountSecurity locale={locale} />;
   const mode = modes.find((entry) => location.pathname === `/account/${entry}`);
   return mode ? <AccountForm key={location.key} locale={locale} mode={mode} /> : <AccountHome locale={locale} />;

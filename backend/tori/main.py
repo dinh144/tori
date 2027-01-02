@@ -82,6 +82,7 @@ from tori.search_misses import drop_old_misses
 from tori.search_misses import router as search_misses_router
 from tori.sepay import fetch_missed
 from tori.sepay import router as sepay_router
+from tori.service_history import router as service_history_router
 from tori.setups import router as setups_router
 from tori.size_exchange import expire_exchanges
 from tori.staff_ai import router as staff_ai_router
@@ -210,6 +211,7 @@ app.include_router(after_sale_router, prefix="/api")
 app.include_router(pre_owned_router, prefix="/api")
 app.include_router(workshop_advice_router, prefix="/api")
 app.include_router(maintenance_router, prefix="/api")
+app.include_router(service_history_router, prefix="/api")
 app.include_router(demand_forecast_router, prefix="/api")
 app.include_router(suggestions_router, prefix="/api")
 
