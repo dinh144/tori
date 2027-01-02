@@ -55,9 +55,13 @@ for (const [path, locale] of ["/bikes", "/riding-gear", "/parts-tools"].flatMap(
     const filters = page.locator(".list-filters-wide");
     await expect(filters).toHaveAttribute("data-loading");
     await page.evaluate(() => document.fonts.ready);
+    // The filters of the gear lists stand beside the products: there the products must not move.
+    const gear = path !== "/bikes";
     const height = async (width: number) => {
       await page.setViewportSize({ width, height: 900 });
-      return filters.evaluate((node) => Math.round(node.getBoundingClientRect().height));
+      return gear
+        ? page.locator(".gear-results .shop-list").evaluate((node) => Math.round(node.getBoundingClientRect().top + scrollY))
+        : filters.evaluate((node) => Math.round(node.getBoundingClientRect().height));
     };
     const widths = [1440, 1120, 900, 761];
     const kept = new Map<number, number>();

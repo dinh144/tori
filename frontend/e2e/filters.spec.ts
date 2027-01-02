@@ -54,7 +54,7 @@ test("with a colour filter a card shows the photo of that colour when there is o
 
 test("brand and colour work with a search, a sort order and the gear lists", async ({ page, isMobile }) => {
   await page.goto("/search?q=giant&colour=black&sort=price_asc");
-  await expect(count(page)).toHaveText(/^\d+ sản phẩm$/);
+  await expect(count(page)).toHaveText(/^\d+ kết quả$/);
   const found = Number.parseInt((await count(page).textContent())!, 10);
   const prices = (await page.locator(".shop-tile strong").allTextContents()).map((text) => Number(text.replace(/\D/g, ""))).filter(Boolean);
   expect(prices.length).toBeGreaterThan(2);

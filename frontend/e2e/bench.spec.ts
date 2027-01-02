@@ -283,8 +283,8 @@ for (const colorScheme of ["light", "dark"] as const) {
         await expect(page.locator(".site-header .bird-toggle")).toBeHidden();
         await page.setViewportSize({ width: 360, height: 844 });
         await menu.click();
-        // Eight pages and the close button.
-        await expect(page.getByRole("menuitem")).toHaveCount(9);
+        // Ten pages and the close button.
+        await expect(page.getByRole("menuitem")).toHaveCount(11);
         await expect(page.getByRole("menuitem").last()).toHaveText(language === "vi" ? "Đóng" : "Close");
         await expect(page.getByRole("menuitem", { name: language === "vi" ? "Tài khoản" : "Account" })).toHaveAttribute("href", "/account");
         const popup = await page.getByRole("menu").boundingBox();

@@ -141,6 +141,16 @@ test("an unknown product leads on to both gear pages", async ({ page }) => {
   await expect(main.getByRole("link", { name: "Phụ tùng & dụng cụ" })).toHaveAttribute("href", "/parts-tools");
 });
 
+test("an unknown page leads home or to the product search", async ({ page }) => {
+  await page.goto("/no-such-page");
+  const main = page.locator("main");
+  await expect(main.getByRole("link", { name: "Về trang chủ" })).toHaveAttribute("href", "/");
+  await main.getByRole("button", { name: "Tìm sản phẩm" }).press("Enter");
+  await expect(page.getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(main.getByRole("button", { name: "Tìm sản phẩm" })).toBeFocused();
+});
+
 test("an unknown bike leads back to the list", async ({ page }) => {
   await page.goto("/bikes/no-such-bike");
   await expect(page.getByRole("heading", { name: "Không tìm thấy xe." })).toBeVisible();
@@ -409,11 +419,11 @@ test("the phone cart drawer gives the cart link primary styling", async ({ page,
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("bike-only search uses the category and bike stock count", async ({ page }) => {
+test("bike-only search uses the product type and bike stock count", async ({ page }) => {
   await page.goto("/search?q=marlin");
-  await expect(page.getByRole("status").filter({ hasText: /\d+ xe/ })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /\d+ kết quả/ })).toBeVisible();
   const bike = page.getByRole("link", { name: /Marlin 6/ }).first();
-  await expect(bike).toContainText("Địa hình");
+  await expect(bike).toContainText("Xe đạp");
   await expect(bike).toContainText(/Còn \d+ xe/);
 });
 
