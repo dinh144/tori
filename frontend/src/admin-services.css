@@ -1,0 +1,8 @@
+.service-form-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8) var(--space-16); margin-bottom: var(--space-16); }
+.service-form-head h2 { margin: 0; }
+.service-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); align-items: start; gap: var(--space-16); margin-bottom: var(--space-16); }
+.service-fields label { display: grid; gap: var(--space-4); margin: 0; font-size: .9rem; }
+.service-fields input:not([type="checkbox"]) { width: 100%; }
+.service-fields .notice { margin: var(--space-8) 0 0; }
+.service-fields small { display: block; margin-top: var(--space-4); color: var(--muted); font-size: .875rem; }
+.service-fields .service-open { display: flex; align-items: center; gap: var(--space-8); min-height: 2.75rem; }

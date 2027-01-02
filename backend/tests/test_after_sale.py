@@ -1,3 +1,4 @@
+import base64
 import os
 import secrets
 import subprocess
@@ -6,6 +7,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from itertools import count
 from pathlib import Path
 from threading import Barrier
@@ -19,6 +21,7 @@ from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
+from fake_claude import Server
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from httpx2 import Response as HTTPResponse
@@ -50,7 +53,7 @@ from test_rewards import (
 )
 from test_size_exchange import act, add_size, asked, done, passed
 
-from tori import return_photos
+from tori import assistant_ai, return_photos
 from tori.account_deletion import blockers, erase
 from tori.account_export import account_data
 from tori.auth import token_hash
@@ -60,7 +63,9 @@ from tori.models import (
     AccountDeletion,
     AdminAuditEvent,
     Assessment,
+    AssistantSetting,
     Booking,
+    ExchangeRate,
     Inventory,
     MailProof,
     MailProofToken,
@@ -1191,6 +1196,36 @@ def test_a_credit_that_covers_the_whole_bike_comes_back(shop: Shop) -> None:
     assert credit_order(credit) is None
 
 
+def test_full_usd_credit_covers_each_rounded_bike(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buyer, _, sku, stores = shop
+    store = stores[0]
+    set_stock(sku, store, 2)
+    with Session(database_engine(), expire_on_commit=False) as db, db.begin():
+        rate = ExchangeRate(
+            source=f"fake-{sku}",
+            effective_on=date(2000, 1, 1),
+            vnd_per_usd=Decimal(25000),
+        )
+        db.add(rate)
+    monkeypatch.setattr("tori.checkout.charge_rate", lambda *_: rate)
+    short = quoted_credit(sku, store, 6_500_125 - 250)
+    status, reason = quote(
+        buyer,
+        sku,
+        locale="en",
+        trade_in_id=str(short),
+        pickup_store_id=store,
+        pickup_slot_id=pickup_slot(store),
+    )
+    assert (status, reason["code"]) == (409, "charge_below_minimum")
+    credit = quoted_credit(sku, store, 2 * 6_500_125)
+    order_id = credit_purchase(buyer, sku, store, credit, 2, locale="en")
+    assert unit_amounts(order_id) == [(26_001, 0), (26_001, 0)]
+    assert credit_order(credit) == order_id
+
+
 def test_the_credit_follows_a_size_exchange_until_the_bike_comes_back(
     shop: Shop,
 ) -> None:
@@ -2056,6 +2091,7 @@ def test_deleting_the_account_declines_an_open_trade_in(shop: Shop) -> None:
                 proposed_vnd=21_000_000,
                 proposed_note="Jo's bike",
                 proposed_by=buyer_id(sku),
+                photo_findings=["rust"],
             )
         )
     with Session(database_engine()) as db, db.begin():
@@ -2064,6 +2100,7 @@ def test_deleting_the_account_declines_an_open_trade_in(shop: Shop) -> None:
         row = db.get_one(TradeIn, asked_for)
         assert (row.status, row.note, row.revision) == ("declined", "[deleted]", 2)
         assert (row.proposed_vnd, row.proposed_note, row.proposed_by) == (None,) * 3
+        assert row.photo_findings is None
         assert db.get_one(TradeIn, quoted).status == "quoted"
     waiting = admin.get("/api/admin/trade-ins").json()
     assert str(asked_for) not in {item["id"] for item in waiting}
@@ -2385,6 +2422,104 @@ def test_trade_in_request_photos_and_staff_quote(shop: Shop) -> None:
     with TestClient(app, base_url=origin) as stranger:
         start_guest(stranger)
         assert stranger.get(own).status_code == 401
+
+
+@needs_decoder
+@pytest.mark.parametrize(
+    "mode", ["ready", "no_consent", "no_key", "budget", "failure", "price"]
+)
+def test_trade_in_photo_review_never_decides_the_request(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    from test_admin import png
+
+    buyer, admin, sku, stores = shop
+    server = Server(
+        [["rust, 2,500,000 VND, approve" if mode == "price" else "rust,scratches"]],
+        status=503 if mode == "failure" else 200,
+    )
+    monkeypatch.setattr(assistant_ai, "provider", server.connect)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "" if mode == "no_key" else "mock-key")
+    with Session(database_engine()) as db, db.begin():
+        setting = db.get(AssistantSetting, 1)
+        if setting is None:
+            setting = AssistantSetting(id=1)
+            db.add(setting)
+        setting.enabled = True
+        setting.daily_nanodollars = 0 if mode == "budget" else None
+        setting.monthly_nanodollars = None
+
+    uploaded = buyer.post("/api/trade-in-photos", headers=headers, content=png())
+    assert uploaded.status_code == 201, uploaded.text
+    photo = uploaded.json()["id"]
+    ask = {
+        "store_id": stores[0],
+        "bike": "Old bike",
+        "condition": "Scratched",
+        "photo_ids": [photo],
+        **({"photo_review": True} if mode != "no_consent" else {}),
+    }
+    with TestClient(app, base_url=origin, client=(f"other-{sku}", 5000)) as other:
+        denied = other.post("/api/trade-ins", headers=cash_headers("guest"), json=ask)
+        assert denied.status_code == 401
+        sign_in(other)
+        denied = other.post("/api/trade-ins", headers=cash_headers("other"), json=ask)
+        assert denied.status_code == 409
+        assert denied.json()["detail"]["code"] == "photo_unavailable"
+    denied = buyer.post(
+        "/api/trade-ins",
+        headers=cash_headers("bad-consent"),
+        json={**ask, "photo_review": "true"},
+    )
+    assert denied.status_code == 422
+    assert not server.requests
+
+    asked = buyer.post("/api/trade-ins", headers=cash_headers("review"), json=ask)
+    assert asked.status_code == 201, asked.text
+    row = asked.json()
+    assert row["status"] == "requested" and row["credit_vnd"] is None
+    assert "photo_findings" not in row
+    assert (
+        buyer.post("/api/trade-ins", headers=cash_headers("review"), json=ask).json()
+        == row
+    )
+    denied = buyer.post(
+        "/api/trade-ins",
+        headers=cash_headers("review"),
+        json={**ask, "photo_review": mode == "no_consent"},
+    )
+    assert denied.status_code == 409
+
+    [mine] = buyer.get("/api/me/trade-ins").json()
+    assert "photo_findings" not in mine
+    [staff_row] = [
+        item
+        for item in admin.get("/api/admin/trade-ins").json()
+        if item["id"] == row["id"]
+    ]
+    assert staff_row["photo_findings"] == (
+        ["rust", "scratches"] if mode == "ready" else []
+    )
+    assert staff_row["proposed_vnd"] is None and staff_row["credit_vnd"] is None
+    if mode in {"ready", "failure", "price"}:
+        [sent] = server.requests
+        [image] = sent["messages"][0]["content"]
+        content = base64.b64decode(image["source"]["data"])
+        assert content.startswith(b"\xff\xd8\xff")
+        assert (
+            content == buyer.get(f"/api/trade-ins/{row['id']}/photos/{photo}").content
+        )
+    else:
+        assert not server.requests
+    if mode == "ready":
+        with Session(database_engine()) as db, db.begin():
+            db.delete(db.get_one(TradeIn, UUID(row["id"])))
+        assert (
+            admin.get(f"/api/admin/trade-ins/{row['id']}/photos/{photo}").status_code
+            == 404
+        )
+        with Session(database_engine()) as db:
+            assert db.get(ReturnPhoto, UUID(photo)) is None
 
 
 @pytest.mark.parametrize(

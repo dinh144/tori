@@ -1,0 +1,100 @@
+.hotspots-page {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+
+.hotspot-scope,
+.hotspot-workspace,
+.hotspot-directory,
+.hotspot-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+}
+
+.hotspot-scope,
+.hotspot-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.hotspot-workspace {
+  margin-block-start: var(--space-16);
+  align-items: start;
+}
+
+@container (min-width: 54rem) {
+  .hotspot-workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-24);
+  }
+}
+
+.hotspots-page :is(fieldset, label, input, select, button, .admin-panel, .catalog-check) {
+  min-inline-size: 0;
+}
+
+.hotspots-page .admin-panel {
+  padding-inline: min(var(--space-24), 8%);
+}
+
+.hotspots-page label:not(.catalog-check) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hotspots-page :is(button, input, select, .catalog-check) {
+  max-inline-size: 100%;
+}
+
+.hotspots-page button {
+  white-space: normal;
+}
+
+.hotspots-page :is(input, select):not([type="checkbox"]) {
+  padding-inline: min(1rem, 8%);
+}
+
+.hotspots-page .catalog-check input {
+  flex: none;
+}
+
+.hotspots-page .service-badge {
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+.hotspot-links {
+  border-block-start: 1px solid var(--line);
+  padding-block: var(--space-4);
+}
+
+.hotspot-part-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-block: var(--space-8);
+}
+
+.hotspot-record {
+  border-block-start: 1px solid var(--line);
+  padding-block: var(--space-12);
+}
+
+.hotspot-record :is(h3, p) {
+  margin: 0 0 var(--space-4);
+}
+
+.hotspot-model {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  max-block-size: min(25rem, 55vh);
+  margin-block-start: var(--space-12);
+  background: var(--stage);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.hotspot-model .model {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+}

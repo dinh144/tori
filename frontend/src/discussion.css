@@ -15,4 +15,3 @@
 .community-form label { display: grid; gap: .25rem; width: 100%; }
 .card .discussion { margin-block: .5rem; }
 .report form { margin-block-start: .5rem; }
-.community-page > :not(h1) + h2 { margin-top: var(--s-3); }

@@ -24,10 +24,12 @@ from tori.models import (
     OrderClaim,
     OrderLine,
     OrderUnit,
+    ProductTranslation,
     ReturnClaim,
     Service,
     SupportThread,
     Transfer,
+    Variant,
     WorkshopDay,
 )
 from tori.rates import database_time, local_time
@@ -130,20 +132,29 @@ def test_open_returns_are_listed_for_the_store_that_takes_them(shop: Shop) -> No
     order_id = bought(shop)
     asked = ask_with_photos(buyer, order_id, [], issue="change_of_mind")
     assert asked.status_code == 201, asked.text
-    with Session(database_engine()) as db:
-        claim = db.scalars(
-            select(ReturnClaim).where(ReturnClaim.order_id == order_id)
+    with Session(database_engine()) as db, db.begin():
+        claim_id = db.scalars(
+            select(ReturnClaim.id).where(ReturnClaim.order_id == order_id)
         ).one()
         name = db.get_one(Order, order_id).snapshot["contact"]["name"]
+        line = db.scalars(select(OrderLine).where(OrderLine.order_id == order_id)).one()
+        line.name = sku
+        product = db.get_one(Variant, line.variant_id).product_id
+        for locale, label in (("vi", "Mũ bảo hiểm"), ("en", "Helmet")):
+            db.merge(
+                ProductTranslation(
+                    product_id=product, locale=locale, name=label, description=""
+                )
+            )
 
-    def listed(client: TestClient) -> list[dict[str, object]]:
+    def listed(client: TestClient, locale: str = "vi") -> list[dict[str, object]]:
         # Other tests leave claims behind, so walk every page.
         seen: list[dict[str, object]] = []
         url = "/api/admin/returns"
-        while page := client.get(f"{url}?offset={len(seen)}").json():
+        while page := client.get(f"{url}?offset={len(seen)}&locale={locale}").json():
             assert isinstance(page, list), page
             seen += page
-        return [row for row in seen if row["id"] == str(claim.id)]
+        return [row for row in seen if row["id"] == str(claim_id)]
 
     with visitor(uuid4().hex) as clerk, visitor(uuid4().hex) as stranger:
         staff_login(clerk, stores[0])
@@ -156,11 +167,13 @@ def test_open_returns_are_listed_for_the_store_that_takes_them(shop: Shop) -> No
             "requested",
         )
         assert row["store_id"] == stores[0]
+        assert row["name"] == "Mũ bảo hiểm"
+        assert listed(clerk, "en")[0]["name"] == "Helmet"
         assert listed(stranger) == []
         assert listed(admin) == [row]
         assert buyer.get("/api/admin/returns").status_code in (401, 403)
         with Session(database_engine()) as db, db.begin():
-            db.get_one(ReturnClaim, claim.id).status = "withdrawn"
+            db.get_one(ReturnClaim, claim_id).status = "withdrawn"
         assert listed(clerk) == []
 
 
@@ -230,7 +243,11 @@ def test_support_threads_name_the_customer_to_the_store_of_the_order(
             staff_login(clerk, stores[0])
             staff_login(stranger, stores[1])
             assert named(clerk) == named(admin) == [(name, str(order_id))] * 2
-            assert named(stranger) == [(None, None)] * 2
+            # The chat of a guest is for the stores of its order only.
+            rows = {row["id"]: row for row in stranger.get(root).json()["threads"]}
+            assert guest_thread not in rows
+            account = rows[threads[1]]
+            assert (account["customer_name"], account["order_id"]) == (None, None)
             # The chat of an account names no order, so the desk says which one it is.
             assert newest(clerk) == [False, True]
         # The customer's own list stays as it was.

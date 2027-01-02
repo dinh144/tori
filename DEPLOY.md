@@ -92,6 +92,21 @@ Máy đã có đơn hàng thì chỉ thêm các bài nhật ký còn thiếu (kh
 docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -m tori.demo --journal-only
 ```
 
+### Dữ liệu mẫu cho xe cũ, lịch đạp và bình chọn / Samples for pre-owned bikes, rides and ballots
+
+Trên máy chủ, sao lưu cơ sở dữ liệu trước, rồi chạy `add` để thêm các mục có nhãn **Mẫu**. Lệnh `status` liệt kê các mục mẫu. Chạy `remove` để xóa các mục chưa được khách sử dụng. Lệnh báo tên các mục được giữ lại vì khách đã dùng: bình chọn, đăng ký, giỏ hàng, mục yêu thích, câu hỏi, giữ chỗ hoặc đơn hàng. Khách mua được xe mẫu như xe cũ khác; đơn đó có trong báo cáo doanh thu.
+
+On the server, back up the database first, then run `add` to publish entries labelled **Sample**. Run `status` to list them. Run `remove` to delete untouched samples. It names the entries it keeps because a customer used them: votes, sign-ups, carts, favourites, questions, reservations or orders. A customer can buy a sample bike like any pre-owned bike, and that order is in the revenue report.
+
+```sh
+cd /srv/tori
+./backup.sh
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -m tori.showcase add
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -m tori.showcase status
+# Khi cần xóa / When ready to remove
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -m tori.showcase remove
+```
+
 Muốn trang trình diễn trông như đã bán được một thời gian (danh sách đơn, lịch xưởng, sổ kho có dữ liệu), chạy thêm lệnh sau, sau lệnh nạp ở trên. Chỉ dùng cho trang trình diễn, không bao giờ cho cửa hàng thật:
 
 ```sh
@@ -134,10 +149,10 @@ Không bao giờ nạp các tệp `frontend/e2e/*.sql`: chúng tạo tài khoả
 **Tài khoản quản trị đầu tiên.** Bật đăng nhập Google ở bước 6, đăng nhập trang một lần bằng tài khoản Google của bạn, rồi chạy (thay email):
 
 ```sh
-docker exec tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE users SET role = '"'admin'"' WHERE email = '"'ban@gmail.com'"' AND email_verified_at IS NOT NULL"'
+docker exec tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE users SET role = '"'admin'"' WHERE email = '"'admin@example.test'"' AND email_verified_at IS NOT NULL"'
 ```
 
-Phải in `UPDATE 1`. Quản trị viên và nhân viên nên đăng nhập bằng Google. Mail của Tori đang vào hộp thư thử Mailtrap, nên ai xem được hộp thư đó cũng đặt lại được mật khẩu của mọi tài khoản. Chỉ trưởng nhóm giữ quyền vào hộp thư.
+Phải in `UPDATE 1`. Quản trị viên và nhân viên nên đăng nhập bằng Google. Người có quyền đọc hộp thư thử Mailtrap có thể dùng liên kết đặt lại mật khẩu được gửi vào đó. Chỉ trưởng nhóm giữ quyền vào hộp thư.
 
 ## 5. Sao lưu hằng đêm và dọn đĩa
 
@@ -164,6 +179,17 @@ ls -t .tori-deploy/backups | head -n 3
 
 ## 6. Bật từng tính năng
 
+### Khóa lưu trữ xác minh hai bước / Two-step storage key
+
+- **Tiếng Việt.** Hệ thống mặc định đóng đăng ký xác minh hai bước. Phát hành bản Android và bản cài đặt quầy có hỗ trợ xác minh hai bước, rồi xác nhận nhân viên đã cập nhật. Sau đó đặt `TORI_TWO_STEP_ENROLLMENT=on` trên mọi bản sao API. Tắt đăng ký vẫn yêu cầu tài khoản đã đăng ký hoàn tất bước xác minh khi đăng nhập.
+- **English.** Two-step enrollment is closed by default. Distribute the Android and counter installers that support two-step verification and confirm staff have updated. Then set `TORI_TWO_STEP_ENROLLMENT=on` on every API replica. Closing enrollment still requires enrolled accounts to complete verification at sign-in.
+
+- **Tiếng Việt.** Chạy `alembic upgrade head` theo quy trình triển khai thông thường. Tạo khóa bằng `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode("ascii"))'` trong môi trường API tin cậy. Đặt `TORI_TWO_STEP_KEY` trong `.env.prod`, dùng cùng một khóa trên mọi bản sao API rồi tạo lại dịch vụ API. Giữ khóa ngoài Git và nhật ký, đồng thời sao lưu riêng với cơ sở dữ liệu. Nếu thiếu khóa, hệ thống ẩn phần thiết lập và tài khoản đã bật xác minh vẫn có thể dùng mã khôi phục. Khôi phục khóa cũ để dùng lại mã từ ứng dụng xác thực. Quản trị viên có thể đặt lại xác minh cho nhân viên trong trang quản lý tài khoản.
+- **English.** Run `alembic upgrade head` through the normal deployment process. Generate a key with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode("ascii"))'` in a trusted API environment. Set `TORI_TWO_STEP_KEY` in `.env.prod`, use the same key on every API replica, then recreate the API service. Keep the key out of Git and logs and back it up separately from the database. If the key is missing, enrollment is hidden and enrolled accounts can still use recovery codes. Restore the original key to resume using authenticator codes. Admins can reset two-step verification for staff from the user management page.
+
+- **Tiếng Việt.** Nếu không còn quản trị viên nào đăng nhập được vì mất thiết bị xác thực và đã dùng hết mã khôi phục, người vận hành máy chủ dùng lại lệnh ở mục **Tài khoản quản trị đầu tiên**. Thay email ví dụ bằng email đã xác minh của một tài khoản khách hàng đang hoạt động do chủ cửa hàng kiểm soát. Khi lệnh báo `UPDATE 1`, đăng nhập lại bằng tài khoản vừa được cấp quyền và kiểm tra trang quản trị. Bật xác minh hai bước cho tài khoản này và cất mã khôi phục riêng với thiết bị xác thực.
+- **English.** If no admin can sign in after losing their authenticator device and using all recovery codes, the server operator can reuse the command in **Tài khoản quản trị đầu tiên** (First admin account). Replace the example email with the verified email of an active customer account controlled by the shop owner. After the command reports `UPDATE 1`, sign in again with the promoted account and open the admin page. Enable two-step verification for that account and store its recovery codes separately from the authenticator device.
+
 The internal CopilotKit chat transport is off by default. Set `TORI_CHAT_RUNTIME=on` (or `off`) in `.env.prod` and recreate only the API from the active release's Compose file with `up -d --no-deps --no-build --pull never api`. If the runtime fails, FastAPI continues the same answer directly without running it twice. The runtime has no published port, no external network, and no enabled telemetry, channels, or inspector. FastAPI admits at most four simultaneous runtime streams, one per visitor address (IPv6 `/64`).
 
 Các công cụ trong khung chat của cửa hàng có công tắc riêng và mặc định tắt. Khi chủ cửa hàng đồng ý, đặt `TORI_CHAT_SHOP_TOOLS=on` cùng với `TORI_CHAT_RUNTIME=on`, rồi tạo lại API như trên. Khi bật, khách có thể chọn ảnh JPEG/PNG (tối đa 4 MiB và 4096 pixel mỗi chiều) và mở các trang cửa hàng mà không thay đổi dữ liệu, với tùy chọn Hoàn tác. API gửi ảnh JPEG đã xóa siêu dữ liệu và thu nhỏ đến nhà cung cấp AI đã cấu hình; Tori không lưu ảnh hoặc cuộc trò chuyện có ảnh vào lịch sử chat. Hai điểm cuối API dùng chung các giới hạn chat và ngân sách mô hình hiện có. Tắt công tắc công cụ chat để trở về khung chat ban đầu.
@@ -174,18 +200,68 @@ Mở `nano .env.prod`, điền dòng cần bật, lưu lại rồi chạy:
 ./deploy.sh "$(head -n 1 .tori-deploy/active)"
 ```
 
-Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hình mới. Chỉ dùng khóa **thử nghiệm** (test, sandbox). Khóa nào trống thì tính năng đó tắt, trang vẫn chạy.
+Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hình mới. Dùng khóa **thử nghiệm** (test, sandbox) cho thanh toán. Cấu hình thư thật nằm bên dưới.
 
 | Tính năng | Điền vào `.env.prod` | Đăng ký ở trang dịch vụ |
 |---|---|---|
 | Thẻ Stripe | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `VITE_STRIPE_PUBLISHABLE_KEY` | Webhook `https://<SITE>/api/webhooks/stripe` |
 | Chuyển khoản VietQR (SePay chế độ thử) | `TORI_BANK_BIN`, `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER`, `SEPAY_WEBHOOK_SECRET`; không bắt buộc: `SEPAY_API_TOKEN`. `TORI_BANK_ACCOUNT` phải là tài khoản ảo của chế độ thử (`SBSEPAY` và 12 ký tự) | Webhook `https://<SITE>/api/webhooks/sepay`, kiểu HMAC-SHA256, JSON |
-| Gửi mail | `MAILTRAP_API_TOKEN`, `MAILTRAP_SANDBOX_ID` | |
+| Hộp thư thử | `MAILTRAP_API_TOKEN`, `MAILTRAP_SANDBOX_ID` | |
 | Đăng nhập Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://<SITE>/api/auth/google/callback` |
 | Đăng nhập Facebook | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | `https://<SITE>/api/auth/facebook/callback` |
 | Trợ lý | `ANTHROPIC_API_KEY` | Đặt hạn mức chi tiêu cho khóa |
+| Thông báo đẩy | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Tạo khóa bằng lệnh bên dưới |
 
-Lời mời nhân viên chưa đi qua mail: Mailtrap chỉ là hộp thư thử, người được mời không nhận được gì, nên quản trị viên thấy liên kết đúng một lần và tự gửi cho người đó. Chỉ khi Tori đã gửi được mail thật tới hộp thư của người nhận mới thêm dòng `TORI_MAIL_ON: "1"` vào `environment` của dịch vụ `api` trong `compose.prod.yaml`; từ đó lời mời đi qua mail và trang không hiện liên kết nữa.
+Tạo khóa VAPID (chỉ chạy một lần, dán kết quả vào `VAPID_PRIVATE_KEY`):
+
+```sh
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -c "from cryptography.hazmat.primitives.asymmetric.ec import generate_private_key, SECP256R1; from base64 import urlsafe_b64encode; k=generate_private_key(SECP256R1()); print(urlsafe_b64encode(k.private_numbers().private_value.to_bytes(32,'big')).rstrip(b'=').decode())"
+```
+
+`VAPID_SUBJECT` là email liên hệ dạng `mailto:ban@gmail.com` hoặc địa chỉ trang. Không có thì để trống, dùng `APP_ORIGIN`.
+
+### Gửi thư thật / Real email delivery
+
+1. Triển khai bản đã nêu Gmail của Google trên trang Quyền riêng tư, vẫn dùng Mailtrap. Trước khi bật SMTP, chạy lệnh kiểm tra bên dưới và chỉ làm tiếp khi nó in `OK`. Sau đó tạm dừng `api`, `payment-worker` và `mail-worker` trong thời gian bảo trì, rồi chạy truy vấn bên dưới. Với mỗi thư đang chờ, quyết định rõ sẽ gửi hay hủy. Nếu còn thư chưa được duyệt, khởi động lại ở chế độ Mailtrap để xử lý rồi kiểm tra lại. Đối soát thư `unknown` riêng: trang quản trị "Thư gửi thất bại" hiện chúng là "chưa rõ đã gửi hay chưa", và gửi lại có thể làm khách nhận hai thư. Dòng `stock_alert` là yêu cầu báo có hàng chưa xếp hàng: khi hàng về, thư thật sẽ tự gửi. Muốn hủy một yêu cầu, xóa bằng chứng của nó: `DELETE FROM mail_proofs WHERE id = (SELECT proof_id FROM stock_alerts WHERE id = '<id>');`.
+2. Điền đủ `TORI_SMTP_HOST` (`smtp.gmail.com`), `TORI_SMTP_PORT` (`587`, STARTTLS), `TORI_SMTP_USER`, `TORI_SMTP_PASSWORD` (mật khẩu ứng dụng Google) và `TORI_SMTP_FROM` (địa chỉ gửi đã xác minh). Giới hạn quyền đọc tệp (`chmod 600 .env.prod`). Đặt hạn mức phù hợp với tài khoản, kể cả thư gửi ngoài Tori. Mặc định là 10 lần thử mỗi phút và 100 lần trong 24 giờ trượt, làm tròn theo giờ. Lưu tệp xong, chạy lại lệnh kiểm tra.
+3. Triển khai lại với `TORI_MAIL_ON=0`. Công tắc này chỉ điều khiển thư mời nhân viên. Yêu cầu đặt lại mật khẩu một lần cho tài khoản thử có địa chỉ thật do bạn quản lý. Kiểm tra hộp thư đến, thư rác, người gửi, nội dung và liên kết. Sau khi nhận được thư thử, đặt `TORI_MAIL_ON=1` và triển khai lại để gửi thư mời nhân viên.
+4. Trước khi về Mailtrap hoặc chạy `./rollback.sh`, chạy lệnh kiểm tra, dừng các tiến trình ở bước 1 và kiểm tra lại hàng đợi. Xử lý hết thư mời nhân viên đang chờ hoặc hủy lời mời và cấp liên kết mới sau khi quay lại. Đối soát các thư `leased` đã bắt đầu gửi SMTP và đánh dấu `unknown` nếu chưa rõ kết quả, để bản cũ không gửi lại. Xóa giá trị `TORI_MAIL_ON` và cả năm giá trị kết nối SMTP, giữ cấu hình Mailtrap, rồi chạy lại lệnh kiểm tra. Nếu lệnh triển khai bị từ chối hoặc lỗi, bản đang dùng chạy lại với cấu hình SMTP cũ; hãy điền lại các giá trị SMTP vào `.env.prod` ngay, vì lần triển khai sau sẽ đọc tệp đó và gửi thư của khách vào Mailtrap. Sau khi triển khai, kiểm tra trạng thái và nhật ký `mail-worker` cùng các thư `unknown`.
+
+1. Deploy the release that names Gmail by Google on the Privacy page while still using Mailtrap. Before enabling SMTP, run the check below and go on only if it prints `OK`. Then stop `api`, `payment-worker` and `mail-worker` during maintenance and run the query below. Decide explicitly which waiting jobs to send or cancel. If any remain unapproved, resume in Mailtrap mode to handle them and check again. Reconcile `unknown` jobs separately: the admin page "Failed email" shows them as "may have been sent", and sending one again can reach the customer twice. A `stock_alert` row is a back-in-stock request that is not queued yet: real email goes out by itself once the goods return. To cancel one, delete its proof: `DELETE FROM mail_proofs WHERE id = (SELECT proof_id FROM stock_alerts WHERE id = '<id>');`.
+2. Set all five connection values. Use `smtp.gmail.com`, port `587` with STARTTLS, the Gmail username, a Google App Password and a verified sender. Restrict the environment file to the deploy account. Account for any mail sent outside Tori when setting the quotas. Defaults are 10 attempts per minute and 100 per rolling 24 hours, rounded conservatively by hour. After saving the file, run the check again.
+3. Redeploy with `TORI_MAIL_ON=0`. This switch controls staff invitations only. Request one password reset for a test account with a real inbox you control. Check the inbox and spam folder, sender, message and link. Once it arrives, set `TORI_MAIL_ON=1` and redeploy to enable invitation emails.
+4. Before returning to Mailtrap or running `./rollback.sh`, run the check, stop the services in step 1 and check the queue again. Resolve waiting staff invitations or revoke them and issue fresh links after rollback. Reconcile `leased` jobs that started SMTP submission and mark uncertain outcomes `unknown` so the old worker cannot resend them. Clear `TORI_MAIL_ON` and the five SMTP connection values and retain the Mailtrap settings, then run the check again. If the deployment is refused or fails, the active release starts again with its old SMTP settings; put the SMTP values back into `.env.prod` at once, because the next deployment reads that file and would send customer mail to Mailtrap. After deployment, check `mail-worker` health, logs and any `unknown` jobs.
+
+Kiểm tra `.env.prod` trước khi dừng dịch vụ. Lệnh không in giá trị nào; nếu không in `OK`, tìm dấu nháy thiếu hoặc giá trị bắt buộc còn trống. `./deploy.sh` và `./rollback.sh` cũng tự kiểm tra như vậy trước khi build hoặc dừng dịch vụ.
+
+Check `.env.prod` before stopping anything. The command prints no values; if it does not print `OK`, look for an unmatched quote or an empty required value. `./deploy.sh` and `./rollback.sh` make the same check before they build or stop anything.
+
+```sh
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml config --quiet 2>/dev/null && echo OK || echo 'LỖI / ERROR: .env.prod'
+```
+
+Sau khi lệnh trên in `OK` / Once it prints `OK`:
+
+```sh
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml stop api payment-worker mail-worker
+docker exec -i tori-prod-postgres-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT j.operation_key, j.kind, p.purpose, j.status, j.next_run_at,
+       j.payload->>'smtp_attempt' AS smtp_submission_started
+FROM outbox_jobs j
+LEFT JOIN mail_proofs p ON j.kind = 'send_mail_proof' AND p.id::text = j.payload->>'proof_id'
+WHERE j.status IN ('pending', 'leased', 'unknown')
+  AND j.kind IN ('send_mail_proof', 'confirm_order', 'notify_shipped',
+                 'notify_shipped_simulated', 'notify_delivered', 'notify_returned',
+                 'invite_pickup', 'notify_fit_withdrawal', 'notify_missed',
+                 'notify_not_delivered', 'notify_warranty', 'remind_test_ride', 'remind_workshop',
+                 'notify_back_in_stock', 'notify_ride')
+UNION ALL
+SELECT id::text, 'stock_alert', NULL, 'waiting for stock', coalesce(wait_until, created_at), NULL
+FROM stock_alerts
+WHERE NOT queued
+ORDER BY next_run_at;
+SQL
+```
 
 Migration `f_assistant_limits` đặt hạn mức chi tiêu của trợ lý đang để trống thành 2 USD mỗi ngày và 20 USD mỗi tháng. Quản trị viên không muốn có hạn mức thì xóa trống lại ô đó ở `/admin/assistant` sau khi đưa bản này lên.
 
@@ -202,6 +278,11 @@ Nhật ký truy cập nằm ở `docker logs tori-prod-web-1`, đã bỏ phần 
 
 Tiến trình mail và thanh toán luôn chạy, thiếu khóa thì nằm chờ. Nếu bị từ chối khóa, nó sẽ thử 5 lần, cách nhau 30 giây, rồi dừng và hiện `unhealthy`. Trang không bị ảnh hưởng. Sửa khóa rồi chạy lại lệnh ở đầu mục này.
 
+### Giới hạn đã biết / Known limits
+
+- **Tiếng Việt.** Hai khoản chuyển bằng nhau cho cùng một đơn trong cùng một giây có thể bị tính là một: hãy đối chiếu sao kê khi khách báo đã chuyển hai lần. Khoản hoàn tiền Stripe được xác nhận sau nửa đêm mà mất phản hồi đầu tiên có thể nằm ở ngày, hoặc tháng, trước đó trong báo cáo. Khôi phục dữ liệu đặt lại số thư SMTP đã đếm trong ngày. Thông báo đẩy có thể tới hai lần nếu `mail-worker` bị tắt đột ngột khi đang gửi.
+- **English.** Two equal transfers for one order in the same second can be counted as one: check the bank statement when a customer says they paid twice. A Stripe refund confirmed after midnight whose first answer was lost can be reported on the day, or in the month, before. A restore resets the daily SMTP count. A push notification can arrive twice if `mail-worker` is killed while sending.
+
 ## 7. Đưa bản mới lên và quay lại bản cũ
 
 ```sh
@@ -209,6 +290,8 @@ cd /srv/tori && git pull --ff-only && ./deploy.sh origin/main
 ```
 
 Lệnh này build, sao lưu, cập nhật cơ sở dữ liệu rồi mới đổi phiên bản. Trang ngừng khoảng 10 giây lúc đổi. Nếu bản mới không khởi động được, bản cũ tự chạy lại. Máy chỉ giữ bản đang chạy và bản ngay trước.
+
+Nếu lệnh báo `mail-worker is not started`, cơ sở dữ liệu đã có lời nhắc lịch xưởng kiểu mới mà bản cũ không biết gửi. Trang vẫn chạy nhưng có thể chưa gửi thư: sửa lỗi rồi chạy lại `./deploy.sh origin/main`.
 
 Lệnh báo lỗi thì xem bản nào đang chạy trước khi làm gì khác:
 
@@ -286,6 +369,7 @@ Cần biết trước khi quay lại hoặc revert:
 - **Trước khi quay lại bản chưa có thư báo cửa hàng trả lời, đợi gửi hết các thư đó.** Bản cũ không biết các loại thư này và dừng gửi mọi thư cho tới khi chúng hết hạn (24 giờ). Lệnh quay lại không tự kiểm tra việc này. Đếm thư còn chờ bằng: `SELECT count(*) FROM outbox_jobs j JOIN mail_proofs p ON j.payload->>'proof_id' = p.id::text WHERE j.status IN ('pending', 'leased') AND p.purpose IN ('trade_in_answer', 'repair_quote', 'support_reply');`. Kết quả là 0 thì quay lại được.
 - **Quay lại bản chưa có email báo hàng về thì các đăng ký chưa xác nhận bị xóa.** Bản cũ không biết thư xác nhận này và sẽ dừng gửi mọi thư. Vì vậy sau khi dừng bản đang chạy, `./rollback.sh` tự xóa các đăng ký đó bằng `DELETE FROM mail_proofs WHERE purpose = 'stock_alert' AND used_at IS NULL;`, kể cả khi thư đã gửi mà khách chưa bấm xác nhận; khách phải đăng ký lại khi bản mới chạy lại. Nếu lệnh từ chối vì lý do khác thì không xóa gì. Các yêu cầu đã xác nhận được giữ nguyên: bản cũ để yên, và khi đưa bản mới lên lại, email báo tin mới được gửi.
 - **Sau khi quay lại bản chưa có lời mời và khóa nhân viên, tài khoản đang bị khóa vẫn bị khóa, và bản cũ không có trang để mở khóa.** Trước khi quay lại, đợi `mail-worker` gửi hết thư đang chờ, vì bản cũ không biết thư mời nhân viên.
+- **Quay lại bản chưa có thư nhắc lịch xưởng thì phải xử lý hết thư nhắc đang chờ.** Bản cũ không gửi loại thư này, nên `./rollback.sh` dừng và báo `Not rolled back` khi còn thư. Xem các thư đó bằng: `SELECT j.operation_key, j.next_run_at, b.starts_at FROM outbox_jobs j JOIN bookings b ON b.id::text = j.payload->>'booking_id' WHERE j.kind = 'remind_workshop' AND j.status IN ('pending', 'leased');`. Đợi thư được gửi, hoặc tự báo khách rồi hủy thư bằng: `UPDATE outbox_jobs SET status = 'cancelled' WHERE operation_key = '<operation_key>' AND status = 'pending';`.
 - **Nhiều PR trong một lần đưa lên thì quay lại cùng nhau.** Muốn quay lại được từng PR, hãy đợi PR trước chạy trên trang rồi mới gộp PR sau.
 - **Trước khi đưa lên bản có migration, chép một bản sao lưu ra máy khác** (mục 5). Máy chỉ giữ 7 bản mới nhất và bản cuối của mỗi ngày trong 7 ngày, nên bản tạo ngay trước lần đưa lên bị xóa sau vài lần đưa lên nữa.
 - **Bản sao lưu mới hơn bản đang chạy thì cần bản mới đó để khôi phục.** Nếu bản sao lưu có migration mà bản đang chạy không có, `./restore.sh ... --live` dừng với `Can't locate revision` và không đổi dữ liệu. Sau khi quay lại bản cũ, các bản sao lưu tạo trong lúc đó cũng vậy, vì cơ sở dữ liệu không lùi theo. Hãy đưa bản mới lên lại rồi mới khôi phục.
@@ -465,6 +549,9 @@ Khôi phục thật, thay toàn bộ dữ liệu đang chạy và chép lại �
 ```
 
 Trang ngừng khoảng 10 giây lúc đổi. Lệnh in `Restored` khi trang đã trả lời lại; nếu in `Not restored` thì dữ liệu đang chạy còn nguyên.
+
+- **Tiếng Việt.** `--live` kết thúc mọi phiên đăng nhập và phiên của khách vãng lai, đồng thời hủy lời mời nhân viên, liên kết đặt lại mật khẩu và liên kết đơn hàng còn mở trong bản sao lưu. Mọi người phải đăng nhập lại; hãy gửi lại các lời mời còn cần. Mật khẩu, xác minh hai bước, vai trò và trạng thái khóa tài khoản trở về như lúc sao lưu: kiểm tra lại danh sách nhân viên ngay, gỡ quyền của người đã nghỉ.
+- **English.** `--live` ends every sign-in and guest session and cancels the staff invitations, password reset links and order links that were still open in the backup. Everyone has to sign in again; send the invitations you still need again. Passwords, two-step verification, roles and blocked accounts go back to what they were at the time of the backup: check the staff list at once and remove the access of people who have left.
 
 **Mọi thứ khách và nhân viên làm sau giờ sao lưu biến mất khỏi trang**: đơn hàng, tiền mặt đã ghi, trả hàng, thu cũ, đánh giá, tài khoản mới. Stripe không lùi theo. Cơ sở dữ liệu cũ được giữ lại với tên `before_restore_...` mà lệnh in ra. Trước khi xóa nó, xem các đơn đã mất (thay số và giờ UTC trong tên tệp sao lưu):
 

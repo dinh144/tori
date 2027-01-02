@@ -1,6 +1,7 @@
 import secrets
 from collections.abc import AsyncIterator
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
@@ -11,6 +12,8 @@ from sqlalchemy.orm import Session
 from tori.account_mail import queue_proof, recipient_allowed
 from tori.address import ascii_domain, normalize_email
 from tori.auth import (
+    SignInResult,
+    begin_two_step,
     failure_key,
     issue_session,
     oauth_headers,
@@ -22,7 +25,9 @@ from tori.auth import (
     session_cookie,
     social_signup_cookie,
     token_hash,
+    two_step_response,
 )
+from tori.checkout import cash_phone, lock_login_user
 from tori.db import Database
 from tori.models import (
     LoginLimit,
@@ -32,8 +37,41 @@ from tori.models import (
     User,
 )
 from tori.models import Session as LoginSession
+from tori.two_step import enabled_factor, end_challenges
 
 router = APIRouter(dependencies=[Depends(require_origin)])
+
+
+class ProfileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=150)
+    phone: str = Field(min_length=1, max_length=40)
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Text cannot contain NUL")
+        return value
+
+    @field_validator("phone")
+    @classmethod
+    def reachable(cls, value: str) -> str:
+        if cash_phone(value) is None:
+            raise ValueError("Enter one phone number")
+        return value
+
+
+@router.put("/me/profile", status_code=204, response_class=Response)
+def save_profile(data: ProfileInput, request: Request, db: Database) -> Response:
+    with db.begin():
+        user = lock_login_user(request, db)
+        if user is None or user.role != "customer":
+            raise HTTPException(401, detail={"code": "customer_session_required"})
+        user.name = data.name
+        user.phone = data.phone
+    return Response(status_code=204)
 
 
 class Mailbox(BaseModel):
@@ -138,16 +176,32 @@ def confirm_social_signup(
     return {"signed_in": True}
 
 
+def queue_or_discard(
+    db: Session, purpose: str, email: str, *, keep: bool, user_id: UUID | None = None
+) -> None:
+    """Does the same work either way, so the time tells nobody who has an account."""
+    attempt = db.begin_nested()
+    queue_proof(db, purpose, email, user_id=user_id)
+    db.flush()
+    if keep:
+        attempt.commit()
+    else:
+        attempt.rollback()
+
+
 @router.post("/auth/email/signup", status_code=202)
 def signup(
     data: Mailbox, request: Request, response: Response, db: Database
 ) -> dict[str, bool]:
     rate_limit(db, request, account=data.email)
     with db.begin():
-        if db.scalar(
-            select(User.id).where(func.lower(User.email) == data.email)
-        ) is None and recipient_allowed(db, data.email):
-            queue_proof(db, "verify", data.email)
+        new = (
+            db.scalar(select(User.id).where(func.lower(User.email) == data.email))
+            is None
+        )
+        # Counted apart for an account, so nobody uses up the mail its owner asks for.
+        if recipient_allowed(db, data.email, "mail" if new else "signup"):
+            queue_or_discard(db, "verify", data.email, keep=new)
     response.headers["Cache-Control"] = "no-store"
     return {"accepted": True}
 
@@ -193,17 +247,20 @@ def forgot(data: Mailbox, request: Request, db: Database) -> Response:
                 User.active,
                 User.password_hash.is_not(None),
             )
-            # A deletion under way empties this row: wait, then look again.
-            .with_for_update()
+            # Serialize with deletion and password changes, without waiting for login.
+            .with_for_update(read=True, key_share=True)
         )
-        if user_id is not None and recipient_allowed(db, data.email, "reset"):
-            queue_proof(db, "reset", data.email, user_id=user_id)
+        # Count every request, but never store a proof for an address without a user.
+        if recipient_allowed(db, data.email, "reset"):
+            keep = user_id is not None
+            queue_or_discard(db, "reset", data.email, keep=keep, user_id=user_id)
     return Response(status_code=202, headers={"Cache-Control": "no-store"})
 
 
 def set_password(db: Session, user: User, data: NewPassword) -> None:
     """The caller holds the user row. Links mailed before this stop working."""
     user.password_hash = passwords.hash(data.password.get_secret_value())
+    end_challenges(db, user.id)
     db.execute(
         update(MailProof)
         .where(
@@ -215,7 +272,9 @@ def set_password(db: Session, user: User, data: NewPassword) -> None:
     )
 
 
-@router.post("/auth/email/reset", status_code=204)
+@router.post(
+    "/auth/email/reset", status_code=204, responses={202: {"model": SignInResult}}
+)
 def reset(data: LimitedProof, request: Request, db: Database) -> Response:
     candidate = db.scalar(proof_query(data, "reset"))
     if candidate is None or candidate.user_id is None:
@@ -227,16 +286,20 @@ def reset(data: LimitedProof, request: Request, db: Database) -> Response:
         raise invalid_proof()
     set_password(db, user, data)
     user.email_verified_at = user.email_verified_at or func.clock_timestamp()
-    # issue_session ends the one in this browser.
     here = token_hash(request.cookies.get(session_cookie, ""))
+    factor = enabled_factor(db, user)
     db.execute(
         delete(LoginSession).where(
-            LoginSession.user_id == user.id, LoginSession.token_hash != here
+            LoginSession.user_id == user.id,
+            *([LoginSession.token_hash != here] if factor is None else []),
         )
     )
     # The owner proved the mailbox: guesses no longer lock them out.
     db.execute(delete(LoginLimit).where(LoginLimit.client == failure_key(email)))
-    # Signed in at once, so guesses that go on cannot lock them out again first.
+    if factor is not None:
+        challenge = two_step_response()
+        begin_two_step(db, request, challenge, user, proved=True)
+        return challenge
     response = Response(status_code=204)
     issue_session(db, request, response, user, proved=True)
     return response

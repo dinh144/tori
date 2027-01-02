@@ -96,9 +96,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto("/me/bikes");
     await expect(page.getByText(vi ? "Số khung: K1234" : "Frame serial: K1234")).toBeVisible();
     await expect(page.getByText(vi ? "Số khung: chưa ghi nhận" : "Frame serial: not recorded")).toBeVisible();
-    // Two links in a row need a gap, or they read as one.
-    const card = page.locator("article, section, li").filter({ has: page.getByRole("link", { name: vi ? "Phiếu bàn giao" : "Handover Card" }) }).last();
-    await expect(card).toContainText(vi ? "yêu cầu bảo hành · Phiếu bàn giao" : "warranty requests · Handover Card");
+    const first = page.locator(".bike-record-links").first();
+    await expect(first.getByRole("link", { name: vi ? "Bảo hành và yêu cầu bảo hành" : "Warranty and warranty requests" })).toHaveAttribute("href", `/orders/${order}`);
+    await expect(first.getByRole("link", { name: vi ? "Phiếu bàn giao" : "Handover Card" })).toHaveAttribute("href", `/orders/${order}/handover`);
   });
 }
 

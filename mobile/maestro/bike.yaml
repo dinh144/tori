@@ -1,0 +1,30 @@
+appId: vn.tori.shop
+---
+- runFlow: shared/open-bike.yaml
+- scrollUntilVisible:
+    element: "(Add to cart|Thêm vào giỏ)"
+- assertVisible: "(Add to cart|Thêm vào giỏ)"
+- scrollUntilVisible:
+    element: "^(Store pickup|Nhận tại cửa hàng).*$"
+- scrollUntilVisible:
+    element: "^(Choose delivery area|Chọn khu vực giao hàng)$"
+    centerElement: true
+- tapOn: "^(Choose delivery area|Chọn khu vực giao hàng)$"
+- scrollUntilVisible:
+    element: "^(Hanoi City|Thành phố Hà Nội)$"
+- tapOn: "^(Hanoi City|Thành phố Hà Nội)$"
+- extendedWaitUntil:
+    visible: "^(Estimated delivery to Hanoi City:|Dự kiến giao đến Thành phố Hà Nội:) [0-9]{1,2}/[0-9]{1,2}/[0-9]{4} (to|đến) [0-9]{1,2}/[0-9]{1,2}/[0-9]{4}[.]$"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "(Book a free test ride|Đặt lịch thử xe miễn phí)"
+- assertVisible: "(Book a free test ride|Đặt lịch thử xe miễn phí)"
+- scrollUntilVisible:
+    element: "^(Every specification from the maker|Mọi thông số của hãng).*$"
+- tapOn: "^(Every specification from the maker|Mọi thông số của hãng).*$"
+- scrollUntilVisible:
+    element: "^(Only the main parts|Chỉ các bộ phận chính)$"
+- scrollUntilVisible:
+    direction: UP
+    element: "(?s)^(Frame|Khung)(\\s+.+)?$"
+- assertVisible: "(?s)^(Frame|Khung)(\\s+.+)?$"

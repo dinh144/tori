@@ -352,6 +352,7 @@ class SessionWork:
     key: str | None = None
     request: dict[str, Any] | None = None
     review_if_missing: bool = False
+    close_if_missing: bool = False
 
 
 def prepare_job(engine: Engine, work: Work) -> SessionWork:
@@ -373,7 +374,22 @@ def prepare_job(engine: Engine, work: Work) -> SessionWork:
             raise LostLease()
         if payment.provider_session_id is not None:
             return SessionWork("reconcile", session_id=payment.provider_session_id)
+        if order.state == "closed":
+            return SessionWork("done")
         sent = payment.first_sent_at
+        creation = db.get(OutboxJob, f"create_session:{order.id}")
+        if (
+            sent is not None
+            and order.abandoned
+            and (
+                creation is None
+                or creation.status != "leased"
+                or creation.lease_until is None
+                or creation.lease_until <= now
+            )
+        ):
+            # No request is on its way and none follows, nor did a client secret go out.
+            return SessionWork("recover", close_if_missing=True)
         if sent is not None and now - sent >= safe_send_age:
             return SessionWork("recover", review_if_missing=True)
         live = order.state == "pending" and now < order.deadline
@@ -409,13 +425,17 @@ def process_job(engine: Engine, adapter: PaymentAdapter, work: Work) -> None:
     if result is None and prep.key is not None and prep.request is not None:
         # A recovery lookup can take enough time for the local hold to expire.
         with Session(engine) as db:
-            order = db.get(Order, work.order_id)
-            live = (
-                order is not None
-                and order.state == "pending"
-                and database_time(db) < order.deadline
+            live = db.scalar(
+                select(Order.id)
+                .join(Payment, Payment.order_id == Order.id)
+                .where(
+                    Order.id == work.order_id,
+                    Order.state == "pending",
+                    Order.deadline > database_time(db),
+                    Payment.review_reason.is_(None),
+                )
             )
-        if live:
+        if live is not None:
             result = adapter.create(prep.request, prep.key)
     if result is not None and work.kind == "expire_session" and result.status == "open":
         with Session(engine) as db, db.begin():
@@ -432,6 +452,9 @@ def process_job(engine: Engine, adapter: PaymentAdapter, work: Work) -> None:
             and result.status == "open"
         ):
             status = "pending"
+        if result is None and prep.close_if_missing:
+            close_without_capture(db, work.order_id)
+            status = "done"
         if result is None and prep.review_if_missing:
             record_check(db, work.order_id, "session_not_found")
             status = "needs_review"
@@ -629,10 +652,12 @@ def resume_session(
     with db.begin():
         order = owner_order(db, order_id, request, allow_grant=True)
         payment = db.get(Payment, order.id, with_for_update=True)
+        under_review = payment is not None and payment.review_reason is not None
         if payment is None or not can_resume(db, order, payment):
             return ResumeView(
                 state="checking"
-                if order.state == "pending" and database_time(db) >= order.deadline
+                if order.state == "pending"
+                and (under_review or database_time(db) >= order.deadline)
                 else order.state
             )
         session_id = payment.provider_session_id
@@ -645,7 +670,9 @@ def resume_session(
             payment = db.get(Payment, order.id, with_for_update=True)
             assert payment is not None
             if (
-                result.status == "open"
+                not under_review
+                and payment.review_reason is None
+                and result.status == "open"
                 and result.client_secret
                 and result.session_id == session_id
                 and can_resume(db, order, payment)

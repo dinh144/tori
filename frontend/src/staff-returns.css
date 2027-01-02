@@ -1,0 +1,16 @@
+.returns-head { display: none; }
+.returns-row { display: grid; gap: .35rem; }
+.returns-row h2 { font-size: 1rem; }
+.returns-row h2 strong { font-weight: 800; }
+.returns-row small { display: block; }
+.returns-row a { align-self: center; min-width: 0; }
+@media (min-width: 68rem) {
+  .returns-list :is(.returns-head, .returns-row) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: baseline;
+  }
+  .returns-head { padding: .5rem 1rem; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
+  .returns-row h2 strong { display: block; }
+}

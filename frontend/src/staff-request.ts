@@ -21,12 +21,12 @@ export async function requestError(response: Response) {
   return new RequestError(response.status, code, detail);
 }
 
-export async function request<T>(path: string, options?: RequestInit): Promise<T> {
+export async function request<T>(path: string, options?: RequestInit, quiet = false): Promise<T> {
   const headers = new Headers(options?.headers);
   headers.set("Accept", "application/json");
   if (options?.body) headers.set("Content-Type", "application/json");
   const response = import.meta.env.MODE === "counter"
-    ? await counterTransport(path, options)
+    ? await counterTransport(path, options, quiet)
     : await ask(`/api${path}`, { ...options, headers });
   if (!response.ok) throw await requestError(response);
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
@@ -60,6 +60,8 @@ export function useAdminData<T>(path: string | null) {
     status: result?.path === same ? result.error : undefined,
     /** The page shows the answer to an older `v` while the new one is on its way: its revisions may be out of date. */
     refreshing: result?.path === same && result.asked !== path,
+    /** Asks the same address again; the counter app refuses a query where the shop defines none. */
+    retry: () => setRetry((version) => version + 1),
     setData: (data: T) => { if (path !== null) setResult({ path: same!, asked: path, data }); },
   };
 }

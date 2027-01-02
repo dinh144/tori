@@ -4,12 +4,14 @@ import { ShopApiError, shopRequest } from "./api";
 import type { Locale } from "./api";
 import { Input } from "./components/ui/input";
 import { useAdminData } from "./staff-request";
-import { Loading, WaitButton } from "./states";
+import { ErrorState, WaitButton } from "./states";
+import { Button } from "./components/ui/button";
 import { optionText } from "./variant-choices";
 import { day } from "./warranty";
 import { RequestList, WarrantyDates, warrantyStates } from "./warranty-requests";
 import type { Unit, WarrantyRequest } from "./warranty-requests";
 import { NoNamesHint } from "./no-names-hint";
+import "./bike-item.css";
 
 type Status = WarrantyRequest["status"];
 type StaffUnit = Unit & { can_record_serial: boolean; next_steps: Status[] };
@@ -113,26 +115,26 @@ export function StaffWarranty({ path, order, locale }: { path: string; order: ob
   </section>;
 }
 
-/** The open requests above the rest of the page, which waits a second for them: they would push it down under the reader's finger. Later ones go below it. */
 export function OpenWarrantyRequests({ locale, children }: { locale: Locale; children: ReactNode }) {
   const vi = locale === "vi";
-  const { data, error } = useAdminData<{ id: string; order_id: string; name: string; status: Status; requested_at: string }[]>("/admin/warranty-requests");
-  const waiting = !data && !error;
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setTimeout(() => setLate(true), 1000);
-    return () => clearTimeout(timer);
-  }, [waiting]);
-  if (waiting && !late) return <Loading locale={locale} rows={8} />;
-  const requests = !!data?.length && <section className="admin-panel">
-    <h2>{vi ? "Yêu cầu bảo hành đang mở" : "Open warranty requests"}</h2>
-    <ul>{data.map((row) => <li key={row.id}><Link to={`/admin/orders/${row.order_id}#warranty`}>{row.name}</Link> · {warrantyStates[row.status][locale]} · {day(row.requested_at, locale)}</li>)}</ul>
-  </section>;
-  // Once shown, the line keeps its place: only its words change.
-  const note = error ? vi ? "Không tải được yêu cầu bảo hành." : "Could not load the warranty requests."
-    : waiting ? vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…"
-    : data?.length ? vi ? "Yêu cầu bảo hành đang mở ở cuối trang." : "Open warranty requests are below."
-    : vi ? "Không có yêu cầu bảo hành đang mở." : "No open warranty requests.";
-  return <>{(late || !!error) && <p role="status">{note}</p>}{!late && requests}{children}{late && requests}</>;
+  const [version, setVersion] = useState(0);
+  const { data, error, refreshing } = useAdminData<{ id: string; order_id: string; name: string; status: Status; requested_at: string }[]>(
+    `/admin/warranty-requests${version ? `?v=${version}` : ""}`,
+  );
+  return <>
+    <div className="desk-orders-warranty-link" role="status">
+      {!!data?.length && <a href="#open-warranty" onClick={() => document.getElementById("open-warranty")?.focus()}>
+        {vi ? "Bảo hành đang mở" : "Open warranties"} · {data.length}
+      </a>}
+      {!data && !error && (vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…")}
+    </div>
+    {children}
+    {refreshing || !data && !error ? <p role="status">{vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…"}</p>
+      : error ? <ErrorState title={vi ? "Không tải được yêu cầu bảo hành" : "Could not load the warranty requests"}
+        action={<Button variant="outline" onClick={() => setVersion((current) => current + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} /> : null}
+    {!!data?.length && <section className="admin-panel" aria-labelledby="open-warranty">
+      <h2 id="open-warranty" tabIndex={-1}>{vi ? "Yêu cầu bảo hành đang mở" : "Open warranty requests"}</h2>
+      <ul>{data.map((row) => <li key={row.id}><Link to={`/admin/orders/${row.order_id}#warranty`}>{row.name}</Link> · {warrantyStates[row.status][locale]} · {day(row.requested_at, locale)}</li>)}</ul>
+    </section>}
+  </>;
 }

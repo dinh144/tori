@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { formatPrice, shopRequest } from "./api";
+import { formatPrice } from "./api";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 
@@ -31,22 +31,11 @@ function Copy({ value, name, locale }: { value: string; name: string; locale: Lo
     onClick={() => void navigator.clipboard?.writeText(value).then(() => setCopied(true), () => undefined)}>{label}</Button>;
 }
 
-/** What to transfer, and what came in. It asks the server until the order is paid or closed. */
-export function BankPay({ bank, deadline, path, locale, onChange }: { bank: BankPayment; deadline?: string; path: string; locale: Locale; onChange: () => void }) {
+/** What to transfer, and what came in. */
+export function BankPay({ bank, deadline, locale }: { bank: BankPayment; deadline?: string; locale: Locale }) {
   const vi = locale === "vi";
   const money = (amount: number) => formatPrice(amount, locale, "VND");
   const { account, content } = bank;
-  const seen = `${bank.state} ${!!account} ${bank.received.length}`;
-  useEffect(() => {
-    if (bank.state !== "pending") return;
-    const timer = setInterval(() => {
-      if (document.hidden) return;
-      void shopRequest<{ bank: BankPayment }>(path).then(({ bank: now }) => {
-        if (`${now.state} ${!!now.account} ${now.received.length}` !== seen) onChange();
-      }, () => undefined);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [bank.state, seen, path, onChange]);
   const back = bank.received.filter((row) => row.outcome in outcomes);
   return <section aria-labelledby="bank-pay" className="grid gap-3">
     <h2 id="bank-pay">{vi ? "Chuyển khoản để thanh toán" : "Pay by bank transfer"}</h2>

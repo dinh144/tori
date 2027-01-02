@@ -64,4 +64,10 @@
     <string name="sceneview_plane_discovery_tips_title">Không tìm thấy mặt phẳng?</string>
     <string name="sceneview_tap_on_surface">Chạm vào mặt phẳng để đặt xe.</string>
     <string name="sceneview_unknown_tracking_failure">Mất dấu vì lý do chưa rõ: %1$s</string>
+    <string name="ar_session_failed">Không thể bắt đầu hoặc tiếp tục AR. Hãy thử lại.</string>
+    <string name="ar_camera_unavailable">Không dùng được camera. Đóng các ứng dụng khác đang dùng camera rồi thử lại.</string>
+    <string name="ar_camera_permission">Cần quyền truy cập camera để xem AR.</string>
+    <string name="ar_no_camera">AR cần camera. Thiết bị này không có camera.</string>
+    <string name="ar_app_needs_update">Hãy cập nhật ứng dụng Tori để dùng AR.</string>
+    <string name="ar_back_to_3d">Quay lại chế độ 3D</string>
 </resources>

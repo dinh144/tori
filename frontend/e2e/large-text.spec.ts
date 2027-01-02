@@ -36,9 +36,9 @@ async function openLargeTextCart(page: Page, width: number, height: number) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-test("Tab keeps cart controls above the checkout bar at 200% text", async ({ page }) => {
+test("Tab keeps cart controls clear of the summary at 200% text", async ({ page }) => {
   await openLargeTextCart(page, 1280, 1024);
-  await expect(page.locator(".cart-checkout")).toHaveCSS("position", "fixed");
+  await expect(page.locator(".cart-summary")).toHaveCSS("position", "static");
   await page.locator(".cart-line").getByRole("link").focus();
   for (const control of [
     page.getByRole("button", { name: /^Giảm số lượng:/ }),
@@ -54,24 +54,24 @@ test("Tab keeps cart controls above the checkout bar at 200% text", async ({ pag
   }
 });
 
-test("chat stays clear of the checkout bar at 200% text", async ({ page }) => {
+test("chat stays clear of the cart summary at 200% text", async ({ page }) => {
   await openLargeTextCart(page, 1440, 900);
-  const checkout = page.locator(".cart-checkout");
+  const checkout = page.locator(".cart-summary");
   const chat = page.locator(".chat-open");
-  await expect(checkout).toHaveCSS("position", "fixed");
+  await expect(checkout).toHaveCSS("position", "static");
   await expect(chat).toBeVisible();
   const chatBox = (await chat.boundingBox())!;
   expect(chatBox.y + chatBox.height).toBeLessThanOrEqual((await checkout.boundingBox())!.y);
 });
 
-for (const { width, height, position } of [
-  { width: 360, height: 640, position: "static" },
-  { width: 390, height: 844, position: "fixed" },
-  { width: 600, height: 844, position: "fixed" },
+for (const { width, height } of [
+  { width: 360, height: 640 },
+  { width: 390, height: 844 },
+  { width: 600, height: 844 },
 ]) {
   test(`checkout and subtotal text fit at ${width} × ${height} with 200% text`, async ({ page }) => {
     await openLargeTextCart(page, width, height);
-    await expect(page.locator(".cart-checkout")).toHaveCSS("position", position);
+    await expect(page.locator(".cart-summary")).toHaveCSS("position", "static");
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     const checkout = page.getByRole("link", { name: "Tiếp tục thanh toán" });
     const subtotal = page.locator(".cart-summary dd.cart-subtotal");
@@ -95,6 +95,7 @@ test("with text at 200% the header, the product and the cart stay inside the win
   expect(await cut(page, ".site-header :is(a, button, select)")).toEqual([]);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   // A specification keeps room to be read.
+  await page.locator(".product-disclosure > summary").first().click();
   expect((await page.locator(".product-facts dd").first().boundingBox())!.width).toBeGreaterThan(100);
   await page.getByRole("button", { name: /^Giỏ hàng/ }).press("Enter");
   await expect(page.getByRole("dialog").getByRole("listitem")).toBeVisible();
@@ -105,14 +106,25 @@ test("with text at 200% the header, the product and the cart stay inside the win
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 
+test("the second bike picker and selected price fit at 200% text", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await doubleText(page);
+  await page.goto("/compare?bike=trek-fx-2-gen-4");
+  await expect(page.getByRole("combobox", { name: "Chọn xe thứ hai" })).toBeVisible();
+  await expect(page.locator(".compare-selected .price")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+});
+
 test("at 400% zoom no buying bar stays over the page", async ({ page }) => {
   // 1280 by 1024 at 400%.
   await page.setViewportSize({ width: 320, height: 256 });
   await page.goto("/bikes/trek-marlin-6-gen-3");
-  await expect(page.locator(".product-buy.on-wheel")).toHaveCSS("position", "static");
+  await expect(page.locator(".product-buy")).toHaveCSS("position", "static");
   await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
   await page.goto("/cart");
-  await expect(page.locator(".cart-checkout")).toHaveCSS("position", "static");
+  await expect(page.locator(".cart-summary")).toHaveCSS("position", "static");
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });

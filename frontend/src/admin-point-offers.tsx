@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { rewardNumber, type Locale } from "./api";
+import { formatPrice, rewardNumber, type Locale } from "./api";
+import { Badge } from "./components/ui/badge";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { priceIn, PriceInput } from "./price-input";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
-import { Loading, WaitButton } from "./states";
+import { Loading, Nothing, WaitButton } from "./states";
 
 type Offer = {
   id: number; revision: number; rule: "service_due" | "comeback"; service_code: string | null; min_vnd: number | null; after_days: number;
@@ -52,7 +53,7 @@ function OfferForm({ offer, services, locale, onSave }: { offer?: Offer; service
   const label = offer ? vi ? `Sửa ưu đãi ${offer.id}` : `Edit offer ${offer.id}` : vi ? "Thêm ưu đãi" : "Add offer";
   const number = (name: "after_days" | "points" | "budget_points", text: string, value: number, max = 2147483647) => <label>{text}
     <Input name={name} type="number" min="1" max={max} defaultValue={offer?.[name] ?? value} required /></label>;
-  return <form className="staff-actions" aria-label={label} onSubmit={(event) => void submit(event)}>
+  return <form className="offers-form" aria-label={label} onSubmit={(event) => void submit(event)}>
     <label>{vi ? "Điều kiện" : "Rule"}<NativeSelect value={rule} onChange={(event) => setRule(event.target.value as Offer["rule"])}>
       <NativeSelectOption value="service_due">{vi ? "Xe đến hạn bảo dưỡng" : "Bike due for service"}</NativeSelectOption>
       <NativeSelectOption value="comeback">{vi ? "Khách lâu chưa mua" : "Customer who has not bought for a while"}</NativeSelectOption>
@@ -66,7 +67,7 @@ function OfferForm({ offer, services, locale, onSave }: { offer?: Offer; service
     {number("budget_points", vi ? "Tổng ngân sách điểm" : "Points budget in total", 10_000)}
     <label>{vi ? "Từ ngày" : "First day"}<Input name="starts_on" type="date" defaultValue={offer ? localDay(new Date(offer.starts_at)) : inDays(0)} required /></label>
     <label>{vi ? "Đến hết ngày" : "Last day"}<Input name="ends_on" type="date" defaultValue={offer ? localDay(new Date(offer.ends_at)) : inDays(30)} required /></label>
-    <label className="!flex items-center"><input name="active" type="checkbox" defaultChecked={offer?.active ?? true} />{vi ? "Đang bật" : "Active"}</label>
+    <label className="offers-check"><input name="active" type="checkbox" defaultChecked={offer?.active ?? true} />{vi ? "Đang bật" : "Active"}</label>
     <WaitButton type="submit" busy={busy} error={message}>{offer ? vi ? "Lưu ưu đãi" : "Save offer" : label}</WaitButton>
   </form>;
 }
@@ -76,16 +77,33 @@ export function AdminPointOffers({ locale }: { locale: Locale }) {
   const { data, error, setData } = useAdminData<Offer[]>("/admin/point-offers");
   const catalogue = useAdminData<Service[]>("/admin/services");
   const services = catalogue.data?.filter((service) => !service.assessment);
-  return <section className="staff-list" aria-labelledby="point-offers">
+  const day = (value: string) => new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
+  const condition = (offer: Offer) => {
+    const days = rewardNumber(offer.after_days, locale);
+    if (offer.rule === "comeback") {
+      const least = formatPrice(offer.min_vnd ?? 0, locale, "VND");
+      return vi ? `Khách chưa mua ${days} ngày · đơn từ ${least}` : `No order for ${days} days · goods from ${least}`;
+    }
+    const service = services?.find((row) => row.code === offer.service_code);
+    const name = (vi ? service?.name_vi : service?.name_en) ?? offer.service_code;
+    return vi ? `${name} · ${days} ngày từ lần vào xưởng` : `${name} · ${days} days since the last visit`;
+  };
+  return <section className="staff-list offers" aria-labelledby="point-offers">
     <h2 id="point-offers">{vi ? "Ưu đãi điểm cho từng khách" : "Personal point offers"}</h2>
-    <p>{vi ? "Mỗi khách chỉ thấy nhiều nhất một ưu đãi, kèm lý do, và có thể tắt. Điểm được giữ chỗ khi khách đặt đơn và cộng khi đơn hoàn tất, nên không vượt ngân sách. Đơn bị hủy trả điểm lại ngân sách; điểm thu lại vì trả hàng thì không. Ưu đãi chỉ chạy khi điểm thưởng đang bật." : "A customer sees at most one offer, with the reason, and can turn offers off. Points are set aside when the order is placed and added when it is finished, so they never pass the budget. A cancelled order gives its points back to the budget; points taken back after a return do not go back. Offers run only while rewards are enabled."}</p>
+    <p>{vi ? "Mỗi khách chỉ thấy nhiều nhất một ưu đãi, kèm lý do, và có thể tắt. Ưu đãi chỉ chạy khi điểm thưởng đang bật." : "A customer sees at most one offer, with the reason, and can turn offers off. Offers run only while rewards are enabled."}</p>
+    <details><summary>{vi ? "Cách tính ngân sách" : "How the budget works"}</summary><p>{vi ? "Điểm được giữ chỗ khi khách đặt đơn và cộng khi đơn hoàn tất, nên không vượt ngân sách. Đơn bị hủy trả điểm lại ngân sách; điểm thu lại vì trả hàng thì không." : "Points are set aside when the order is placed and added when it is finished, so they never pass the budget. A cancelled order gives its points back to the budget; points taken back after a return do not go back."}</p></details>
     {error || catalogue.error ? <p role="alert">{vi ? "Không thể tải ưu đãi." : "Could not load offers."}</p> : !data || !services ? <Loading locale={locale} /> : <>
-      <OfferForm key={data.length} services={services} locale={locale} onSave={(offer) => setData([offer, ...data])} />
-      {data.map((offer) => <article key={`${offer.id}:${offer.revision}`} className="admin-panel mt-4">
-        <h3>{vi ? "Ưu đãi" : "Offer"} {offer.id} · {offer.active ? vi ? "Đang bật" : "Active" : vi ? "Đang tắt" : "Off"}</h3>
+      <details className="admin-panel" key={data.length}><summary>{vi ? "Thêm ưu đãi" : "Add offer"}</summary>
+        <OfferForm services={services} locale={locale} onSave={(offer) => setData([offer, ...data])} /></details>
+      {!data.length && <Nothing>{vi ? "Chưa có ưu đãi." : "No offers yet."}</Nothing>}
+      {data.map((offer) => <article key={`${offer.id}:${offer.revision}`} className="admin-panel">
+        <h3>{vi ? "Ưu đãi" : "Offer"} {offer.id} <Badge variant="secondary">{offer.active ? vi ? "Đang bật" : "Active" : vi ? "Đã tắt" : "Off"}</Badge></h3>
+        <p>{condition(offer)}</p>
+        <p>{vi ? `${rewardNumber(offer.points, locale)} điểm mỗi khách` : `${rewardNumber(offer.points, locale)} points per customer`} · {day(offer.starts_at)} – {day(offer.ends_at)}</p>
         <p>{vi ? `Đã dùng ${rewardNumber(offer.used_points, locale)} trên ${rewardNumber(offer.budget_points, locale)} điểm` : `${rewardNumber(offer.used_points, locale)} of ${rewardNumber(offer.budget_points, locale)} points used`}</p>
         {services.some((service) => service.code === offer.service_code && !service.active) && <p>{vi ? "Dịch vụ này đang tắt nên khách không thấy ưu đãi." : "This service is switched off, so customers do not see the offer."}</p>}
-        <OfferForm offer={offer} services={services} locale={locale} onSave={(next) => setData(data.map((row) => row.id === next.id ? next : row))} />
+        <details><summary>{vi ? `Sửa ưu đãi ${offer.id}` : `Edit offer ${offer.id}`}</summary>
+          <OfferForm offer={offer} services={services} locale={locale} onSave={(next) => setData(data.map((row) => row.id === next.id ? next : row))} /></details>
       </article>)}
     </>}
   </section>;

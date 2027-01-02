@@ -35,6 +35,7 @@ from tori.checkout import (
     QuoteView,
     band_for,
     conflict,
+    first_pickup_slot,
     lock_guest,
     lock_login_user,
     promised_date,
@@ -78,6 +79,7 @@ from tori.models import (
 from tori.order_access import grant_cookie, has_grant
 from tori.orders import (
     CashPaymentView,
+    card_hold_until,
     cash_view,
     expire_due,
     lock_units,
@@ -352,6 +354,7 @@ class OrderDetail(BaseModel):
     # Unknown for an order from before the time was stored.
     placed_at: datetime | None
     deadline: datetime
+    card_hold_until: datetime | None
     currency: str
     total_minor: int
     payment_status: PaymentStatus
@@ -802,7 +805,7 @@ def order_cancelled() -> ColumnElement[bool]:
     A refused handover cancels the order, also when a visit was checked in and stays.
     """
     items = select(OrderUnit.id).join(OrderLine).where(OrderLine.order_id == Order.id)
-    return and_(
+    goods_cancelled = and_(
         items.exists(),
         ~items.where(OrderUnit.disposition == "active").exists(),
         ~exists().where(
@@ -820,6 +823,16 @@ def order_cancelled() -> ColumnElement[bool]:
             exists().where(
                 OrderHistory.order_id == Order.id,
                 OrderHistory.details.has_key("trade_in_problem"),
+            ),
+        ),
+    )
+    return or_(
+        goods_cancelled,
+        and_(
+            Order.state == "closed",
+            exists().where(
+                OrderHistory.order_id == Order.id,
+                OrderHistory.operation == "cancel_card_hold",
             ),
         ),
     )
@@ -937,6 +950,9 @@ def get_order(
             server_time=now,
             placed_at=order.snapshot.get("reserved_at"),
             deadline=order.deadline,
+            card_hold_until=card_hold_until(order, payment)
+            if now < order.deadline
+            else None,
             currency=order.currency,
             total_minor=order.total_minor,
             payment_status=customer_payment_status(
@@ -1081,9 +1097,14 @@ class ProductDelivery(BaseModel):
 @router.get("/delivery-estimate")
 def product_estimate(sku: str, locality: str, db: Database) -> ProductDelivery | None:
     """For one item ordered now; nothing for an unknown item."""
-    variant = db.scalar(select(Variant).where(Variant.sku == sku))
-    if variant is None:
+    item = db.execute(
+        select(Variant, Product.kind)
+        .join(Product, Product.id == Variant.product_id)
+        .where(Variant.sku == sku)
+    ).one_or_none()
+    if item is None:
         return None
+    variant, kind = item
     served = db.scalars(
         select(DeliveryCoverage)
         .join(DeliveryLocality)
@@ -1117,9 +1138,16 @@ def product_estimate(sku: str, locality: str, db: Database) -> ProductDelivery |
     today = now.astimezone(local_time).date()
     # Checkout sends the item from the same store: the soonest one that has it.
     route = min(routes, key=lambda row: (promised_date(today, row), row.store_id))
+    ready = None
+    if kind == "bike":
+        preparation = earliest_pickup(now, now, True, [])
+        slot = first_pickup_slot(db, route.store_id, now, preparation, 0)
+        ready = (slot.starts_at if slot else preparation).astimezone(local_time).date()
     rate = charge_rate(db, today)
     return ProductDelivery(
-        estimate=estimate(db, route, promised_date(today, route), today, now),
+        estimate=estimate(
+            db, route, promised_date(today, route), today, now, ready=ready
+        ),
         fee_vnd=band.fee_vnd,
         fee_usd_minor=charge_minor(band.fee_vnd, rate) if rate else None,
     )

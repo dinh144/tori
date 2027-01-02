@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { Link, useLocation } from "react-router";
 import { getBike, getProducts, priceText, shopRequest } from "./api";
@@ -6,6 +6,7 @@ import type { BikeDetail, Currency, Locale, ProductCard, UsdRate } from "./api";
 import { CountUp } from "./count-up";
 import { bikeCutout, cutouts } from "./cutouts";
 import { Film } from "./film";
+import { Button } from "./components/ui/button";
 import type { HomeMotion } from "./home-motion";
 import { ProductPhoto } from "./media";
 import { extraPart } from "./lazy-page";
@@ -15,6 +16,7 @@ import { Tyre, type TyreHandle } from "./tyre";
 import { PersonalHome } from "./personal-home";
 import { storeName, useStores } from "./use-stores";
 import { sizeRange } from "./variant-choices";
+import { useBox, useReducedMotion } from "./hooks/use-viewport";
 import "./home.css";
 
 const NameLoop = extraPart(async () => (await import("./name-loop")).NameLoop);
@@ -23,12 +25,12 @@ type Text = Record<Locale, string>;
 type Display = { locale: Locale; currency: Currency };
 
 // Which bike opens each ride type. Name, price and sizes always come from the catalogue.
-const kinds: { category: string; slug: string; name: Text; all: Text; line: Text }[] = [
-  { category: "road", slug: "giant-defy-advanced-2", name: { vi: "Đường trường", en: "Road" }, all: { vi: "Mọi xe đường trường", en: "All road bikes" }, line: { vi: "Lên xe là đi.", en: "Get on and go." } },
-  { category: "mtb", slug: "specialized-p-4", name: { vi: "Địa hình", en: "Trail" }, all: { vi: "Mọi xe địa hình", en: "All trail bikes" }, line: { vi: "Dốc nào cũng thử.", en: "Try every hill." } },
-  { category: "folding", slug: "brompton-c-line-4-speed", name: { vi: "Xe gấp", en: "Folding" }, all: { vi: "Mọi xe gấp", en: "All folding bikes" }, line: { vi: "Gấp lại, mang lên nhà.", en: "Fold it, carry it in." } },
-  { category: "city", slug: "specialized-sirrus-x-2-0", name: { vi: "Xe phố", en: "City" }, all: { vi: "Mọi xe phố", en: "All city bikes" }, line: { vi: "Phố đông, mình vẫn lướt.", en: "Glide past the traffic." } },
-  { category: "kids", slug: "trek-precaliber-20-7-speed", name: { vi: "Trẻ em", en: "Kids" }, all: { vi: "Mọi xe trẻ em", en: "All kids’ bikes" }, line: { vi: "Chiếc xe đầu đời.", en: "Their first real bike." } },
+const kinds: { category: string; slug: string; name: Text; all: Text }[] = [
+  { category: "road", slug: "giant-defy-advanced-2", name: { vi: "Đường trường", en: "Road" }, all: { vi: "Mọi xe đường trường", en: "All road bikes" } },
+  { category: "mtb", slug: "specialized-p-4", name: { vi: "Địa hình", en: "Trail" }, all: { vi: "Mọi xe địa hình", en: "All trail bikes" } },
+  { category: "folding", slug: "brompton-c-line-4-speed", name: { vi: "Xe gấp", en: "Folding" }, all: { vi: "Mọi xe gấp", en: "All folding bikes" } },
+  { category: "city", slug: "specialized-sirrus-x-2-0", name: { vi: "Xe phố", en: "City" }, all: { vi: "Mọi xe phố", en: "All city bikes" } },
+  { category: "kids", slug: "trek-precaliber-20-7-speed", name: { vi: "Trẻ em", en: "Kids" }, all: { vi: "Mọi xe trẻ em", en: "All kids’ bikes" } },
 ];
 
 // share: tyre radius as a share of the photo's width, measured from the photo. mm: outer diameter of the wheel.
@@ -44,30 +46,6 @@ const favouriteGear = ["fizik-kudo-mips", "camelbak-podium-620", "wahoo-elemnt-b
 
 // The bike that stands on the home page in 3D.
 const showcaseSlug = "specialized-sirrus-x-2-0";
-
-const step = 47;
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-
-export function useReducedMotion() {
-  return useSyncExternalStore((change) => {
-    reducedMotion.addEventListener("change", change);
-    return () => reducedMotion.removeEventListener("change", change);
-  }, () => reducedMotion.matches);
-}
-
-export function useBox(element: RefObject<HTMLElement | null>) {
-  const [box, setBox] = useState({ width: 0, height: 0 });
-  useLayoutEffect(() => {
-    const target = element.current;
-    if (!target) return;
-    const measure = () => setBox({ width: target.clientWidth, height: target.clientHeight });
-    const observer = new ResizeObserver(measure);
-    observer.observe(target);
-    measure();
-    return () => observer.disconnect();
-  }, [element]);
-  return box;
-}
 
 type Catalogue = { locale: Locale; products: Map<string, ProductCard>; showcase?: BikeDetail };
 
@@ -97,14 +75,14 @@ type Kind = (typeof kinds)[number];
 
 /** One bike per ride type: the chosen one, or another of that type; a type the shop does not sell leaves the wheel. */
 function rideBikes(products: Map<string, ProductCard> | undefined): Kind[] {
-  if (!products) return kinds;
+  if (!products) return [];
   const bikes = [...products.values()].filter(({ kind }) => kind === "bike");
   const riding = kinds.flatMap((kind) => {
     const group = bikes.filter(({ category }) => category === kind.category);
     const bike = group.find(({ slug }) => slug === kind.slug) ?? group.find(({ slug }) => bikeCutout(slug)) ?? group.find(({ poster_path }) => poster_path) ?? group[0];
     return bike ? [{ ...kind, slug: bike.slug }] : [];
   });
-  return riding.length ? riding : kinds.slice(0, 1);
+  return riding;
 }
 
 type Price = Pick<ProductCard, "from_price_vnd" | "from_price_usd_minor" | "price_converted">;
@@ -119,138 +97,69 @@ function bikePrice(slug: string, catalogue: Catalogue | undefined, display: Disp
   return card && cardPrice(card, display);
 }
 
-type RideHandle = { turn: (position: number) => void };
-
-function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }: Display & {
-  catalogue?: Catalogue; failed: boolean; retry: () => void; still: boolean; go: (index: number, instant?: boolean) => boolean; handle: RefObject<RideHandle | null>;
+function Ride({ locale, currency, catalogue, failed, retry }: Display & {
+  catalogue?: Catalogue; failed: boolean; retry: () => void;
 }) {
   const vi = locale === "vi";
-  const label = useId();
-  const stage = useRef<HTMLDivElement>(null);
-  const rotor = useRef<HTMLDivElement>(null);
-  const facts = useRef<HTMLDivElement>(null);
-  const tabs = useRef<HTMLDivElement>(null);
-  const tyre = useRef<TyreHandle>(null);
-  const place = useRef(0);
-  const { width, height } = useBox(stage);
   const products = catalogue?.products;
   const riding = useMemo(() => rideBikes(products), [products]);
-  const [chosen, setActive] = useState(0);
-  const active = Math.min(chosen, riding.length - 1);
-  // The first screen loads one bike; the others wait for the first scroll or choice.
-  const [everyPhoto, setEveryPhoto] = useState(false);
-
-  const narrow = width <= 1020;
-  const radius = narrow ? Math.max(560, width * 1.25) : Math.max(1150, width * 1.02);
-  // On a low window the wheel rises, so the headline and both buttons stay on the first screen.
-  const ground = narrow ? height * .5 : Math.min(height * .672, height - 198 - Math.min(94, Math.max(46, width * .059)) * 1.04);
-  const top = narrow ? 128 : 78;
-  const sides = 2 * (Math.min(64, width * .0445) + 180);
-  const room = Math.max(0, Math.min(narrow ? width * .95 : Math.min(width * .63, width - sides), (ground - top) / .625));
-
-  const turn = useCallback((position: number) => {
-    place.current = position;
-    const last = riding.length - 1;
-    const now = Math.max(0, Math.min(last, Math.round(position)));
-    const from = Math.max(0, Math.min(Math.max(0, last - 1), Math.floor(position)));
-    const mix = Math.max(0, Math.min(1, (position - from - .25) * 2));
-    if (rotor.current) rotor.current.style.transform = `rotate(${-position * step}deg)`;
-    tyre.current?.turn(-position * step);
-    stage.current?.style.setProperty("--sky-from", `var(--sky-${riding[from].category})`);
-    stage.current?.style.setProperty("--sky-to", `var(--sky-${riding[Math.min(last, from + 1)].category})`);
-    stage.current?.style.setProperty("--sky-mix", `${mix * 100}%`);
-    if (facts.current) facts.current.style.opacity = String(Math.max(0, 1 - Math.abs(position - now) * 9));
-    setActive(now);
-  }, [riding]);
-
-  useLayoutEffect(() => { handle.current = { turn }; }, [handle, turn]);
-  useLayoutEffect(() => turn(Math.min(place.current, riding.length - 1)), [turn, riding]);
-
-  useEffect(() => {
-    if (still) return;
-    const load = () => setEveryPhoto(true);
-    addEventListener("scroll", load, { once: true });
-    return () => removeEventListener("scroll", load);
-  }, [still]);
-
-  useEffect(() => {
-    const row = tabs.current;
-    const tab = row?.children[active] as HTMLElement | undefined;
-    if (row && tab && row.scrollWidth > row.clientWidth) row.scrollTo({ left: tab.offsetLeft - 20, behavior: still ? "instant" : "smooth" });
-  }, [active, still]);
-
-  function choose(index: number) {
-    setEveryPhoto(true);
-    if (!go(index)) turn(index);
-  }
-
+  const [category, setCategory] = useState(kinds[0].category);
+  const [playing, setPlaying] = useState(false);
+  const [filmFailed, setFilmFailed] = useState(false);
+  const current = riding.find((kind) => kind.category === category) ?? riding[0];
+  const card = current && products?.get(current.slug);
   const stores = useStores();
   const places = stores?.length ? stores.map((store) => storeName(store, locale)).join(vi ? " hoặc " : " or ") : undefined;
-  const current = riding[active];
-  const price = bikePrice(current.slug, catalogue, { locale, currency });
-  return <section className="ride" aria-label={vi ? "Xe nổi bật" : "Featured bikes"} style={still ? undefined : { height: `${riding.length * 100 + 90}svh` }}
-    // The film lies over the wheel until the page scrolls: a keyboard that gets here moves it out of the way.
-    onFocus={() => { if (!still && scrollY < innerHeight * .9) go(0, true); }}>
-    <div className="ride-stage" ref={stage}>
-      <div className="ride-glow" />
-      <Tyre ref={tyre} className="ride-wheel" radius={radius} crest={ground} band={narrow ? 44 : 62} spokes />
-      <div className="rotor" ref={rotor} style={{ top: ground + radius }}>
-        {riding.map(({ slug, category, all }, index) => {
-          const card = products?.get(slug);
-          const bike = bikeCutout(slug);
-          let style: CSSProperties;
-          if (bike) {
-            const w = bike.h / bike.w > .7 ? room * .84 : room; // the folding bike is tall
-            const h = w * bike.h / bike.w;
-            const half = (bike.front - bike.rear) / 2 * w;
-            const sag = radius + 7 - Math.sqrt((radius + 7) ** 2 - half ** 2); // both tyres touch the curve
-            style = { width: w, height: h, left: -(bike.rear + bike.front) / 2 * w, top: -(radius + 7 - sag) - bike.ground * h };
-          } else {
-            const size = Math.min(room * .7, ground - top);
-            style = { width: size, height: size, left: -size / 2, top: -radius - size };
-          }
-          const r = radius - (narrow ? 27 : 39);
-          const photo = (everyPhoto || index === active) && <ProductPhoto slug={slug} path={card?.poster_path} name={card?.name ?? ""} locale={locale}
-            // On a phone a slightly smaller file is a third of the bytes, and the eye does not see it.
-            sizes={`${Math.round(narrow ? room * .87 : room)}px`} loading="eager" />;
-          return <div className="mount" key={category} style={{ transform: `rotate(${index * step}deg)` }} inert={index !== active}>
-            <Link to={card ? `/bikes/${encodeURIComponent(slug)}` : "/bikes"} aria-label={card?.name ?? all[locale]} style={style}>{photo}</Link>
-            {card && <svg aria-hidden="true">
-              <path id={`${label}-${index}`} fill="none" d={`M${-r * Math.sin(.32)} ${-r * Math.cos(.32)}A${r} ${r} 0 0 1 ${r * Math.sin(.32)} ${-r * Math.cos(.32)}`} />
-              <text><textPath href={`#${label}-${index}`} startOffset="50%">
-                {[card.name.split(" - ")[0].toLocaleUpperCase(locale), narrow && hasPrice(card, currency) && bikePrice(slug, catalogue, { locale, currency })].filter(Boolean).join(" · ")}
-              </textPath></text>
-            </svg>}
-          </div>;
-        })}
-      </div>
-      <div className="kinds" role="group" aria-label={vi ? "Chọn loại xe" : "Choose a type of bike"} ref={tabs}>
-        {riding.map(({ category, name }, index) => <button key={category} type="button" aria-current={index === active || undefined} onClick={() => choose(index)}>{name[locale]}</button>)}
-      </div>
-      <div className="facts" ref={facts} aria-live="polite">
-        {failed ? <>
-          <span role="status">{vi ? "Chưa tải được giá xe." : "Could not load bike prices."}</span>
-          <button type="button" onClick={retry}>{vi ? "Tải lại" : "Try again"}</button>
-        </> : products?.has(current.slug) ? <>
-          <strong className="num">{price ?? "…"}</strong>
-          <span className="soft">{sizeRange(products.get(current.slug)!.sizes, locale)}</span>
-          <Link className="link" to={`/bikes/${encodeURIComponent(current.slug)}`}>{vi ? "Xem chiếc này" : "See this bike"}</Link>
-        </> : null}
-        <Link className="link" to={`/bikes?category=${encodeURIComponent(current.category)}`}>{current.all[locale]}</Link>
-      </div>
-      <div className="hub on-wheel" style={{ top: ground + (narrow ? 50 : 84) }}>
-        <h1>{riding.map(({ category, line }, index) =>
-          <span key={category} data-state={index === active ? "now" : index < active ? "past" : undefined}><span>{line[locale]}</span></span>)}</h1>
-        <div className="hub-actions">
-          <Link className="button inverse" to="/bikes">{vi ? "Xem xe" : "Shop bikes"} <span className="dot" aria-hidden="true" /></Link>
-          <Link className="button button-line" to="/bench">{vi ? "Ráp thử" : "Ride Bench"}</Link>
+
+  return <section className="ride" aria-label={vi ? "Xe nổi bật" : "Featured bikes"}>
+    <div className="ride-stage">
+      <h1>{vi ? "Ngồi lên xe, phố chậm lại." : "On a bike, the city slows down."}</h1>
+      <div className="ride-display">
+        <div className="ride-photo">
+          {playing ? <Film locale={locale} onFailure={() => { setFilmFailed(true); setPlaying(false); }} />
+            : card ? <Link to={"/bikes/" + encodeURIComponent(card.slug)} aria-label={card.name}>
+              <ProductPhoto slug={card.slug} path={card.poster_path} name="" locale={locale}
+                sizes="(min-width: 1024px) 740px, (min-width: 650px) 600px, 90vw" loading="eager" fetchPriority="high" />
+            </Link> : <div className="ride-status">
+              <p role="status">{failed ? (vi ? "Không tải được xe." : "Couldn’t load bikes.")
+                : catalogue ? (vi ? "Chưa có xe nổi bật." : "No featured bikes yet.")
+                : (vi ? "Đang tải xe…" : "Loading bikes…")}</p>
+              {failed && <Button variant="outline" onClick={retry}>{vi ? "Tải lại" : "Try again"}</Button>}
+            </div>}
         </div>
-        <p className="hub-promise">
-          <span>{vi ? `Nhận miễn phí tại ${places ?? "cửa hàng"}.` : `Free pickup in ${places ?? "store"}.`}</span>{" "}
-          <span>{vi ? "Đổi ý trả trong 7 ngày, trừ món xưởng đã lắp." : "7-day returns, except workshop-fitted items."}</span>
-        </p>
+        {card && <div className="ride-caption" aria-live="polite">
+          <strong>{card.name}</strong>
+          <span className="ride-price num">{cardPrice(card, { locale, currency })}</span>
+          {card.sizes.length > 0 && <span className="ride-size">{sizeRange(card.sizes, locale)}</span>}
+        </div>}
       </div>
+      <div className="ride-actions">
+        <Button render={<Link to="/bikes" />}>{vi ? "Xem xe đạp" : "Shop bikes"}</Button>
+        <div className="ride-utilities">
+          <Button variant="ghost" render={<Link to="/bench" />}>{vi ? "Ráp thử" : "Ride Bench"}</Button>
+          <Button variant="ghost" onClick={() => { setFilmFailed(false); setPlaying(!playing); }}>
+            {playing ? (vi ? "Dừng phim" : "Pause film") : (vi ? "Xem phim" : "Watch film")}
+          </Button>
+        </div>
+        {filmFailed && <p role="status">{vi ? "Không tải được phim." : "Couldn’t load the film."}</p>}
+      </div>
+      <nav className="ride-departments" aria-label={vi ? "Danh mục cửa hàng" : "Shop departments"}>
+        <Link className="link" to="/riding-gear">{vi ? "Đồ đi xe" : "Riding gear"}</Link>
+        <Link className="link" to="/parts-tools">{vi ? "Phụ tùng & dụng cụ" : "Parts & tools"}</Link>
+      </nav>
+      {current && <div className="ride-types">
+        <div className="kinds" role="group" aria-label={vi ? "Chọn loại xe" : "Choose a type of bike"}>
+          {riding.map(({ category, name }) => <Button key={category} variant="outline"
+            aria-current={category === current.category || undefined}
+            onClick={() => { setCategory(category); setPlaying(false); }}>{name[locale]}</Button>)}
+        </div>
+        <Link className="link" to={"/bikes?category=" + encodeURIComponent(current.category)}>{current.all[locale]}</Link>
+      </div>}
     </div>
+    <p className="ride-promise">
+      <span>{vi ? "Nhận miễn phí tại " + (places ?? "cửa hàng") + "." : "Free pickup in " + (places ?? "store") + "."}</span>{" "}
+      <span>{vi ? "Đổi ý trả trong 7 ngày, trừ món xưởng đã lắp." : "7-day returns, except workshop-fitted items."}</span>
+    </p>
   </section>;
 }
 
@@ -418,8 +327,11 @@ function ShopNumbers({ locale, catalogue }: { locale: Locale; catalogue?: Catalo
   return <section className="home-numbers" aria-labelledby="numbers-heading">
     <h2 id="numbers-heading">{vi ? "Trong cửa hàng." : "In the shop."}</h2>
     <ul className="counts">{numbers.map(([value, name]) => <li key={name}><strong><CountUp to={value} /></strong> <span>{name}</span></li>)}</ul>
-    {!!brands.length && <NameLoop names={brands} label={vi ? "Thương hiệu đang bán" : "Brands we sell"}
-      pause={vi ? "Dừng chạy chữ" : "Pause the names"} play={vi ? "Cho chữ chạy" : "Play the names"} />}
+    {!!brands.length && <details className="home-brands">
+      <summary>{vi ? "Thương hiệu" : "Brands"}</summary>
+      <NameLoop names={brands} label={vi ? "Thương hiệu đang bán" : "Brands we sell"}
+      pause={vi ? "Dừng chạy chữ" : "Pause the names"} play={vi ? "Cho chữ chạy" : "Play the names"} />
+    </details>}
   </section>;
 }
 
@@ -430,12 +342,9 @@ export function Home({ locale, currency }: Display) {
   const still = reduced || broken;
   const { catalogue, failed, retry } = useCatalogue(locale);
   const motion = useRef<HomeMotion>(null);
-  const ride = useRef<RideHandle>(null);
   const turnGear = useRef<(degrees: number) => void>(null);
   const roll = useRef<() => void>(null);
   const table = useRef<TurntableHandle>(null);
-  const bikes = useRef(kinds.length);
-  bikes.current = rideBikes(catalogue?.products).length;
 
   useEffect(() => {
     const home = root.current;
@@ -444,8 +353,6 @@ export function Home({ locale, currency }: Display) {
     void import("./home-motion").then(({ startHomeMotion }) => {
       if (cancelled) return;
       motion.current = startHomeMotion(home, {
-        bikes: () => bikes.current,
-        turn: (position) => ride.current?.turn(position),
         turnGear: (degrees) => turnGear.current?.(degrees),
         rollSizes: () => roll.current?.(),
         walk: (progress) => table.current?.turn(progress),
@@ -458,11 +365,6 @@ export function Home({ locale, currency }: Display) {
     };
   }, [still]);
 
-  const go = useCallback((index: number, instant = false) => {
-    motion.current?.ride(index, instant);
-    return motion.current !== null;
-  }, []);
-
   // Set by "Done on this computer"; focus moves to it so it is read out on arrival.
   const guestDone = useLocation().state?.guestDone === true;
   const doneNote = useRef<HTMLParagraphElement>(null);
@@ -471,13 +373,12 @@ export function Home({ locale, currency }: Display) {
   const showcase = catalogue?.products.get(showcaseSlug);
   return <div className="home" ref={root}>
     {guestDone && <p ref={doneNote} tabIndex={-1} role="status" className="notice done-note" data-tone="success">{locale === "vi" ? "Đã xong. Trình duyệt này không còn mở được đơn hàng và lịch hẹn của bạn." : "Done. This browser no longer opens your orders or visits."}</p>}
-    <Film locale={locale} reduced={reduced} still={still} onward={() => { if (!go(0)) root.current?.querySelector(".ride")?.scrollIntoView(); }} />
-    <Ride locale={locale} currency={currency} catalogue={catalogue} failed={failed} retry={retry} still={still} go={go} handle={ride} />
-    <PersonalHome locale={locale} currency={currency} />
+    <Ride locale={locale} currency={currency} catalogue={catalogue} failed={failed} retry={retry} />
+    <GearOrbit locale={locale} currency={currency} catalogue={catalogue} failed={failed} handle={turnGear} />
     {!failed && (!catalogue || showcase) && <Turntable ref={table} slug={showcaseSlug} name={showcase?.name ?? ""} price={bikePrice(showcaseSlug, catalogue, { locale, currency })}
       bike={catalogue?.showcase} still={still} locale={locale} />}
     {!failed && <WheelSizes locale={locale} currency={currency} catalogue={catalogue} roll={roll} />}
-    <GearOrbit locale={locale} currency={currency} catalogue={catalogue} failed={failed} handle={turnGear} />
+    <PersonalHome locale={locale} currency={currency} />
     <ShopNumbers locale={locale} catalogue={catalogue} />
     <WorkshopWindow locale={locale} currency={currency} />
     <TwinStores locale={locale} />

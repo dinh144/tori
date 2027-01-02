@@ -226,7 +226,10 @@ def test_cash_pickup_exact_amount_store_and_replay(
             accepted.json()["deadline"]
         ) == slot.ends_at + timedelta(hours=24)
         assert db.scalars(
-            select(OutboxJob.kind).where(OutboxJob.order_id == order_id)
+            select(OutboxJob.kind).where(
+                OutboxJob.order_id == order_id,
+                ~OutboxJob.kind.startswith("push_"),
+            )
         ).all() == ["confirm_order"]
         assert (
             db.scalar(
@@ -242,7 +245,16 @@ def test_cash_pickup_exact_amount_store_and_replay(
         staff_login(other, stores[1 - pickup_index])
         desk = f"/api/admin/orders/{order_id}"
         path = f"{desk}/cash/pickup"
-        assert staff.get(desk).json()["cash"]["state"] == "cash_due"
+        before = staff.get(desk).json()
+        assert before["cash"]["state"] == "cash_due"
+        assert before["total_minor"] == before["amount_due_minor"] == amount
+        assert before["payment_method"] == "cash_pickup"
+        assert before["payment_status"] == "unpaid"
+        assert before["pickup"]["collected_at"] is None
+        assert before["customer_email"] is None
+        assert before["customer_phone"] is None
+        assert other.get(desk).status_code == 404
+        assert guest.get(desk).status_code == 403
         assert staff.post(f"{desk}/collect", headers=headers).status_code == 409
         receipt = {
             "action": "collect",
@@ -268,6 +280,10 @@ def test_cash_pickup_exact_amount_store_and_replay(
         collected = staff.post(path, headers=cash_headers("cash"), json=receipt)
         assert collected.status_code == 200, collected.text
         assert collected.json()["cash"]["state"] == "cash_received"
+        after = staff.get(desk).json()
+        assert after["payment_status"] == "paid"
+        assert after["amount_due_minor"] == 0
+        assert after["pickup"]["collected_at"] == collected.json()["recorded_at"]
         assert (
             staff.post(path, headers=cash_headers("cash"), json=receipt).json()
             == collected.json()
@@ -757,8 +773,18 @@ def delivery_order(
 @pytest.mark.parametrize(
     ("locale", "comma", "code", "pay"),
     [
-        ("vi", ".", "Mã đơn hàng", "hãy trả tiền mặt cho người giao khi nhận hàng"),
-        ("en", ",", "Order ID", "pay cash to the courier on delivery"),
+        (
+            "vi",
+            ".",
+            "Mã đơn hàng",
+            "Hãy trả số tiền này bằng tiền mặt cho người giao khi nhận hàng.",
+        ),
+        (
+            "en",
+            ",",
+            "Order code",
+            "Pay this amount in cash to the courier when your order arrives.",
+        ),
     ],
 )
 def test_the_mail_of_an_order_paid_at_the_door_says_what_to_pay(
@@ -784,13 +810,16 @@ def test_the_mail_of_an_order_paid_at_the_door_says_what_to_pay(
         ).one()
     [mail] = order_mails(order_id)
     assert amount >= 200_000
+    lines = mail.body.splitlines()
+    assert f"{amount:,} ₫".replace(",", comma) in [
+        line.partition("\t")[2] for line in lines
+    ]
     for part in (
-        f"{code}: {order_id}",
-        f"- 1 × {name}",
-        f"{amount:,} ₫".replace(",", comma),
+        f"{code}\t{order_id.hex[:8].upper()}",
+        f"1 × {name}",
         pay,
     ):
-        assert part in mail.body
+        assert part in lines
     assert "Test address" not in mail.body
 
 

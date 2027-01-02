@@ -17,7 +17,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text, update
+from sqlalchemy import Engine, func, select, text, update
 from sqlalchemy.orm import Session
 from test_cash import cash_headers, pickup_order, sign_in
 from test_checkout import (
@@ -31,6 +31,7 @@ from test_checkout import (
     staff_login,
 )
 
+from tori import payments
 from tori.account_deletion import blockers
 from tori.aftercare import capture_for_refund, reserve_refund
 from tori.db import database_engine
@@ -53,6 +54,8 @@ from tori.models import (
 from tori.orders import close_without_capture, decide_capture
 from tori.payments import (
     SessionObservation,
+    SessionWork,
+    Work,
     apply_observation,
     claim_work,
     payment_tick,
@@ -803,6 +806,92 @@ def test_resume_survives_a_malformed_record(
     assert resumed.json() == {"state": "checking", "client_secret": None}
 
 
+@pytest.mark.parametrize("review", ["before", "cleared", "during", "expired", None])
+def test_resume_only_offers_an_open_session_outside_review(
+    checkout_data: Data,
+    stripe_fake: FakeStripe,
+    monkeypatch: pytest.MonkeyPatch,
+    review: str | None,
+) -> None:
+    client = checkout_data[0]
+    engine, order_id = database_engine(), place(checkout_data)
+    payment_tick(engine, stripe_fake)
+    session = stripe_fake.find(order_id)
+    assert session is not None and session.client_secret
+    if review in ("before", "cleared"):
+        with Session(engine) as db, db.begin():
+            record_check(
+                db,
+                order_id,
+                "settlement_mismatch"
+                if review == "before"
+                else "invalid_provider_record",
+            )
+    if review == "expired":
+        age_payment(order_id)
+
+    def retrieve(session_id: str) -> SessionObservation:
+        assert session_id == session.session_id
+        if review == "during":
+            # A worker can record a mismatch while this open read is in flight.
+            with Session(engine) as db, db.begin():
+                record_check(db, order_id, "settlement_mismatch")
+        if review == "expired":
+            return replace(session, status="expired", client_secret=None)
+        return session
+
+    path = f"/api/orders/{order_id}/session"
+    with monkeypatch.context() as patches:
+        patches.setattr(stripe_fake, "retrieve", retrieve)
+        resumed = client.get(path)
+    assert resumed.status_code == 200
+    assert resumed.json() == (
+        {"state": "open", "client_secret": session.client_secret}
+        if review is None
+        else {"state": "checking", "client_secret": None}
+    )
+    assert order_and_payment(order_id)[1].review_reason == {
+        "before": "settlement_mismatch",
+        "during": "settlement_mismatch",
+        "expired": "payment_unresolved",
+    }.get(review or "")
+    if review == "cleared":
+        assert client.get(path).json() == {
+            "state": "open",
+            "client_secret": session.client_secret,
+        }
+
+
+def test_review_without_a_session_is_reported_as_checking(checkout_data: Data) -> None:
+    client = checkout_data[0]
+    order_id = place(checkout_data)
+    with Session(database_engine()) as db, db.begin():
+        record_check(db, order_id, "invalid_provider_record")
+
+    assert client.get(f"/api/orders/{order_id}/session").json() == {
+        "state": "checking",
+        "client_secret": None,
+    }
+
+
+def test_session_retry_waits_for_review_to_clear(
+    checkout_data: Data, stripe_fake: FakeStripe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, order_id = database_engine(), place(checkout_data)
+
+    def lost(request: dict[str, Any], key: str) -> SessionObservation:
+        raise TimeoutError
+
+    with monkeypatch.context() as patches:
+        patches.setattr(stripe_fake, "create", lost)
+        assert run_one(engine, stripe_fake)
+    with Session(engine) as db, db.begin():
+        record_check(db, order_id, "invalid_provider_record")
+    due_now(order_id)
+    assert run_one(engine, stripe_fake)
+    assert order_id not in stripe_fake.creates
+
+
 def test_missing_session_is_reviewed_not_recreated_and_can_be_closed_by_hand(
     checkout_data: Data, stripe_fake: FakeStripe, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -834,6 +923,66 @@ def test_missing_session_is_reviewed_not_recreated_and_can_be_closed_by_hand(
     staff_login(client, None)
     detail = client.get(f"/api/admin/orders/{order_id}").json()
     assert detail["payment_reviews"] == []
+
+
+def cancel_hold(client: TestClient, order_id: UUID) -> None:
+    answer = client.post(
+        f"/api/orders/{order_id}/cancel",
+        headers={**headers, "Idempotency-Key": "cancel-hold"},
+        json={
+            "revision": order_and_payment(order_id)[0].revision,
+            "pending_card": True,
+        },
+    )
+    assert answer.status_code == 200, answer.text
+
+
+def test_cancelling_before_the_session_is_created_frees_the_stock(
+    checkout_data: Data, stripe_fake: FakeStripe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, order_id = database_engine(), place(checkout_data)
+    prepare = payments.prepare_job
+
+    def then_cancelled(engine: Engine, work: Work) -> SessionWork:
+        prep = prepare(engine, work)
+        if prep.stage == "send":
+            cancel_hold(checkout_data[0], order_id)
+        return prep
+
+    monkeypatch.setattr(payments, "prepare_job", then_cancelled)
+    payment_tick(engine, stripe_fake)
+    due_now(order_id)
+    payment_tick(engine, stripe_fake)
+    order, payment = order_and_payment(order_id)
+    assert (order.state, payment.state) == ("closed", "closed")
+    assert held(order_id) == {"released"} and stripe_fake.creates == {}
+    with Session(engine) as db:
+        jobs = db.scalars(select(OutboxJob).where(OutboxJob.order_id == order_id))
+        assert {job.kind: job.status for job in jobs}["expire_session"] == "done"
+
+
+def test_cancelling_while_the_session_is_created_waits_for_its_answer(
+    checkout_data: Data, stripe_fake: FakeStripe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, order_id = database_engine(), place(checkout_data)
+    create = stripe_fake.create
+
+    def slow_create(request: dict[str, Any], key: str) -> SessionObservation:
+        cancel_hold(checkout_data[0], order_id)
+        # Stripe has no session yet, but the request for one is on its way.
+        assert run_one(engine, stripe_fake)
+        assert order_and_payment(order_id)[0].state == "checking"
+        assert held(order_id) == {"active"}
+        return create(request, key)
+
+    monkeypatch.setattr(stripe_fake, "create", slow_create)
+    assert run_one(engine, stripe_fake)
+    assert held(order_id) == {"active"}
+    due_now(order_id)
+    payment_tick(engine, stripe_fake)
+    assert order_and_payment(order_id)[0].state == "closed"
+    assert held(order_id) == {"released"}
+    assert [row.status for row in stripe_fake.sessions.values()] == ["expired"]
 
 
 class StripeHTTP:
@@ -963,6 +1112,30 @@ def test_rejected_creation_closes_the_order_and_frees_the_cart(
     replacement = place(checkout_data)
     payment_tick(engine, adapter)
     assert order_and_payment(replacement)[1].provider_session_id is not None
+
+
+def test_cancelling_keeps_the_stock_only_while_a_payment_attempt_may_finish(
+    checkout_data: Data, stripe_http: StripeHTTP
+) -> None:
+    adapter, engine = StripeAdapter("sk_test_fixture"), database_engine()
+    order_id = place(checkout_data)
+    payment_tick(engine, adapter)
+    [session] = stripe_http.sessions.values()
+    StripeHTTP.pay(session)
+    session.update(status="open", payment_status="unpaid")
+    session["payment_intent"].update(status="requires_action", amount_received=0)
+    cancel_hold(checkout_data[0], order_id)
+    payment_tick(engine, adapter)
+    assert session["status"] == "expired"
+    assert order_and_payment(order_id)[0].state == "checking"
+    assert held(order_id) == {"active"}
+    # The attempt failed, and an expired session takes no other one.
+    session["payment_intent"]["status"] = "requires_payment_method"
+    due_now(order_id)
+    payment_tick(engine, adapter)
+    order, payment = order_and_payment(order_id)
+    assert (order.state, payment.state) == ("closed", "closed")
+    assert held(order_id) == {"released"}
 
 
 def test_legacy_requests_are_sent_with_the_current_name_or_closed_unsent(

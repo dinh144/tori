@@ -1,0 +1,49 @@
+.directory-page { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
+.directory-filter { display: flex; flex-wrap: wrap; gap: var(--space-12); margin-block-end: var(--space-16); }
+.directory-filter label { display: grid; gap: var(--space-4); flex: 1 1 12rem; min-width: 0; max-width: 24rem; font-size: var(--small); }
+.directory-note { margin-block: 0 var(--space-16); color: var(--muted); }
+.directory > ul { margin: 0; padding: 0; list-style: none; }
+.directory-heads { display: none; }
+.admin-shell .directory-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: start; gap: var(--space-4) var(--space-12); position: relative;
+  width: 100%; min-height: 48px; height: auto; margin: 0; padding: var(--space-12) var(--space-48) var(--space-12) var(--space-12);
+  border: 0; border-block-end: 1px solid var(--line); border-radius: 0; background: var(--panel); color: var(--text);
+  font: inherit; font-size: var(--small); text-align: start; white-space: normal;
+}
+.admin-shell .directory-row:hover { box-shadow: none; background: var(--stage); }
+.admin-shell .directory-row:active { scale: none; }
+.admin-shell .directory-row:focus-visible { outline-offset: -3px; }
+.admin-shell .directory-row[aria-expanded="true"] { background: color-mix(in srgb, var(--inverse) 14%, var(--panel)); }
+.directory-row > * { min-width: 0; }
+.directory-row > :first-child { flex: 1 0 100%; font-size: 1rem; font-weight: 600; }
+.directory-row::after {
+  content: ""; position: absolute; inset-inline-end: 1.25rem; inset-block-start: calc(50% - .4rem); width: .55rem; height: .55rem;
+  border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg;
+}
+.directory-row[aria-expanded="true"]::after { rotate: 225deg; }
+.directory > ul > li:first-child > .directory-row { border-start-start-radius: var(--radius); border-start-end-radius: var(--radius); }
+.directory > ul > li:last-child > .directory-row { border-end-start-radius: var(--radius); border-end-end-radius: var(--radius); }
+.directory-editor { min-width: 0; margin-block: var(--space-12); scroll-margin-block: 5rem; }
+.directory-editor .admin-panel { border: 1px solid var(--line); }
+.directory-editor :is(h2, p) { margin-block: 0 var(--space-12); }
+.directory-editor fieldset { min-width: 0; margin: 0; }
+.directory-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.directory-more { margin-block-start: var(--space-16); padding-block-start: var(--space-16); border-block-start: 1px solid var(--line); }
+.directory-more .directory-actions + p { margin-block: var(--space-12) 0; }
+
+/* Records left, the open one right. The editor stays inside its record, so the Tab key goes from the row into it. */
+@container (min-width: 54rem) {
+  .directory { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(var(--rows), auto) 1fr; }
+  .directory:has(> .directory-editor, > ul > li > .directory-editor) { grid-template-columns: minmax(0, 1fr) 22rem; column-gap: var(--space-24); }
+  .directory > ul { display: contents; }
+  .directory > ul > li { display: contents; }
+  .directory > :not(.directory-editor) { grid-column: 1; }
+  .directory-heads, .admin-shell .directory-row { display: grid; grid-template-columns: 1.4fr repeat(var(--middle), 1fr) 8rem; gap: var(--space-16); padding: var(--space-4) var(--space-48) var(--space-4) var(--space-16); }
+  .directory-heads { align-items: center; min-height: 40px; border-block-end: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; background: var(--panel); color: var(--muted); font-size: var(--small); font-weight: 600; }
+  .admin-shell .directory-row { grid-column: 1; justify-content: stretch; }
+  .directory > ul > li:first-child > .directory-row { border-start-start-radius: 0; border-start-end-radius: 0; }
+  .directory-row > :first-child { font-size: inherit; }
+  .directory-row > .service-badge { justify-self: start; }
+  .directory-row::after, .directory-row[aria-expanded="true"]::after { rotate: -45deg; }
+  .directory-editor { grid-column: 2; grid-row: 1 / -1; align-self: start; position: sticky; top: var(--space-16); margin-block: 0; }
+}

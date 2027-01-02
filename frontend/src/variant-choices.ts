@@ -50,7 +50,7 @@ export function sizeName(size: string, locale: Locale) {
 
 /** False for what makers write when a product has one size: "OSFM", "Unisize", a colour name. */
 export const isRealSize = (size: string) => size.replace(/ handlebar$/, "") in sizeNames || /^[^(]*\d[^(]*$|^(ML|Regular|(X{0,3}[SL]|M)(\/(X{0,3}[SL]|M))?( \(.*)?)$/.test(size);
-const isHandlebar = (size: string) => /^(Low|Mid|High)( handlebar)?$/.test(size);
+export const isHandlebar = (size: string) => /^(Low|Mid|High)( handlebar)?$/.test(size);
 const isWidth = (value: string) => /^\d+\s*mm$/.test(value);
 
 export function choiceName(key: string, values: string[], locale: Locale) {
@@ -60,23 +60,33 @@ export function choiceName(key: string, values: string[], locale: Locale) {
   return key;
 }
 
+const finishNames = new Map([
+  ["lava", "Đỏ dung nham"], ["purple", "Tím"], ["green", "Xanh lá"],
+  ["black", "Đen"], ["blue", "Xanh dương"], ["orange", "Cam"],
+]);
+
+export const finishName = (value: string, locale: Locale) =>
+  locale === "vi" ? finishNames.get(value.toLowerCase()) ?? value : value;
+
 /** The options of one bought variant in a line: "Cỡ M, Bronze". */
 export function optionText(options: Record<string, string>, locale: Locale) {
   return variantChoices([{ options }]).toReversed().map(({ key, values: [value] }) =>
-    key === "size" && !isRealSize(value) ? (locale === "vi" ? "Một cỡ" : "One size") : key === "finish" && !isWidth(value) ? value : `${choiceName(key, [value], locale)} ${sizeName(value, locale)}`).join(", ");
+    key === "size" && !isRealSize(value) ? (locale === "vi" ? "Một cỡ" : "One size") : key === "finish" && !isWidth(value) ? finishName(value, locale) : `${choiceName(key, [value], locale)} ${sizeName(value, locale)}`).join(", ");
 }
 
-/** The sizes of a list as filter buttons: letters, then numbers, then handlebar heights. One-size marks are left out. */
-export function filterSizes(sizes: string[], locale: Locale) {
+/** Letters, numbers and handlebar heights for filter buttons. The bike list also keeps other catalogue sizes. */
+export function filterSizes(sizes: string[], locale: Locale, includeOther = false) {
   const found = new Map<string, string[]>();
   for (const value of new Set(sizes)) {
-    if (!sizeLetters.includes(value) && !/^\d+$/.test(value) && !(value.replace(/ handlebar$/, "") in sizeNames)) continue;
+    if (!includeOther && !sizeLetters.includes(value) && !/^\d+$/.test(value) && !(value.replace(/ handlebar$/, "") in sizeNames)) continue;
     const label = sizeName(value, locale);
     found.set(label, [...found.get(label) ?? [], value]);
   }
   const rank = (label: string) => sizeLetters.includes(label) ? sizeLetters.indexOf(label) : Number(label) || 1000 + ["Low", "Thấp", "Mid", "Vừa", "High", "Cao"].indexOf(label);
   return [...found].map(([label, values]) => ({ label, values })).sort((a, b) => rank(a.label) - rank(b.label));
 }
+
+export const isFrameSize = (size: string) => sizeLetters.includes(size) || /^\d+$/.test(size) || /^(Small|Medium|Large)$/.test(size);
 
 /** The sizes of one product in a few words. */
 export function sizeRange(sizes: string[], locale: Locale) {

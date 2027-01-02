@@ -20,7 +20,7 @@ const reasons = {
   nothing_to_collect: { vi: "Đơn này không có khoản nào phải trả khi nhận hàng.", en: "This order has nothing to pay on receipt." },
   services: { vi: "Đơn có dịch vụ xưởng phải trả bằng thẻ.", en: "An order with a workshop service must be paid by card." },
   transfer: { vi: "Hàng phải chuyển từ cửa hàng khác tới nên đơn này phải trả bằng thẻ.", en: "The items come from another store, so this order must be paid by card." },
-  delivery_goods: { vi: "Khi giao tận nơi, chỉ đơn gồm toàn phụ kiện mới được trả khi nhận. Bạn vẫn có thể trả tại quầy nếu chọn nhận ở cửa hàng.", en: "For delivery, only orders of accessories alone can be paid on receipt. You can still pay at the counter if you choose store pickup." },
+  delivery_goods: { vi: "Chỉ đơn toàn phụ kiện xe mới được trả khi giao. Mũ bảo hiểm thuộc nhóm đồ đi xe. Bạn có thể chọn nhận tại cửa hàng để trả tại quầy.", en: "Pay on delivery is limited to bike accessories. Helmets count as riding gear. Choose store pickup to pay at the counter." },
   delivery_total: { vi: "Khi giao tận nơi, chỉ đơn dưới 1.000.000 ₫ mới được trả khi nhận.", en: "For delivery, only orders under ₫1,000,000 can be paid on receipt." },
   delivery_split: { vi: "Hàng được giao từ nhiều cửa hàng nên đơn này phải trả bằng thẻ.", en: "The items ship from more than one store, so this order must be paid by card." },
   card_off: { vi: "Cửa hàng hiện chưa nhận thẻ. Đơn chưa được đặt và hàng chưa được giữ.", en: "The shop does not take cards at the moment. No order was placed and nothing is held." },
@@ -36,8 +36,8 @@ const online = (sentence: string, card: boolean) => card
   : sentence.replace("bằng thẻ", "bằng chuyển khoản").replace("by card", "by bank transfer").replace("card payment only", "bank transfer only");
 
 /** Card, bank transfer or cash on receipt. The server decides which of them this order can use; its reason is shown when cash cannot. */
-export function CashChoice({ locale, method, body, chosen, busy, onChoose, onCardOff }: {
-  locale: Locale; method?: CashMethod; body: object; chosen?: PayMethod | null; busy: boolean; onChoose: (method?: PayMethod) => void; onCardOff: () => void;
+export function CashChoice({ locale, method, body, chosen, busy, onChoose, onCardOff, onDiscountRefused }: {
+  locale: Locale; method?: CashMethod; body: object; chosen?: PayMethod | null; busy: boolean; onChoose: (method?: PayMethod) => void; onCardOff: () => void; onDiscountRefused: (error: ShopApiError) => void;
 }) {
   const [answer, setAnswer] = useState<{ total?: number; reason?: string; bank?: number }>();
   const [card, setCard] = useState(true);
@@ -46,7 +46,14 @@ export function CashChoice({ locale, method, body, chosen, busy, onChoose, onCar
     void (async () => {
       const shop = await shopRequest<PaymentMethods>("/checkout/payment-methods");
       if (active && shop.card === false) { setCard(false); onCardOff(); }
-      const total = async (payment: PayMethod) => (await shopRequest<{ total_minor: number }>("/quotes/preview", "POST", { ...body, payment_method: payment })).total_minor;
+      const total = async (payment: PayMethod) => {
+        try {
+          return (await shopRequest<{ total_minor: number }>("/quotes/preview", "POST", { ...body, payment_method: payment })).total_minor;
+        } catch (caught) {
+          if (active && caught instanceof ShopApiError && caught.code === "discount_unavailable") onDiscountRefused(caught);
+          throw caught;
+        }
+      };
       const bank = shop.bank_transfer ? await total("bank_transfer").catch(() => undefined) : undefined;
       if (!method) return { bank };
       if (!shop.cash_methods.includes(method)) return { bank, reason: "cash_disabled" };

@@ -1,6 +1,8 @@
 import os
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, tzinfo
+from threading import Event
 from typing import Self
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -11,7 +13,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 
 from tori.account_mail import (
@@ -53,10 +55,10 @@ def test_one_inbox_gets_a_few_mails_however_many_addresses_ask(
     origin = "https://tori.test"
     monkeypatch.setenv("APP_ORIGIN", origin)
     monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
-    newcomer, member = (f"{uuid4().hex}@example.test" for _ in range(2))
+    newcomer, member, missing = (f"{uuid4().hex}@example.test" for _ in range(3))
     with Session(database_engine()) as db, db.begin():
         db.add(User(email=member, password_hash=passwords.hash("test-password")))
-    for path, email in (("signup", newcomer), ("forgot", member)):
+    for path, email in (("signup", newcomer), ("forgot", member), ("forgot", missing)):
         for address in range(mails_per_recipient + 3):
             with TestClient(
                 app, base_url=origin, client=(f"{email}-{address}", 5000)
@@ -67,9 +69,101 @@ def test_one_inbox_gets_a_few_mails_however_many_addresses_ask(
                     headers={"Origin": origin},
                 )
                 assert answer.status_code == 202
+                if path == "forgot":
+                    assert answer.content == b""
+                    assert answer.headers["cache-control"] == "no-store"
         with Session(database_engine()) as db:
             sent = db.scalars(select(MailProof.id).where(MailProof.email == email))
-            assert len(sent.all()) == mails_per_recipient
+            assert len(sent.all()) == (0 if email == missing else mails_per_recipient)
+            if email == missing:
+                limit = db.get(LoginLimit, f"reset:{token_hash(missing).hex()}")
+                assert limit is not None and limit.attempts == mails_per_recipient + 3
+    mail = FakeMailtrap()
+    while deliver_mail(database_engine(), mail):
+        pass
+    assert (
+        sum(message.recipient == member for message in mail.messages)
+        == mails_per_recipient
+    )
+    assert all(message.recipient != missing for message in mail.messages)
+    with Session(database_engine()) as db:
+        assert db.scalar(select(MailProof.id).where(MailProof.email == missing)) is None
+
+
+@pytest.mark.parametrize("path", ["signup", "forgot"])
+def test_an_address_with_an_account_costs_the_same_work(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    origin = "https://tori.test"
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    engine = database_engine()
+    member, stranger = (f"{uuid4().hex}@example.test" for _ in range(2))
+    with Session(engine) as db, db.begin():
+        db.add(User(email=member, password_hash=passwords.hash("test-password")))
+    statements: list[str] = []
+
+    def record(_conn: object, _cursor: object, statement: str, *_: object) -> None:
+        # Keeping or discarding the proof is the one difference left.
+        if "SAVEPOINT" not in statement:
+            statements.append(statement)
+
+    def ask(email: str) -> tuple[int, bytes, list[str]]:
+        statements.clear()
+        with TestClient(app, base_url=origin, client=(email, 5000)) as client:
+            answer = client.post(
+                f"/api/auth/email/{path}",
+                json={"email": email},
+                headers={"Origin": origin},
+            )
+        return answer.status_code, answer.content, statements.copy()
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        assert ask(member) == ask(stranger)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    mailed = {"signup": stranger, "forgot": member}[path]
+    with Session(engine) as db:
+        proofs = db.scalars(
+            select(MailProof.email).where(MailProof.email.in_((member, stranger)))
+        )
+        assert proofs.all() == [mailed]
+
+
+def test_forgot_can_queue_while_login_verifies_the_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    origin = "https://tori.test"
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    email = f"{uuid4().hex}@example.test"
+    with Session(database_engine()) as db, db.begin():
+        db.add(User(email=email, password_hash=passwords.hash("correct-password")))
+    entered, release = Event(), Event()
+    verify = passwords.verify_and_update
+
+    def wait_for_reset(password: str, hash: str) -> tuple[bool, str | None]:
+        entered.set()
+        assert release.wait(10)
+        return verify(password, hash)
+
+    def post(path: str, body: dict[str, str]) -> int:
+        with TestClient(app, base_url=origin) as client:
+            return client.post(path, json=body, headers={"Origin": origin}).status_code
+
+    monkeypatch.setattr(passwords, "verify_and_update", wait_for_reset)
+    with ThreadPoolExecutor(2) as pool:
+        login = pool.submit(
+            post, "/api/auth/login", {"email": email, "password": "wrong-password"}
+        )
+        try:
+            assert entered.wait(5)
+            forgot = pool.submit(post, "/api/auth/email/forgot", {"email": email})
+            assert forgot.result(timeout=5) == 202
+        finally:
+            release.set()
+        assert login.result() == 401
 
 
 def test_other_mails_to_an_inbox_leave_its_reset_link(
@@ -252,7 +346,12 @@ def test_signup_requires_mailbox_proof(monkeypatch: pytest.MonkeyPatch) -> None:
             client.post("/api/auth/login", json=login, headers=headers).status_code
             == 200
         )
-        assert client.get("/api/me").json() == {"email": email, "role": "customer"}
+        assert client.get("/api/me").json() == {
+            "email": email,
+            "role": "customer",
+            "name": None,
+            "phone": None,
+        }
 
         old_cookie = client.cookies.get(session_cookie)
         assert (
@@ -288,7 +387,12 @@ def test_signup_requires_mailbox_proof(monkeypatch: pytest.MonkeyPatch) -> None:
             == 204
         )
         # Signed in by the reset itself, before more guesses could lock them out.
-        assert client.get("/api/me").json() == {"email": email, "role": "customer"}
+        assert client.get("/api/me").json() == {
+            "email": email,
+            "role": "customer",
+            "name": None,
+            "phone": None,
+        }
         assert (
             client.get(
                 "/api/me", headers={"Cookie": f"{session_cookie}={old_cookie}"}

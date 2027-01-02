@@ -7,45 +7,63 @@ for (const colorScheme of ["light", "dark"] as const) {
   test.describe(colorScheme, () => {
     test.use({ colorScheme });
 
-    test("turns the wheel by buttons and opens the bike and its type", async ({ page }) => {
+    test("changes the featured bike by keyboard and opens its detail and category", async ({ page }) => {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto("/");
-      await expect(page.getByRole("heading", { level: 1, name: "Lên xe là đi." })).toBeVisible();
-      for (const [kind, line, all, category, bike] of [
-        ["Trẻ em", "Chiếc xe đầu đời.", "Mọi xe trẻ em", "kids", "Trek Precaliber 20"],
-        ["Địa hình", "Dốc nào cũng thử.", "Mọi xe địa hình", "mtb", "Specialized P.4"],
+      await expect(page.getByRole("heading", { level: 1, name: "Ngồi lên xe, phố chậm lại." })).toBeVisible();
+      for (const [kind, all, category, bike] of [
+        ["Trẻ em", "Mọi xe trẻ em", "kids", "Trek Precaliber 20"],
+        ["Địa hình", "Mọi xe địa hình", "mtb", "Specialized P.4"],
       ]) {
         const button = kinds(page).getByRole("button", { name: kind });
         await button.focus();
         await page.keyboard.press("Enter");
         await expect(button).toHaveAttribute("aria-current", "true");
-        await expect(page.getByRole("heading", { level: 1, name: line })).toBeVisible();
+        await expect(button).toBeFocused();
         await expect(page.getByRole("link", { name: new RegExp(`^${bike}`) })).toBeVisible();
         await page.getByRole("link", { name: all }).click();
         await expect(page).toHaveURL(new RegExp(`/bikes\\?category=${category}$`));
         await expect(page.getByRole("heading", { name: new RegExp(`^${bike}`) })).toBeVisible();
-        await page.goto("/");
+        await page.goto("/", { waitUntil: "domcontentloaded" });
       }
-      await page.getByRole("link", { name: "Xem chiếc này" }).first().click();
+      await page.getByRole("region", { name: "Xe nổi bật" }).getByRole("link", { name: "Giant Defy Advanced 2" }).click();
       await expect(page.getByRole("heading", { level: 1, name: "Giant Defy Advanced 2" })).toBeVisible();
     });
   });
 }
 
-test("rolls to a chosen type when motion is allowed", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
+test("shows the whole bike, its price and one primary action on the first screen", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("html")).toHaveClass(/lenis/);
-  await page.getByRole("button", { name: "Lăn tiếp" }).click();
-  // The film rolls away over nine tenths of a screen, then every bike has a screen of its own.
-  await expect.poll(() => page.evaluate(() => scrollY / innerHeight)).toBeCloseTo(.9, 1);
-  await kinds(page).getByRole("button", { name: "Xe gấp" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Gấp lại, mang lên nhà." })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => scrollY / innerHeight)).toBeCloseTo(2.9, 1);
-  await page.getByRole("link", { name: "Xem xe", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Khám phá xe đạp." })).toBeVisible();
-  await expect(page.locator("html")).not.toHaveClass(/lenis/);
-  expect(await page.evaluate(() => scrollY)).toBe(0);
+  const opening = page.getByRole("region", { name: "Xe nổi bật" });
+  const image = opening.getByRole("link", { name: "Giant Defy Advanced 2" }).locator("img");
+  await expect(image).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => image.evaluate((photo: HTMLImageElement) => photo.naturalWidth)).toBeGreaterThan(0);
+  await expect(image).toHaveCSS("object-fit", "contain");
+  await expect(opening.locator(".ride-caption")).toContainText("₫");
+  await expect(opening.locator('[data-variant="default"]')).toHaveCount(1);
+  for (const name of ["Xem xe đạp", "Đồ đi xe", "Phụ tùng & dụng cụ"]) {
+    await expect(opening.getByRole("link", { name, exact: true })).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("keeps shop links and omits pricing when there are no bikes", async ({ page }) => {
+  await page.route("**/api/products?*", (route) => route.fulfill({ json: [] }));
+  await page.goto("/");
+  const opening = page.getByRole("region", { name: "Xe nổi bật" });
+  await expect(opening.getByRole("status")).toHaveText("Chưa có xe nổi bật.");
+  await expect(opening.locator(".ride-caption")).toHaveCount(0);
+  await expect(opening.getByRole("link", { name: "Xem xe đạp" })).toHaveAttribute("href", "/bikes");
+});
+
+test("shows the refusal when the featured price is unverified", async ({ page }) => {
+  await page.route("**/api/products?*", async (route) => {
+    const response = await route.fetch();
+    const products = await response.json();
+    await route.fulfill({ response, json: products.map((product: { slug: string }) =>
+      product.slug === "giant-defy-advanced-2" ? { ...product, from_price_vnd: null, from_price_usd_minor: null } : product) });
+  });
+  await page.goto("/");
+  await expect(page.locator(".ride-caption")).toContainText("Giá chưa xác minh");
 });
 
 test("stays still and loads no motion code under reduced motion", async ({ page }) => {
@@ -57,9 +75,8 @@ test("stays still and loads no motion code under reduced motion", async ({ page 
   await kinds(page).scrollIntoViewIfNeeded();
   const before = await page.evaluate(() => scrollY);
   await kinds(page).getByRole("button", { name: "Xe phố" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Phố đông, mình vẫn lướt." })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Xe nổi bật" }).getByRole("link", { name: /^Specialized Sirrus/ })).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBe(before);
-  expect((await page.locator(".ride").boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   expect(scripts).toEqual([]);
 });
 
@@ -73,7 +90,7 @@ test("compares wheel sizes and links gear, workshop and the bench", async ({ pag
   await expect(page.getByRole("link", { name: /^Fizik Kudo MIPS/ })).toHaveAttribute("href", "/gear/fizik-kudo-mips");
   await expect(page.getByRole("link", { name: /^Đánh giá sửa chữa.*Miễn phí/ })).toHaveAttribute("href", "/workshop");
   await page.getByRole("main").getByRole("link", { name: "Ráp thử" }).click();
-  await expect(page.getByRole("heading", { name: "Lắp theo ý bạn." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ráp thử phụ kiện" })).toBeVisible();
 });
 
 test("switches language in place and fits 360 px", async ({ page }) => {
@@ -82,8 +99,10 @@ test("switches language in place and fits 360 px", async ({ page }) => {
   await page.goto("/");
   await kinds(page).getByRole("button", { name: "Trẻ em" }).click();
   expect(await fits(page)).toBe(true);
+  await page.locator("#phone-menu-trigger").click();
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
-  await expect(page.getByRole("heading", { level: 1, name: "Their first real bike." })).toBeVisible();
+  await page.locator("#phone-menu-trigger").press("Escape");
+  await expect(page.getByRole("heading", { level: 1, name: "On a bike, the city slows down." })).toBeVisible();
   await expect(kinds(page).getByRole("button", { name: "Kids" })).toHaveAttribute("aria-current", "true");
   // The photo's link carries this name too until the English catalogue has loaded.
   await expect(page.getByRole("link", { name: "All kids’ bikes" })).toHaveCount(1);
@@ -96,15 +115,15 @@ test("still offers the shop when the catalogue is down, then recovers", async ({
   await page.route("**/api/products?*", (route) => route.abort());
   await page.route("**/api/services", (route) => route.abort());
   await page.goto("/");
-  await expect(page.getByText("Chưa tải được giá xe.")).toBeVisible();
+  await expect(page.getByText("Không tải được xe.")).toBeVisible();
   await expect(page.getByText("Chưa tải được bảng giá xưởng.")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "Lên xe là đi." })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Xem xe", exact: true })).toHaveAttribute("href", "/bikes");
-  await expect(page.locator(".mount .cutout").first()).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Ngồi lên xe, phố chậm lại." })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Xem xe đạp", exact: true })).toHaveAttribute("href", "/bikes");
+  await expect(page.locator(".ride-caption")).toHaveCount(0);
   await page.unroute("**/api/products?*");
   await page.getByRole("button", { name: "Tải lại" }).click();
   await expect(page.getByRole("link", { name: "Giant Defy Advanced 2" })).toBeVisible();
-  await expect(page.getByText("Chưa tải được giá xe.")).toHaveCount(0);
+  await expect(page.getByText("Không tải được xe.")).toHaveCount(0);
 });
 
 test("shows the catalogue photo when a cut-out is missing", async ({ page }) => {
@@ -122,8 +141,7 @@ test("says where to pick up and how long a return may take, without moving the m
   await page.goto("/");
   await expect(page.getByText("Nhận miễn phí tại cửa hàng.")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  await page.getByRole("button", { name: "Lăn tiếp" }).click();
-  const shop = page.getByRole("link", { name: "Xem xe", exact: true });
+  const shop = page.getByRole("link", { name: "Xem xe đạp", exact: true });
   const before = await shop.boundingBox();
   answer();
   await expect(page.getByText("Nhận miễn phí tại TP. Hồ Chí Minh hoặc Hà Nội.")).toBeVisible();
@@ -140,7 +158,7 @@ test("says on every page that this is coursework in test mode", async ({ page })
     await page.evaluate((value) => localStorage.setItem("tori-locale", value), locale);
     for (const path of ["/", "/bikes", "/cart", "/account/login", "/admin", "/no-such-page"]) {
       await page.goto(path);
-      await expect(page.getByRole("contentinfo").getByText(notice[locale], { exact: true })).toBeVisible();
+      await expect(page.getByText(notice[locale], { exact: true }), path).toBeVisible();
     }
   }
 });
@@ -172,8 +190,11 @@ test("shows the shop's own numbers and a strip of brand names that can be stoppe
   await expect(numbers.getByRole("listitem").filter({ hasText: "thương hiệu" }).locator(".sr-only")).toHaveText(String(brands.length));
   await expect(numbers.getByRole("listitem").filter({ hasText: "thương hiệu" }).locator("[aria-hidden]")).toHaveText(String(brands.length));
   await expect(numbers.getByRole("listitem").filter({ hasText: "cửa hàng" }).locator(".sr-only")).toHaveText(String(stores.length));
+  await expect(numbers.getByRole("list", { name: "Thương hiệu đang bán" })).toBeHidden();
+  await numbers.getByText("Thương hiệu", { exact: true }).click();
   // One list in the accessibility tree, each name in it once.
   const strip = numbers.getByRole("list", { name: "Thương hiệu đang bán" });
+  await expect(strip.getByRole("listitem")).toHaveCount(brands.length);
   expect(await strip.getByRole("listitem").evaluateAll((items) => items.map((item) => item.querySelector("img")?.alt ?? item.textContent))).toEqual(brands);
   // Each logo file loads; a brand without one shows its name.
   const logos = strip.locator("img");

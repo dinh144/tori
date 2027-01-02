@@ -13,7 +13,9 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.CookieJar
 import org.junit.rules.ExternalResource
+import vn.tori.shop.data.api.AssistantClient
 import vn.tori.shop.data.api.toriApi
+import vn.tori.shop.data.api.toriClient
 import java.util.concurrent.CopyOnWriteArrayList
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -33,8 +35,11 @@ class FakeShop : ExternalResource() {
 
     val origin get() = server.url("/").toString().trimEnd('/')
     fun api(cookies: CookieJar = CookieJar.NO_COOKIES) = toriApi(origin, cookies)
+    fun assistant(cookies: CookieJar = CookieJar.NO_COOKIES) = AssistantClient(origin, toriClient(origin, cookies))
 
-    fun reply(body: String = "", code: Int = 200) = MockResponse.Builder().code(code).body(body).build()
+    fun reply(body: String = "", code: Int = 200, contentType: String = "application/json") =
+        MockResponse.Builder().code(code).setHeader("Content-Type", contentType).body(body).build()
+
     fun refuse(code: String, status: Int = 409) = reply("""{"detail":{"code":"$code"}}""", status)
 
     override fun before() {

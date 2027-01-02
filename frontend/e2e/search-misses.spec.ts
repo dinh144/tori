@@ -16,7 +16,7 @@ test.describe("a visitor's browser", () => {
 
     await page.getByRole("button", { name: "Tìm sản phẩm" }).click();
     const counted = page.waitForResponse((response) => response.url().endsWith("/api/search-misses"));
-    await page.getByRole("searchbox").or(page.getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" })).fill("yên trẻ em zzqq");
+    await page.getByRole("search", { name: "Tìm sản phẩm" }).getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" }).fill("yên trẻ em zzqq");
     await page.keyboard.press("Enter");
     expect((await counted).status()).toBe(204);
     expect(sent.map((request) => request.postDataJSON())).toEqual([{ q: "yên trẻ em zzqq" }]);
@@ -51,3 +51,42 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
     await section.screenshot({ path: info.outputPath(`misses-${locale}.png`) });
   });
 }
+
+test("forecast and search failures retry independently and preserve the selected period", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  const forecasts = new Set<string>();
+  const days = new Set<string>();
+  await page.route(/\/api\/admin\/demand-forecast(?:\?|$)/, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    forecasts.add(query.toString());
+    return !query.has("v") ? route.fulfill({ status: 500, json: {} }) : route.fulfill({ json: {
+      first_day: "2026-12-25", last_day: "2027-01-21", weeks: 0, demo: false, groups: [],
+      check: { periods: 0, sold: 0, forecast_error: 0, last_month_error: 0, inside: 0 },
+    } });
+  });
+  await page.route("**/api/admin/search-misses?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    days.add(query.toString());
+    return query.get("days") === "90" && !query.has("v")
+      ? route.fulfill({ status: 500, json: {} })
+      : route.fulfill({ json: [{ words: "mũ trẻ em", times: 14, last: "2026-12-20" }] });
+  });
+  await page.goto("/admin/forecast");
+  const misses = page.getByRole("region", { name: "Searched for, not found" });
+  await expect(misses.getByRole("rowheader", { name: "mũ trẻ em" })).toBeVisible();
+  await expect(page.getByText("Couldn’t load forecast", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Retry" }).press("Enter");
+  await expect(page.getByText("Not enough data to forecast")).toBeVisible();
+  expect([...days]).toEqual(["days=30"]);
+
+  await misses.getByRole("tab", { name: "90 days" }).press("Enter");
+  await expect(misses.getByRole("alert")).toHaveText("Couldn’t load searches");
+  await expect(misses.getByRole("rowheader")).toHaveCount(0);
+  await misses.getByRole("button", { name: "Retry" }).press("Enter");
+  await expect(misses.getByRole("rowheader", { name: "mũ trẻ em" })).toBeVisible();
+  await expect(misses.getByRole("tab", { name: "90 days" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Not enough data to forecast")).toBeVisible();
+  expect([...days]).toEqual(["days=30", "days=90", "days=90&v=1"]);
+  expect([...forecasts]).toEqual(["", "v=1"]);
+});

@@ -15,6 +15,7 @@ permissions:
 jobs:
   counter:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -38,7 +39,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb xauth dbus-daemon openbox scrot xdotool
       - run: rustup update stable && rustup default stable && rustup component add clippy
       - run: npm exec --yes --package=pnpm@12.30.1 -- pnpm install --frozen-lockfile
       - run: npm exec --yes --package=pnpm@12.30.1 -- pnpm exec tsc --noEmit
@@ -59,3 +60,37 @@ jobs:
             frontend/src-tauri/target/release/bundle/**/*.msi
             frontend/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+      - name: Build installers for the loopback HTTPS fixture
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          node desktop/installer-fixture.mjs prepare
+          $env:TORI_COUNTER_ORIGIN = 'https://127.0.0.1:18912'
+          $env:TORI_COUNTER_SMOKE_CA = Get-Content -Raw "$env:RUNNER_TEMP/counter-fixture/ca.pem"
+          $bundles = '${{ matrix.bundles }}' -replace ',rpm', ''
+          npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri build --ci --bundles $bundles -- --locked
+      - name: Install, relaunch and remove the counter
+        if: runner.os != 'Linux'
+        timeout-minutes: 5
+        shell: pwsh
+        run: ./desktop/installer-smoke.ps1
+      - name: Install, relaunch and remove the counter under Xvfb
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: |
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' pwsh -NoProfile -File desktop/installer-smoke.ps1
+      - name: Upload counter screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: counter-screenshots-${{ matrix.os }}
+          path: ${{ runner.temp }}/counter-screenshots/*.png
+          if-no-files-found: warn
+      - name: Check the desktop counter with mocked IPC
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          npm exec --yes --package=pnpm@12.30.1 -- pnpm exec playwright install --with-deps chromium
+          npm exec --yes --package=pnpm@12.30.1 -- pnpm exec playwright test --config desktop/playwright.config.ts session.spec.ts

@@ -5,6 +5,17 @@ import { Box3, Matrix4, Quaternion, Vector3 } from "three";
 import { test, vi } from "vitest";
 import { askedModel, askForModel, modelPath, models, sideInView, unlessQuiet } from "./live-model.ts";
 
+test.each([
+  ["jett-alloy-rear-kickstand", false],
+  ["jett-rear-40mm-2-bolt-kickstand", true],
+  ["jett-gear-cable", false],
+  ["jett-road-brake-cable", false],
+  ["muc-off-wet-weather-lube-50ml", false],
+])("%s has a storefront model and only offers AR at a known scale", (name, sized) => {
+  assert.ok(Object.hasOwn(models, name), `No model registered for ${name}`);
+  assert.equal(!models[name].endsWith(" unsized"), sized);
+});
+
 test("every model in the map is a valid glTF binary file under 2.5 MB and 60,000 triangles", async () => {
   for (const name of Object.keys(models)) {
     const file = readFileSync(new URL(`../public${modelPath(name)}`, import.meta.url));
@@ -49,6 +60,7 @@ const longest = {
   "front-light": [.04, .15], "rear-light": [.03, .12], "light-set": [.05, .2], "gps-computer": [.05, .15], "cadence-sensor": [.02, .08],
   bottle: [.15, .3], "bottle-cage": [.1, .25], "bottle-cage-mount": [.03, .15], fender: [.3, 1], lock: [.12, .45],
   "mini-pump": [.1, .4], "floor-pump": [.5, .85], "tyre-lever": [.08, .2], "tyre-tool": [.1, .35], "multi-tool": [.05, .15],
+  kickstand: [.3, .48],
 };
 
 test("a model that AR may show has the size of a real product of its kind", () => {

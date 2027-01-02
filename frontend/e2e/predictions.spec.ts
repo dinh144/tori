@@ -15,8 +15,8 @@ const check = { periods: 15, sold: 51.2, forecast_error: 7.9, last_month_error: 
 const forecast = {
   first_day: "2026-12-25", last_day: "2027-01-21", weeks: 26, demo: true, check: { ...check, periods: 30, forecast_error: 5.1, last_month_error: 5.5, inside: 26 },
   groups: [
-    { kind: "accessory", weeks: 26, recent_units: 109, last_month: 63, estimate: { expected: 54, low: 36, high: 73, last_month: 63 }, check },
     { kind: "electronics", weeks: 26, recent_units: 5, last_month: 2, estimate: null, check: { periods: 0, sold: 0, forecast_error: 0, last_month_error: 0, inside: 0 } },
+    { kind: "accessory", weeks: 26, recent_units: 109, last_month: 63, estimate: { expected: 54, low: 36, high: 73, last_month: 63 }, check },
     { kind: "helmet", weeks: 1, recent_units: 12, last_month: 12, estimate: null, check: { periods: 0, sold: 0, forecast_error: 0, last_month_error: 0, inside: 0 } },
   ],
 };
@@ -73,6 +73,7 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
     await look(page, locale, colorScheme);
     await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
     await page.route("**/api/admin/demand-forecast", (route) => route.fulfill({ json: forecast }));
+    await page.route("**/api/admin/search-misses?*", (route) => route.fulfill({ json: [] }));
     await page.goto("/admin/revenue");
     await expect(page.getByRole("heading", { level: 1, name: vi ? "Doanh thu" : "Revenue" })).toBeVisible();
     const menu = page.getByRole("button", { name: vi ? "Mở menu" : "Open menu" });
@@ -81,11 +82,20 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
     await expect(page.getByRole("heading", { level: 1, name: vi ? "Dự báo bán hàng" : "Sales forecast" })).toBeVisible();
     const main = page.locator(".admin-main");
     await expect(main.getByText(vi ? "Dữ liệu demo" : "Demo data", { exact: true })).toBeVisible();
-    const row = (name: string) => page.getByRole("row").filter({ has: page.getByRole("rowheader", { name }) });
-    await expect(row(vi ? "Phụ kiện" : "Accessories")).toContainText(/54.*36–73.*63/);
-    await expect(row(vi ? "Phụ kiện" : "Accessories")).toContainText(vi ? /7,9.*8,6/ : /7\.9.*8\.6/);
-    // Thin data: words, no number that looks like a forecast.
-    await expect(row(vi ? "Thiết bị điện tử" : "Electronics")).toContainText(vi ? "Chưa đủ dữ liệu: 5 sản phẩm trong 8 tuần qua" : "Not enough data: 5 items in the last 8 weeks");
+    await expect(main).toContainText(vi ? "25 thg 12, 2026 – 21 thg 1, 2027" : "Dec 25, 2026 – Jan 21, 2027");
+    await expect(main).toContainText(vi ? "Đơn vị: sản phẩm" : "Units: items");
+    const estimates = main.getByRole("table", { name: vi ? "Ước tính" : "Estimates" });
+    const insufficient = main.getByRole("table", { name: vi ? "Chưa đủ dữ liệu" : "Insufficient data" });
+    const accessories = estimates.getByRole("row").filter({ has: page.getByRole("rowheader", { name: vi ? "Phụ kiện" : "Accessories" }) });
+    await expect(estimates.getByRole("columnheader", { name: vi ? "Khoảng dự báo" : "Forecast range" })).toHaveCount(1);
+    await expect(accessories.getByRole("cell")).toHaveCount(4);
+    await expect(accessories.getByRole("cell").nth(0)).toContainText("54");
+    await expect(accessories.getByRole("cell").nth(1)).toContainText("36–73");
+    await expect(accessories.getByRole("cell").nth(2)).toContainText("63");
+    await expect(accessories.getByRole("cell").nth(3)).toContainText(vi ? /7,9.*8,6/ : /7\.9.*8\.6/);
+    await expect(estimates.getByRole("rowheader")).toHaveCount(1);
+    await expect(insufficient.getByRole("rowheader")).toHaveCount(2);
+    await expect(insufficient).toContainText(vi ? "5 sản phẩm trong 8 tuần qua" : "5 items in the last 8 weeks");
     // A word is never cut in two on a phone.
     if (!vi) for (const name of ["Accessories", "Electronics", "Helmets"]) expect(await page.getByRole("rowheader", { name }).evaluate((cell) => {
       const range = document.createRange();
@@ -93,12 +103,24 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
       return range.getClientRects().length;
     })).toBe(1);
     // A new group in an old shop: its own weeks, not the shop's.
-    await expect(row(vi ? "Mũ bảo hiểm" : "Helmets")).toContainText(vi ? "Chưa đủ dữ liệu: mới có 1 tuần" : /Not enough data: only 1 week(?!s)/);
-    await expect(main).toContainText(vi ? "Đây là ước tính. Số nhỏ là khoảng dự báo: khoảng 8 trên 10 lần, số bán thật nằm trong đó." : "This is an estimate. The small numbers are its range: about 8 times in 10 the real number falls inside.");
-    await expect(main).toContainText(vi ? "lệch trung bình 5,1 sản phẩm mỗi nhóm; cách “như tháng trước” lệch 5,5" : "off by 5.1 items per group on average; “same as last month” was off by 5.5");
-    await expect(main).toContainText(vi ? "26 trên 30 lần" : "26 of 30 times");
+    await expect(insufficient).toContainText(vi ? "1 tuần có dữ liệu" : "1 week of history");
+    const accuracy = main.getByText(vi ? "Xem độ chính xác" : "Check accuracy", { exact: true });
+    const coverage = main.getByText(vi ? "26 trên 30 lần" : "26 of 30 times", { exact: true });
+    await expect(coverage).toBeHidden();
+    await accuracy.press("Enter");
+    await expect(coverage).toBeVisible();
+    await expect(main).toContainText(vi ? /Sai số dự báo.*5,1.*Sai số nếu lấy số tháng trước.*5,5/ : /Forecast error.*5\.1.*Error using last month’s sales.*5\.5/);
+    await expect(main).toContainText(vi ? "Các kỳ thử có tuần trùng nhau." : "Test periods overlap.");
+    await expect(main).toContainText(vi ? "8 sản phẩm bán ra" : "8 items sold");
+    await expect(main).toContainText(vi ? "8 trên 10 kết quả" : "8 in 10 outcomes");
     await expect(main).toContainText(vi ? "Các đơn hàng này là mô phỏng" : "These orders are simulated");
     await sound(page, ".admin-main");
+
+    await page.locator("html").evaluate((node) => { node.style.fontSize = "200%"; });
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await main.locator(".forecast-page").evaluate((node) => node.scrollWidth <= node.clientWidth + 1), `${width}px at 200% text`).toBe(true);
+    }
   });
 }
 
@@ -133,12 +155,23 @@ test("a kind of bike without a rule gets no date, and a failed answer still lead
 test("a new shop has no forecast yet, and staff can't open the page", async ({ page }) => {
   await look(page, "en", "light");
   let role = "admin";
+  const reads: string[] = [];
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "desk@example.test", role } }));
-  await page.route("**/api/admin/demand-forecast", (route) => route.fulfill({ json: { ...forecast, weeks: 0, demo: false, groups: [], check: { ...check, periods: 0 } } }));
+  await page.route("**/api/admin/demand-forecast", (route) => {
+    if (role === "staff") reads.push("forecast");
+    return route.fulfill({ json: { ...forecast, weeks: 0, demo: false, groups: [], check: { ...check, periods: 0 } } });
+  });
+  await page.route("**/api/admin/search-misses?*", (route) => {
+    if (role === "staff") reads.push("searches");
+    return route.fulfill({ json: [] });
+  });
   await page.goto("/admin/forecast");
-  await expect(page.getByText("No sales to learn from yet.")).toBeVisible();
+  await expect(page.getByText("Not enough data to forecast")).toBeVisible();
+  await expect(page.getByText(/forecast uses sales through yesterday/)).toBeVisible();
   await expect(page.getByText("Demo data", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Nothing in this period.")).toBeVisible();
   role = "staff";
   await page.reload();
   await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
+  expect(reads).toEqual([]);
 });

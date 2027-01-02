@@ -22,6 +22,7 @@ from tori.models import (
     ExchangeRate,
     Inventory,
     Order,
+    PickupSlot,
     Product,
     ProductTranslation,
     Quote,
@@ -150,6 +151,7 @@ def dates(first: int, last: int, basis: str, demo: bool = False) -> dict[str, ob
     }
 
 
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
 def test_the_product_page_gets_a_range_from_its_store_area_and_past_deliveries(
     checkout_data: tuple[TestClient, str, list[int]],
 ) -> None:
@@ -171,6 +173,19 @@ def test_the_product_page_gets_a_range_from_its_store_area_and_past_deliveries(
     assert ask(client, sku, sku) == dates(3, 4, "history", demo=True)
 
 
+def test_bike_delivery_cannot_start_before_store_readiness(
+    checkout_data: tuple[TestClient, str, list[int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sku, stores = checkout_data
+    delivery_zone(sku, stores[0])
+    starts = at_noon(today() + timedelta(days=2))
+    slot = PickupSlot(store_id=stores[0], starts_at=starts)
+    monkeypatch.setattr("tori.fulfilment.first_pickup_slot", lambda *_: slot)
+    for _ in range(10):
+        past_delivery(sku, stores[0], -1)
+    assert ask(client, sku, sku) == dates(2, 3, "history")
+
+
 def test_the_range_keeps_to_the_working_days_of_the_route(
     checkout_data: tuple[TestClient, str, list[int]],
 ) -> None:
@@ -184,6 +199,7 @@ def test_the_range_keeps_to_the_working_days_of_the_route(
     assert ask(client, sku, sku) == dates(3, 3 + 5 * 7, "thin")
 
 
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
 def test_the_first_day_is_never_a_day_off(
     checkout_data: tuple[TestClient, str, list[int]],
 ) -> None:
@@ -200,6 +216,7 @@ def test_the_first_day_is_never_a_day_off(
     assert ask(client, sku, sku) == dates(1, 8, "history")
 
 
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
 def test_the_store_that_would_send_the_item_decides(
     checkout_data: tuple[TestClient, str, list[int]],
 ) -> None:

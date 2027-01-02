@@ -69,7 +69,8 @@ def test_lists_do_not_query_per_row(empty_database: None) -> None:
             rows = client.get("/api/admin/workshop/assessments").json()
             assert len(rows) == 3
             # The fit notice and the units of each booking, not its store and service.
-            assert len(statements) <= 2 * len(rows) + 5, statements
+            # Six before the rows: account, session again, last use, stores, services, list.
+            assert len(statements) <= 2 * len(rows) + 6, statements
     finally:
         event.remove(engine, "before_cursor_execute", count)
 

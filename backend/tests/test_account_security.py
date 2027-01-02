@@ -257,6 +257,10 @@ iphone_safari = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1"
 )
+linux_chromium = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) HeadlessChrome/143.0.0.0 Safari/537.36"
+)
 
 
 @pytest.mark.parametrize(
@@ -264,6 +268,8 @@ iphone_safari = (
     [
         (windows_edge, ("Edge", "Windows")),
         (windows_edge.partition(" Edg/")[0], ("Chrome", "Windows")),
+        (linux_chromium, ("Chromium", "Linux")),
+        (linux_chromium.replace("HeadlessChrome/", "Chromium/"), ("Chromium", "Linux")),
         (iphone_safari, ("Safari", "iPhone")),
         (iphone_safari.replace("Version/19.1", "CriOS/143.0"), ("Chrome", "iPhone")),
         (
@@ -302,11 +308,14 @@ def listed(client: TestClient) -> list[dict[str, Any]]:
 def test_session_list_names_devices_and_hides_secrets() -> None:
     email = register()
     phone = sign_in(email, agent=iphone_safari)
-    laptop = sign_in(email, agent=windows_edge)
+    refused = sign_in(email, "wrong password", agent=linux_chromium, expected=401)
+    assert session_cookie not in refused.cookies
+    assert refused.get(sessions_url).status_code == 401
+    laptop = sign_in(email, agent=linux_chromium)
     sign_in(register(), agent=windows_edge)
     rows = listed(laptop)
     assert [(row["browser"], row["system"], row["current"]) for row in rows] == [
-        ("Edge", "Windows", True),
+        ("Chromium", "Linux", True),
         ("Safari", "iPhone", False),
     ]
     assert set(rows[0]) == {
@@ -331,7 +340,7 @@ def test_session_list_names_devices_and_hides_secrets() -> None:
     words = [
         value for value in stored if not isinstance(value, bytes | UUID | datetime)
     ]
-    assert words == ["customer", "Edge", "Windows"]
+    assert words == ["customer", "Chromium", "Linux"]
 
 
 # The cart locks the account; /api/me only reads it, as the staff pages do.
@@ -385,6 +394,98 @@ def test_a_customer_ends_one_session_or_all_others() -> None:
     assert stranger.get("/api/me").status_code == 200
 
 
+def test_push_opt_in_belongs_to_the_exact_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "fixture")
+    email = register()
+    first, second, stranger = sign_in(email), sign_in(email), sign_in(register())
+    endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4()}"
+    body = {"endpoint": endpoint, "keys": {"p256dh": "fixture", "auth": "fixture"}}
+    path = "/api/me/push"
+    assert browser().post(f"{path}/subscribe", json=body).status_code == 401
+    assert first.post(f"{path}/subscribe", json=body).status_code == 204
+    for other in (second, stranger):
+        assert other.get(path).json()["subscribed"] is False
+        assert other.post(f"{path}/subscribe", json=body).status_code == 409
+        assert other.post(f"{path}/unsubscribe").status_code == 204
+        assert first.get(path).json()["subscribed"] is True
+    old_session = browser()
+    old_session.cookies.set(session_cookie, first.cookies[session_cookie])
+    assert change(first, "not the password") == (400, {"code": "wrong_password"})
+    assert first.get(path).json()["subscribed"] is True
+    assert change(first, old_password) == (204, None)
+    assert first.get(path).json()["subscribed"] is False
+    assert old_session.post(f"{path}/subscribe", json=body).status_code == 401
+    assert second.post(f"{path}/subscribe", json=body).status_code == 401
+    assert first.post(f"{path}/subscribe", json=body).status_code == 204
+    assert first.get(path).json()["subscribed"] is True
+    assert first.post("/api/logout").status_code == 204
+    second = sign_in(email, new_password)
+    assert second.post(f"{path}/subscribe", json=body).status_code == 204
+    owner = sign_in(email, new_password)
+    device = next(
+        row for row in owner.get("/api/me/sessions").json() if not row["current"]
+    )
+    assert owner.delete(f"/api/me/sessions/{device['id']}").status_code == 204
+    assert second.post(f"{path}/subscribe", json=body).status_code == 401
+    assert stranger.post(f"{path}/subscribe", json=body).status_code == 204
+
+
+def test_push_device_cap_and_disabled_registration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    email = register()
+    first, second = sign_in(email), sign_in(email)
+    path = "/api/me/push"
+    body = {
+        "endpoint": f"https://fcm.googleapis.com/fcm/send/{uuid4()}",
+        "keys": {"p256dh": "fixture", "auth": "fixture"},
+    }
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "")
+    assert first.get(path).json()["supported"] is False
+    assert (
+        first.post(f"{path}/subscribe", json=body).json()["detail"]["code"]
+        == "push_unavailable"
+    )
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "fixture")
+    monkeypatch.setattr("tori.notifications.max_subscriptions", 1)
+    assert first.post(f"{path}/subscribe", json=body).status_code == 204
+    body["endpoint"] = f"https://fcm.googleapis.com/fcm/send/{uuid4()}"
+    assert (
+        second.post(f"{path}/subscribe", json=body).json()["detail"]["code"]
+        == "push_device_limit"
+    )
+    assert first.post(f"{path}/unsubscribe").status_code == 204
+    assert second.post(f"{path}/subscribe", json=body).status_code == 204
+
+
+def test_push_endpoint_can_move_to_another_user_after_the_old_session_expires(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "fixture")
+    first, next_user = sign_in(register()), sign_in(register())
+    body = {
+        "endpoint": f"https://fcm.googleapis.com/fcm/send/{uuid4()}",
+        "keys": {"p256dh": "fixture", "auth": "fixture"},
+    }
+    path = "/api/me/push"
+    assert first.post(f"{path}/subscribe", json=body).status_code == 204
+    refusal = next_user.post(f"{path}/subscribe", json=body)
+    assert refusal.status_code == 409
+    assert refusal.json()["detail"]["code"] == "push_endpoint_in_use"
+
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(LoginSession)
+            .where(LoginSession.token_hash == token_hash(first.cookies[session_cookie]))
+            .values(expires_at=func.now() - timedelta(seconds=1))
+        )
+    assert next_user.post(f"{path}/subscribe", json=body).status_code == 204
+    assert next_user.get(path).json()["subscribed"] is True
+    assert first.post(f"{path}/subscribe", json=body).status_code == 401
+
+
 def test_ended_sessions_are_neither_listed_nor_kept() -> None:
     email = register()
     sign_in(email)
@@ -405,17 +506,19 @@ def test_ended_sessions_are_neither_listed_nor_kept() -> None:
 def test_sessions_from_before_the_list_keep_working() -> None:
     client = sign_in(register())
     hashed = token_hash(client.cookies[session_cookie])
-    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
-        "f_session_devices"
-    )
-    assert revision is not None
+    migrations = ScriptDirectory.from_config(Config("alembic.ini"))
+    revision = migrations.get_revision("f_session_devices")
+    push = migrations.get_revision("f_push_subscriptions")
+    assert revision is not None and push is not None
     with (
         database_engine().connect() as connection,
         connection.begin() as transaction,
         Operations.context(MigrationContext.configure(connection)),
     ):
+        push.module.downgrade()
         revision.module.downgrade()
         revision.module.upgrade()
+        push.module.upgrade()
         row = connection.execute(
             text(
                 "SELECT id, browser, expires_at - created_at AS life, "

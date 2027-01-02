@@ -38,6 +38,7 @@ def test_bench_places_catalogue_items_on_a_catalogue_bike(
     assert rack["fit"]["result"] == "fits_by_specification"
     assert "rack & mudguard mounts" in rack["fit"]["host_spec"]
     assert rack["sku"] and rack["price_vnd"] and rack["name"]
+    assert rack["finish"] == "Black"
     pads = items["jett-triple-compound-72mm-brake-pads"]
     assert (pads["place"], pads["visible"]) == ("brakes", False)
     assert pads["fit"]["result"] == "does_not_fit"
@@ -50,20 +51,31 @@ def test_bench_places_catalogue_items_on_a_catalogue_bike(
     assert client.get("/api/bench/jett-alloy-rear-rack").status_code == 404
     assert client.get("/api/bench/no-such-bike").status_code == 404
 
-    # Every variant sold out: the price still shows, but no SKU goes to the cart.
     with Session(database_engine()) as db, db.begin():
-        stock = list(
-            db.scalars(
-                select(Inventory)
-                .join(Variant, Variant.id == Inventory.variant_id)
-                .join(Product, Product.id == Variant.product_id)
-                .where(Product.slug == "jett-alloy-rear-rack")
-            )
-        )
-        held = [((row.store_id, row.variant_id, row.lot), row.held) for row in stock]
-        for row in stock:
-            row.held = row.on_hand
+        stock = db.execute(
+            select(Inventory, Variant.sku)
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .join(Product, Product.id == Variant.product_id)
+            .where(Product.slug == "jett-alloy-rear-rack")
+        ).all()
+        held = [((row.store_id, row.variant_id, row.lot), row.held) for row, _ in stock]
+        for row, sku in stock:
+            if sku == rack["sku"]:
+                row.held = row.on_hand
     try:
+        replacement = {
+            item["slug"]: item
+            for item in client.get("/api/bench/trek-fx-2-gen-4").json()
+        }["jett-alloy-rear-rack"]
+        assert replacement["sku"] and replacement["sku"] != rack["sku"]
+        assert replacement["name"] == rack["name"]
+        assert replacement["finish"] == "Silver"
+
+        # Every variant sold out: the price still shows, but no SKU goes to the cart.
+        with Session(database_engine()) as db, db.begin():
+            for key, _ in held:
+                row = db.get_one(Inventory, key)
+                row.held = row.on_hand
         sold_out = {
             item["slug"]: item
             for item in client.get("/api/bench/trek-fx-2-gen-4").json()

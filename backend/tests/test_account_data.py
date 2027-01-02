@@ -706,6 +706,47 @@ def test_export_of_a_new_account_is_empty_but_complete(
     }
 
 
+def test_profile_is_private_and_exported(shop: Shop) -> None:
+    url = "/api/me/profile"
+    owner, neighbour, guest = (visitor(uuid4().hex) for _ in range(3))
+    for client in (owner, neighbour):
+        sign_in(client)
+    details = {"name": "Nguyễn Hà", "phone": "+84 901 234 567"}
+    saved = owner.put(url, json={key: f" {value} " for key, value in details.items()})
+    assert saved.status_code == 204, saved.text
+    assert saved.headers["Cache-Control"] == "no-store"
+    for client, expected in ((owner, details), (neighbour, dict.fromkeys(details))):
+        profile = client.get("/api/me").json()
+        exported = client.post(export_url).json()["profile"]
+        assert {key: profile[key] for key in details} == expected
+        assert {key: exported[key] for key in details} == expected
+
+    for client in (guest, shop.admin, shop.staff):
+        assert client.put(url, json=details).status_code == 401
+    assert guest.get("/api/me").status_code == 401
+    assert guest.post(export_url).status_code == 401
+    assert (
+        owner.put(
+            url, json=details, headers={"Origin": "https://elsewhere.test"}
+        ).status_code
+        == 403
+    )
+    assert (
+        neighbour.put(
+            url, json={**details, "email": owner.get("/api/me").json()["email"]}
+        ).status_code
+        == 422
+    )
+    assert all(neighbour.get("/api/me").json()[key] is None for key in details)
+
+    bad_phone = "0901234567, 0912345678"
+    refused = owner.put(url, json={"name": "Changed", "phone": bad_phone})
+    assert refused.status_code == 422
+    assert refused.json()["detail"][0]["loc"] == ["body", "phone"]
+    assert bad_phone not in refused.text
+    assert {key: owner.get("/api/me").json()[key] for key in details} == details
+
+
 def test_claimed_guest_order_belongs_to_the_account_that_claimed_it(
     checkout_data: tuple[TestClient, str, list[int]],
 ) -> None:

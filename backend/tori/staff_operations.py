@@ -6,8 +6,10 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import (
     ColumnElement,
+    Text,
     and_,
     case,
+    cast,
     delete,
     func,
     or_,
@@ -21,6 +23,7 @@ from sqlalchemy.orm import Session
 from tori.accents import fold, folded
 from tori.account_security import require_recent_sign_in
 from tori.admin_audit import audit_change, changed, product_names, store_names
+from tori.auth import clear_two_step_code_attempts
 from tori.availability import sellable_quantity, sellable_variant
 from tori.checkout import conflict
 from tori.db import Database
@@ -41,12 +44,14 @@ from tori.models import (
     StaffInvite,
     StockMovement,
     Store,
+    TwoStepFactor,
     User,
     Variant,
 )
 from tori.models import Session as LoginSession
 from tori.order_access import account_deleted
 from tori.revenue import is_demo_sale
+from tori.two_step import enabled_factor, end_challenges
 
 router = APIRouter(prefix="/admin")
 Reason = Annotated[
@@ -119,6 +124,7 @@ def stock_balances(
     response: Response,
     db: Database,
     level: StockLevel | None = None,
+    term: Annotated[str, Query(max_length=200)] = "",
     locale: Locale = "vi",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> StockBalances:
@@ -131,7 +137,7 @@ def stock_balances(
         if threshold < 0:
             raise ValueError("TORI_LOW_STOCK_THRESHOLD must be non-negative")
         sellable = func.sum(sellable_quantity())
-        balances = (
+        balances_query = (
             select(
                 Variant.sku.label("sku"),
                 ProductTranslation.name,
@@ -160,8 +166,17 @@ def stock_balances(
             )
             .where(sellable_variant())
             .group_by(Variant.id, ProductTranslation.name)
-            .subquery()
         )
+        if term:
+            balances_query = balances_query.where(
+                or_(
+                    Variant.sku.icontains(term, autoescape=True),
+                    folded(cast(ProductTranslation.name, Text)).contains(
+                        fold(term), autoescape=True
+                    ),
+                )
+            )
+        balances = balances_query.subquery()
         query = select(balances)
         if level is not None:
             query = query.where(balances.c.level == level)
@@ -335,15 +350,17 @@ class DeskUser(BaseModel):
     role: str
     store_id: int | None
     active: bool
+    two_step_enabled: bool = False
 
 
-def user_view(user: User) -> DeskUser:
+def user_view(user: User, two_step_enabled: bool = False) -> DeskUser:
     return DeskUser(
         id=user.id,
         email=user.email,
         role=user.role,
         store_id=user.store_id,
         active=user.active,
+        two_step_enabled=two_step_enabled,
     )
 
 
@@ -358,7 +375,13 @@ def users(
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         staff_user(request, db, admin_only=True)
-        query = select(User).order_by(User.email, User.id).offset(offset).limit(25)
+        query = (
+            select(User, TwoStepFactor.last_accepted_step.is_not(None))
+            .outerjoin(TwoStepFactor, TwoStepFactor.user_id == User.id)
+            .order_by(User.email, User.id)
+            .offset(offset)
+            .limit(25)
+        )
         if term := q.strip():
             # An account has no name of its own; its orders hold the customer's.
             name = folded(Order.snapshot["contact"]["name"].astext)
@@ -370,7 +393,7 @@ def users(
                     User.id.in_(select(OrderClaim.user_id).join(Order).where(named)),
                 )
             )
-        return [user_view(row) for row in db.scalars(query)]
+        return [user_view(row, enabled) for row, enabled in db.execute(query)]
 
 
 def access_turn(db: Session) -> None:
@@ -450,7 +473,7 @@ def change_role(
         if not row.active and (row.role == "customer" or data.role != "customer"):
             raise conflict("account_locked")
         if row.role == data.role and row.store_id == data.store_id:
-            return user_view(row)
+            return user_view(row, enabled_factor(db, row) is not None)
         require_staff_store(db, data.role, data.store_id)
         # Out of a lock it opens the account again, as an unlock does.
         if data.role != "customer" or not row.active:
@@ -488,14 +511,62 @@ def change_role(
             ),
             reason_ref=f"role:{change.id}",
         )
+        if row.role == "customer":
+            db.execute(delete(TwoStepFactor).where(TwoStepFactor.user_id == row.id))
+        else:
+            end_challenges(db, row.id)
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
         end_invites_of(db, row)
-        return user_view(row)
+        return user_view(row, enabled_factor(db, row) is not None)
 
 
 class LockEdit(BaseModel):
     locked: bool
     reason: Reason
+
+
+class TwoStepReset(BaseModel):
+    reason: Reason
+
+
+@router.post("/users/{user_id}/two-step/reset", status_code=204, dependencies=mutation)
+def reset_staff_two_step(
+    user_id: UUID, data: TwoStepReset, request: Request, db: Database
+) -> Response:
+    with db.begin():
+        access_turn(db)
+        actor = staff_user(request, db, admin_only=True)
+        require_may_grant(request, db, actor)
+        user = db.get(User, user_id, with_for_update=True)
+        if user is None or user.role != "staff":
+            raise HTTPException(404, {"code": "staff_not_found"})
+        factor = db.get(TwoStepFactor, user.id)
+        if factor is None or factor.last_accepted_step is None:
+            raise conflict("two_step_not_enabled")
+        end_challenges(db, user.id)
+        db.delete(factor)
+        clear_two_step_code_attempts(db, user.id)
+        db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+        change = DeskRoleChange(
+            user_id=user.id,
+            actor_id=actor.id,
+            previous_role=user.role,
+            previous_store_id=user.store_id,
+            role=user.role,
+            store_id=user.store_id,
+            reason=data.reason,
+        )
+        db.add(change)
+        db.flush()
+        audit_change(
+            db,
+            actor.id,
+            "staff.two_step_reset",
+            subject_id=user.id,
+            store_id=user.store_id,
+            reason_ref=f"role:{change.id}",
+        )
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.put("/users/{user_id}/lock", dependencies=mutation)
@@ -515,7 +586,7 @@ def lock_user(
         if row.role == "customer":
             raise conflict("not_staff")
         if row.active is not data.locked:
-            return user_view(row)
+            return user_view(row, enabled_factor(db, row) is not None)
         if not data.locked:
             require_may_grant(request, db, actor)
         # The same role before and after: the row holds the reason, and a deletion
@@ -541,10 +612,11 @@ def lock_user(
             changes={"active": [data.locked, row.active]},
             reason_ref=f"role:{change.id}",
         )
+        end_challenges(db, row.id)
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
         if data.locked:
             end_invites_of(db, row)
-        return user_view(row)
+        return user_view(row, enabled_factor(db, row) is not None)
 
 
 class Revenue(BaseModel):

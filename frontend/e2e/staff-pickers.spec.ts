@@ -134,9 +134,13 @@ for (const locale of ["vi", "en"]) {
     const first = page.getByRole("article").filter({ hasText: "Nguyễn Ánh" });
     await expect(first).toContainText(vi ? "Đổi hàng · Đã yêu cầu" : "Exchange · requested");
     await expect(first).toContainText(vi ? "Đà Nẵng" : "Da Nang");
+    await expect(first).toContainText("Tori Helmet");
+    await expect(first).not.toContainText(orderId);
+    await expect(page.locator("footer.site-footer")).toHaveCount(0);
     await look(page, info, "returns");
-    await first.getByRole("link", { name: new RegExp(orderId) }).press("Enter");
+    await first.getByRole("link", { name: vi ? "Mở đơn hàng FC9AA5B0" : "Open order FC9AA5B0" }).press("Enter");
     await expect(page).toHaveURL(new RegExp(`/admin/orders/${orderId}`));
+    await expect(page.getByRole("main")).not.toContainText(orderId);
     await page.getByRole("main").locator('a[href="/admin/returns"]').first().click();
     await expect(first).toBeVisible();
     // A store sees only its own returns, so its name says nothing there.
@@ -153,17 +157,21 @@ for (const locale of ["vi", "en"]) {
     await desk(page, locale, { "/api/support/threads": inbox, "/api/support/hours": { revision: 0, week: Array(7).fill(null), holidays: {} } });
     await page.goto("/admin/support");
     await page.getByRole("button", { name: /Nguyễn Ánh/ }).press("Enter");
-    const link = page.getByRole("main").getByRole("link", { name: new RegExp(orderId) });
+    const link = page.getByRole("main").getByRole("link", { name: /FC9AA5B0/ });
     await expect(link).toHaveAttribute("href", `/admin/orders/${orderId}`);
-    await expect(link).toHaveText(new RegExp(vi ? "^Đơn mới nhất [0-9a-f]" : "^Latest order [0-9a-f]"));
+    await expect(link).toHaveText(new RegExp(vi ? "^Đơn mới nhất [0-9A-F]" : "^Latest order [0-9A-F]"));
     await expect(page.getByRole("button", { name: vi ? "Tiếp nhận" : "Claim chat" })).toHaveCSS("height", /^(3|4)\d/);
     await look(page, info, "support");
+    const back = page.getByRole("button", { name: vi ? "Về hàng chờ" : "Back to queue" });
+    if (info.project.name === "phone") await back.click();
     await page.getByRole("button", { name: /b12345/ }).click();
     await expect(link).toHaveCount(0);
+    if (info.project.name === "phone") await back.click();
     await page.getByRole("button", { name: /Khách lẻ/ }).click();
-    await expect(link).toHaveText(new RegExp(vi ? "^Đơn hàng [0-9a-f]" : "^Order [0-9a-f]"));
+    await expect(link).toHaveText(new RegExp(vi ? "^Đơn hàng [0-9A-F]" : "^Order [0-9A-F]"));
     inbox.role = "staff";
+    if (info.project.name === "phone") await back.click();
     await page.getByRole("button", { name: /Nguyễn Ánh/ }).click();
-    await expect(link).toHaveText(new RegExp(vi ? "^Đơn mới nhất tại cửa hàng của bạn [0-9a-f]" : "^Latest order at your store [0-9a-f]"));
+    await expect(link).toHaveText(new RegExp(vi ? "^Đơn mới nhất tại cửa hàng của bạn [0-9A-F]" : "^Latest order at your store [0-9A-F]"));
   });
 }

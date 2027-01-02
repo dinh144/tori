@@ -1,6 +1,7 @@
 // Set the initial theme before the application and its styles render.
 (() => {
   const admin = /^\/admin(?:\/|$)/i.test(location.pathname);
+  if (admin) document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/counter.webmanifest");
   const key = admin ? "tori-admin-theme" : "tori-theme";
   let saved;
   let english = false;
@@ -14,16 +15,6 @@
     matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 
   if (english) document.documentElement.lang = "en";
-
-  // The first picture of the home page; src/film.tsx shows the same file.
-  if (location.pathname === "/") {
-    const poster = document.createElement("link");
-    poster.rel = "preload";
-    poster.as = "image";
-    poster.fetchPriority = "high";
-    poster.href = `/film/film-${matchMedia("(max-aspect-ratio: 1/1)").matches ? "phone" : "wide"}.webp`;
-    document.head.append(poster);
-  }
 
   const ask = (rel, href, as) => {
     const link = document.createElement("link");
@@ -45,7 +36,7 @@
   if (answer) window.early = { address: `/api${answer}`, answer: fetch(`/api${answer}`, { headers: { Accept: "application/json" } }).catch(() => {}) };
 
   // Their code would otherwise wait for the application. The build writes the names of the files, see vite.config.ts.
-  const files = JSON.parse(document.currentScript.dataset.pages ?? "{}")[admin ? "admin" : order ? "order" : checkout ? "checkout" : ""] ?? [];
+  const files = JSON.parse(document.currentScript.dataset.pages ?? "{}")[admin ? "admin" : order ? "order" : checkout ? "checkout" : location.pathname === "/" ? "home" : ""] ?? [];
   for (const file of files) {
     if (file.endsWith(".css")) ask("preload", `/${file}`, "style");
     else ask("modulepreload", `/${file}`);

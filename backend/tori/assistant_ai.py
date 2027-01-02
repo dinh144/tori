@@ -31,6 +31,7 @@ from sqlalchemy import delete, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from tori.accents import fold
 from tori.assistant import Input, Preferences, recommendations
 from tori.assistant_budget import Reservation, record, reserve, settle
 from tori.assistant_delivery import sent, wanted_at
@@ -84,7 +85,7 @@ from tori.checkout import issue_guest, lock_guest, lock_login_user
 from tori.db import Database, database_engine
 from tori.errors import unprocessable_json
 from tori.fit import charts, find_fit
-from tori.knowledge import Found, drawn_from, meaning_of, search, titles
+from tori.knowledge import Found, drawn_from, meaning_of, read, search, titles
 from tori.models import AssistantExchange, AssistantTurn, GuestSession, KnowledgeGap
 from tori.product_photos import reencode_chat_photo
 from tori.rates import database_time, local_time
@@ -652,9 +653,16 @@ def read_up(turn: Turn) -> tuple[str, dict[str, JsonValue]]:
     return f"THE SHOP\n\n{shop.text}\n\nLIST OF ANSWERS\n{listed}", newest
 
 
-def without_model(turn: Turn, answered: bool) -> tuple[Found | None, list[Card]]:
+def without_model(turn: Turn, answered: bool) -> tuple[Found | None, list[Card], bool]:
     """What code alone can tell: the shop's closest answer and the products asked for."""
     locale, filters = turn.data.locale, turn.data.filters
+    if re.search(
+        r"\b(?:doi tra|tra hang|return (?:it|an item|policy)|returns)\b",
+        fold(turn.message),
+    ):
+        with Session(database_engine()) as db:
+            policy = read(db, ["return"], locale)
+        return (policy[0] if policy else None), [], bool(policy)
     vector = meaning_of(turn.message, locale)
     with Session(database_engine()) as db:
         found = search(db, turn.message, locale, limit=1, vector=vector)
@@ -670,7 +678,7 @@ def without_model(turn: Turn, answered: bool) -> tuple[Found | None, list[Card]]
                 keep(turn, "", "fallback")
             if filters:
                 slugs = [card.slug for card in recommendations(filters, db)[:8]]
-        return closest, named(db, slugs, locale)
+        return closest, named(db, slugs, locale), False
 
 
 def unanswered(turn: Turn, answer: str) -> str | None:
@@ -1350,11 +1358,15 @@ async def conversation(turn: Turn) -> AsyncGenerator[ServerSentEvent, None]:
             )
     yield ServerSentEvent(event="notice", data={"code": reason})
     sources = turn.facts.sources(answer)
+    answer_matched = False
     if reason not in {"bot_paused", "session_required"}:
         closest: Found | None = None
         with suppress(SQLAlchemyError):
-            closest, cards = await run_in_threadpool(without_model, turn, bool(answer))
+            closest, cards, matched = await run_in_threadpool(
+                without_model, turn, bool(answer)
+            )
         if closest and not answer:
+            answer_matched = matched
             answer = [closest.text]
             if not (turn.photo or turn.navigation_enabled):
                 sources = [closest.title]
@@ -1364,6 +1376,7 @@ async def conversation(turn: Turn) -> AsyncGenerator[ServerSentEvent, None]:
         event="done",
         data={
             "mode": "fallback",
+            "answer_matched": answer_matched,
             "product_ids": [card.slug for card in cards],
             "sources": sources,
             "turn_id": turn.id,

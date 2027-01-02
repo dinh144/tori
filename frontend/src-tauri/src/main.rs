@@ -31,7 +31,24 @@ fn main() {
     let origin = option_env!("TORI_COUNTER_ORIGIN").unwrap_or("https://tori.invalid");
     let shop = Shop::new(origin).expect("invalid counter shop configuration");
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_counter(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if cfg!(not(target_os = "linux")) && option_env!("TORI_COUNTER_SMOKE_CA").is_some() {
+                match args.get(1).map(String::as_str) {
+                    Some("--smoke-close") => {
+                        if let Some(window) = app.get_webview_window("counter") {
+                            let _ = window.close();
+                        }
+                        return;
+                    }
+                    Some("--smoke-quit") => {
+                        app.exit(0);
+                        return;
+                    }
+                    _ => (),
+                }
+            }
+            show_counter(app);
+        }))
         .manage(shop)
         .invoke_handler(tauri::generate_handler![counter_request])
         .setup(|app| {
@@ -78,6 +95,16 @@ fn main() {
                             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                                 if counter.hide().is_ok() {
                                     api.prevent_close();
+                                    if option_env!("TORI_COUNTER_SMOKE_CA").is_some()
+                                        && matches!(counter.is_visible(), Ok(false))
+                                    {
+                                        if let Some(temp) = std::env::var_os("RUNNER_TEMP") {
+                                            let marker = std::path::PathBuf::from(temp)
+                                                .join("counter-fixture")
+                                                .join(format!("hidden-{}", std::process::id()));
+                                            let _ = std::fs::write(marker, []);
+                                        }
+                                    }
                                 }
                             }
                         });

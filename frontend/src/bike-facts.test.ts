@@ -21,7 +21,7 @@ test("a size table has one column a size and the values as published", () => {
     sizes: ["S", "M"], source: "https://www.specialized.com/p",
     rows: [
       ["Vị trí bánh sau", ["SHORT | LONG", "SHORT | LONG"]], ["Khoảng cách hai trục bánh (mm)", ["1.006", "1.010"]],
-      ["Dài càng sau (mm, inch)", ["430 16.9 | 440 17.3", "430 16.9 | 440 17.3"]], ["Chiều cao trục giữa, thấp", ["326mm", "336mm"]],
+      ["Dài càng sau (mm, inch)", ["430 mm / 16.9 in | 440 mm / 17.3 in", "430 mm / 16.9 in | 440 mm / 17.3 in"]], ["Chiều cao trục giữa, thấp", ["326mm", "336mm"]],
     ],
   });
 });

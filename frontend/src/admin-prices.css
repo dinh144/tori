@@ -1,0 +1,27 @@
+.prices { display: grid; gap: var(--space-24); min-width: 0; }
+.prices .admin-panel { min-width: 0; }
+.prices :is(h2, h3) { margin: 0; }
+.prices-main, .prices-side { display: grid; align-content: start; gap: var(--space-16); min-width: 0; }
+.prices-main > :is(p, .nothing) { margin: 0; }
+.prices-main small, .prices-side small { color: var(--muted); font-size: .875rem; }
+.prices-limits { display: grid; gap: var(--space-16); }
+.admin-panel.prices-limits label { margin: 0; }
+.prices-limits > button { justify-self: start; }
+.prices-limits ul { margin: 0; }
+.prices-rules ul { display: grid; gap: var(--space-8); margin: var(--space-12) 0; padding-inline-start: 1.25rem; }
+.prices-card { display: grid; gap: var(--space-12); }
+.prices-card > * { margin: 0; }
+.prices-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); }
+.prices-card-head p { margin: 0; }
+.prices-card ul, .prices-applied ul { margin: 0; padding: 0; list-style: none; }
+.prices-lines li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-16); padding-block: var(--space-8); border-top: 1px solid var(--line); }
+.prices-lines span:last-child, .prices-outlook { font-variant-numeric: tabular-nums; }
+.prices-outlook { padding: var(--space-12); border-radius: 12px; background: var(--surface); }
+.prices-outlook p { margin: 0 0 var(--space-4); font-weight: 600; }
+.prices-applied li { display: grid; justify-items: start; gap: var(--space-8); padding-block: var(--space-12); border-top: 1px solid var(--line); }
+.prices-applied li:first-child { border-top: 0; }
+.prices-applied li p { margin: 0; }
+@media (width >= 64em) {
+  .prices[data-on="true"] { grid-template-columns: minmax(0, 1fr) 21rem; align-items: start; }
+  .prices[data-on="false"] .prices-side { grid-template-columns: minmax(0, 1fr) 21rem; align-items: start; }
+}

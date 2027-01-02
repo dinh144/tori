@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from "react";
 import type { Locale } from "./api";
+import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { useAdminData } from "./staff-request";
-import { WaitButton } from "./states";
+import { PageHeader, WaitButton } from "./states";
 import { saved } from "./staff-saved";
+import "./admin-csv.css";
 
 type Import = "stock" | "weights";
 type Review = {
@@ -16,12 +18,12 @@ type Review = {
 type Store = { id: number; name_en: string; name_vi: string };
 
 const exports = [
-  ["products", "Sản phẩm và SKU", "Products and SKUs"],
-  ["stock", "Tồn kho", "Stock"],
-  ["orders", "Đơn hàng", "Orders"],
-  ["workshop-days", "Ngày làm việc của xưởng", "Workshop days"],
-  ["pickup-slots", "Khung giờ nhận hàng", "Pickup slots"],
-] as const;
+  { name: "products", vi: "Sản phẩm và SKU", en: "Products and SKUs" },
+  { name: "stock", vi: "Tồn kho", en: "Stock" },
+  { name: "orders", vi: "Đơn hàng", en: "Orders", dates: { vi: "Lọc theo ngày đặt hàng.", en: "Filters by the day the order was placed." } },
+  { name: "workshop-days", vi: "Ngày làm việc của xưởng", en: "Workshop days", dates: { vi: "Lọc theo ngày làm việc của xưởng.", en: "Filters by the workshop day." } },
+  { name: "pickup-slots", vi: "Khung giờ nhận hàng", en: "Pickup slots", dates: { vi: "Lọc theo ngày nhận hàng.", en: "Filters by the pickup day." } },
+] satisfies { name: string; vi: string; en: string; dates?: { vi: string; en: string } }[];
 
 const errors: Record<string, [string, string]> = {
   invalid_columns: ["Cột không đúng với mẫu CSV.", "Columns do not match the CSV format."],
@@ -45,6 +47,7 @@ export function AdminCsv({ locale, canImport }: { locale: Locale; canImport: boo
   const vi = locale === "vi";
   const { data: stores } = useAdminData<Store[]>("/admin/desk-stores");
   const [store, setStore] = useState("");
+  const [chosen, setChosen] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [kind, setKind] = useState<Import>("stock");
@@ -53,7 +56,13 @@ export function AdminCsv({ locale, canImport }: { locale: Locale; canImport: boo
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const action = vi ? "Tải CSV" : "Download CSV";
-  const invalidDates = !!(start && end && start > end);
+  const dataset = exports.find((row) => row.name === chosen);
+  const dates = dataset?.dates;
+  const invalidDates = !!(dates && start && end && start > end);
+  const query = new URLSearchParams();
+  if (store) query.set("store_id", store);
+  if (dates && start) query.set("start", start);
+  if (dates && end) query.set("end", end);
 
   async function submit(phase: "preview" | "apply") {
     if (!file || busy || (phase === "apply" && !review?.fingerprint)) return;
@@ -91,27 +100,30 @@ export function AdminCsv({ locale, canImport }: { locale: Locale; canImport: boo
   }
 
   return <section className="staff-list">
-    <h1>{vi ? "Dữ liệu CSV" : "CSV data"}</h1>
-    <h2>{vi ? "Xuất dữ liệu" : "Export data"}</h2>
-    <div className="staff-actions">
-      {canImport && !!stores?.length && <label>{vi ? "Cửa hàng" : "Store"}<NativeSelect value={store} onChange={(event) => setStore(event.target.value)}>
-        <NativeSelectOption value="">{vi ? "Tất cả cửa hàng" : "All stores"}</NativeSelectOption>
-        {stores.map((location) => <NativeSelectOption value={location.id} key={location.id}>{vi ? location.name_vi : location.name_en}</NativeSelectOption>)}
-      </NativeSelect></label>}
-      <label>{vi ? "Từ ngày" : "From date"}<Input type="date" value={start} onChange={(event) => setStart(event.target.value)} /></label>
-      <label>{vi ? "Đến ngày" : "To date"}<Input type="date" value={end} min={start || undefined} onChange={(event) => setEnd(event.target.value)} /></label>
+    <PageHeader title={canImport ? vi ? "Dữ liệu CSV" : "CSV data" : vi ? "Xuất dữ liệu CSV" : "Export CSV"} />
+    {canImport && <h2>{vi ? "Xuất dữ liệu" : "Export data"}</h2>}
+    <div className="admin-panel csv-export">
+      <div className="csv-export-row">
+        <label>{vi ? "Dữ liệu cần xuất" : "Data to export"}<NativeSelect value={chosen} onChange={(event) => setChosen(event.target.value)}>
+          <NativeSelectOption value="" disabled>{vi ? "Chọn dữ liệu cần xuất" : "Choose data to export"}</NativeSelectOption>
+          {exports.map((row) => <NativeSelectOption value={row.name} key={row.name}>{row[locale]}</NativeSelectOption>)}
+        </NativeSelect></label>
+        {canImport && !!stores?.length && <label>{vi ? "Cửa hàng" : "Store"}<NativeSelect value={store} onChange={(event) => setStore(event.target.value)}>
+          <NativeSelectOption value="">{vi ? "Tất cả cửa hàng" : "All stores"}</NativeSelectOption>
+          {stores.map((location) => <NativeSelectOption value={location.id} key={location.id}>{vi ? location.name_vi : location.name_en}</NativeSelectOption>)}
+        </NativeSelect></label>}
+        {dates && <>
+          <label>{vi ? "Từ ngày" : "From"}<Input type="date" value={start} onChange={(event) => setStart(event.target.value)} /></label>
+          <label>{vi ? "Đến ngày" : "To"}<Input type="date" value={end} min={start || undefined} aria-invalid={invalidDates || undefined} aria-describedby={invalidDates ? "csv-dates csv-dates-wrong" : "csv-dates"} onChange={(event) => setEnd(event.target.value)} /></label>
+        </>}
+        {dataset && !invalidDates
+          ? <a className="button inverse" href={`/api/admin/csv/export/${dataset.name}?${query}`} download aria-label={`${action}: ${dataset[locale]}`}
+              onClick={() => saved(vi ? "Đang mở tệp tải xuống…" : "Starting download…")}>{action}</a>
+          : <Button disabled>{action}</Button>}
+      </div>
+      {dates && <p id="csv-dates">{dates[locale]} {vi ? "Để trống để lấy mọi ngày." : "Leave empty for every day."}</p>}
+      {invalidDates && <p role="alert" id="csv-dates-wrong">{vi ? "Ngày kết thúc không được trước ngày bắt đầu." : "End date cannot precede start date."}</p>}
     </div>
-    <p>{vi ? "Ngày áp dụng cho đơn hàng (ngày đặt), lịch xưởng và khung giờ nhận hàng." : "Dates apply to orders (the day they were placed), workshop days and pickup slots."}</p>
-    {invalidDates && <p role="status">{vi ? "Ngày kết thúc phải từ ngày bắt đầu trở đi." : "The end date must be on or after the start date."}</p>}
-    <ul>{exports.map(([name, labelVi, labelEn]) => {
-      const dated = name === "orders" || name === "workshop-days" || name === "pickup-slots";
-      const query = new URLSearchParams();
-      if (store) query.set("store_id", store);
-      if (dated && start) query.set("start", start);
-      if (dated && end) query.set("end", end);
-      const label = vi ? labelVi : labelEn;
-      return <li key={name}>{dated && invalidDates ? label : <a href={`/api/admin/csv/export/${name}?${query}`} download>{action}: {label}</a>}</li>;
-    })}</ul>
     {canImport && <>
       <h2>{vi ? "Nhập dữ liệu" : "Import data"}</h2>
       <p>{vi ? "Xuất tệp trước. Chỉ sửa số lượng tồn kho hoặc khối lượng SKU. Giữ nguyên mã và phiên bản. Giới hạn 1.000 dòng hoặc 256 KiB mỗi tệp." : "Export a file first. Edit only stock counts or SKU weights; leave identifiers and revisions unchanged. Each file is limited to 1,000 rows or 256 KiB."}</p>

@@ -48,8 +48,10 @@ from tori.models import (
 )
 from tori.orders import (
     IdempotencyKey,
+    card_hold_until,
     lock_units,
     locked_order,
+    queue,
     restore_stock,
 )
 from tori.rates import database_time, return_cutoff
@@ -69,6 +71,7 @@ router = APIRouter()
 class CancelRequest(BaseModel):
     revision: int = Field(gt=0)
     shipment_ids: list[UUID] = Field(default_factory=list, max_length=2)
+    pending_card: bool = False
 
 
 ReturnIssue = Literal["change_of_mind", "faulty", "wrong", "wrong_fit"]
@@ -86,7 +89,13 @@ class ReturnRequest(BaseModel):
 
 class ClaimUpdate(BaseModel):
     action: Literal[
-        "approve", "approve_as_return", "reject", "receive", "exchange", "settle"
+        "approve",
+        "approve_as_return",
+        "reject",
+        "receive",
+        "exchange",
+        "settle",
+        "settle_ineligible",
     ]
     condition: Literal["saleable", "damaged"] | None = None
     verified_issue: (
@@ -108,6 +117,8 @@ def action_digest(action: str, data: BaseModel) -> str:
             for field in ("issue", "revision", "photo_ids", "exchange_sku")
             if getattr(data, field) is None
         }
+    elif isinstance(data, CancelRequest) and not data.pending_card:
+        excluded.add("pending_card")
     elif getattr(data, "photo_ids", ...) is None:
         excluded.add("photo_ids")
     return hashlib.sha256(
@@ -441,6 +452,32 @@ def cancel_order(
         if prior is not None:
             return prior
         if order.revision != data.revision:
+            raise conflict("order_changed", revision=order.revision)
+        if data.pending_card:
+            payment = db.get(Payment, order.id, with_for_update=True)
+            now = database_time(db)
+            held_until = card_hold_until(order, payment)
+            if not data.shipment_ids and held_until is not None and now < held_until:
+                # Fence payment resumption. Only the payment worker releases the hold.
+                order.state = "checking"
+                order.abandoned = True
+                order.revision += 1
+                queue(db, order, "expire_session")
+                db.add(
+                    OrderHistory(
+                        order_id=order.id,
+                        operation="cancel_card_hold",
+                        actor_id=order.principal,
+                        recorded_at=now,
+                    )
+                )
+                result: dict[str, object] = {"revision": order.revision}
+                db.add(
+                    OrderAction(
+                        order_id=order.id, key=key, digest=digest, response=result
+                    )
+                )
+                return result
             raise conflict("order_changed", revision=order.revision)
         if order.state != "kept":
             raise conflict("order_not_accepted")
@@ -778,6 +815,13 @@ def withdraw_return(
         return result
 
 
+def unused_return_ineligible(db: Session, claim: ReturnClaim) -> bool:
+    return claim.verified_issue == "unused" and (
+        claim.requested_at >= claim.cutoff_at
+        or bool(fitted_with_terms(db, {claim.unit_id}))
+    )
+
+
 @router.post("/admin/orders/{order_id}/returns/{claim_id}", dependencies=mutation)
 def update_claim(
     order_id: UUID,
@@ -828,6 +872,7 @@ def update_claim(
             "receive": ("approved", "received"),
             "exchange": ("received", "exchanged"),
             "settle": ("received", "completed"),
+            "settle_ineligible": ("received", "rejected"),
         }[data.action]
         if (
             claim.status != expected
@@ -866,21 +911,21 @@ def update_claim(
                     release_exchange(db, order, claim, operation)
         if data.action == "exchange":
             details = hand_over(db, order, claim, unit, operation)
-        if data.action == "settle" and claim.exchange_lot is not None:
+        settling = data.action in ("settle", "settle_ineligible")
+        if data.action == "settle_ineligible" and not unused_return_ineligible(
+            db, claim
+        ):
+            raise conflict("return_transition_unavailable")
+        if settling and claim.exchange_lot is not None:
             release_exchange(db, order, claim, operation)
-        if data.action == "settle" and claim.verified_issue == "ineligible":
+        if settling and (
+            claim.verified_issue == "ineligible" or data.action == "settle_ineligible"
+        ):
             next_status = "rejected"
             unit.disposition = "quarantined"
-        elif (
-            data.action == "settle"
-            and claim.verified_issue == "unused"
-            and (
-                claim.requested_at >= claim.cutoff_at
-                or fitted_with_terms(db, {unit.id})
-            )
-        ):
-            raise conflict("voluntary_return_unavailable")
-        elif data.action == "settle":
+        elif settling:
+            if unused_return_ineligible(db, claim):
+                raise conflict("voluntary_return_unavailable")
             if unit.disposition != "active":
                 raise conflict("return_transition_unavailable")
             reserve_refund(db, order, capture, f"{order.id}:{operation}", [unit])
@@ -891,12 +936,19 @@ def update_claim(
                 )
             else:
                 unit.disposition = "quarantined"
-        if data.action == "settle":
+        if settling:
             end_first_visit(db, order, unit, actor.id, now)
         claim.status = next_status
-        if data.action == "reject":
+        if data.action in ("reject", "settle_ineligible"):
             claim.inspection_reason = data.reason
-        record(db, order, operation, actor.id, now, details=details)
+        record(
+            db,
+            order,
+            operation,
+            actor.id,
+            now,
+            details={**(details or {}), "reason": data.reason},
+        )
         result: dict[str, object] = {"status": next_status}
         if actor.role == "admin":
             result["refund_minor"] = amount
@@ -909,7 +961,7 @@ def update_claim(
             order_id=order.id,
             target=db.get_one(OrderLine, unit.line_id).name,
             changes=changed({"state": before}, {"state": next_status}),
-            reason_ref="return" if data.action in ("reject", "receive") else None,
+            reason_ref=f"order:{operation}",
         )
         db.add(
             OrderAction(

@@ -15,8 +15,18 @@
     "/api/cart": {
       "$ref": "#/components/schemas/CartView"
     },
+    "/api/delivery-estimate": {
+      "anyOf": [
+        {
+          "$ref": "#/components/schemas/ProductDelivery"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "/api/me": {
-      "$ref": "#/components/schemas/Profile"
+      "$ref": "#/components/schemas/AccountProfile"
     },
     "/api/me/orders": {
       "items": {
@@ -84,13 +94,27 @@
     "DELETE /api/cart/services/{service_id}": {
       "$ref": "#/components/schemas/CartView"
     },
+    "DELETE /api/chat/history": null,
     "POST /api/auth/login": {
-      "$ref": "#/components/schemas/Profile"
+      "$ref": "#/components/schemas/SignInResult"
+    },
+    "POST /api/auth/two-step": {
+      "$ref": "#/components/schemas/TwoStepProfile"
     },
     "POST /api/bookings/assessment-session": null,
+    "POST /api/bookings/assessments": {
+      "$ref": "#/components/schemas/BookingDetail"
+    },
     "POST /api/bookings/test-rides": {
       "$ref": "#/components/schemas/BookingDetail"
     },
+    "POST /api/cart/services": {
+      "$ref": "#/components/schemas/CartView"
+    },
+    "POST /api/chat/proposals/{proposal_id}/confirm": {
+      "type": "object"
+    },
+    "POST /api/chat/turns/{turn_id}/rating": null,
     "POST /api/logout": null,
     "POST /api/orders/{order_id}/return-photos": {
       "$ref": "#/components/schemas/PhotoReference"
@@ -100,6 +124,9 @@
     },
     "POST /api/orders/{order_id}/warranty-requests": {
       "type": "object"
+    },
+    "POST /api/workshop/suggestion": {
+      "$ref": "#/components/schemas/tori__workshop_advice__Suggestion"
     },
     "PUT /api/cart/lines/{sku}": {
       "$ref": "#/components/schemas/CartView"
@@ -112,8 +139,23 @@
     "POST /api/auth/login": {
       "$ref": "#/components/schemas/Credentials"
     },
+    "POST /api/auth/two-step": {
+      "$ref": "#/components/schemas/TwoStepCode"
+    },
+    "POST /api/bookings/assessments": {
+      "$ref": "#/components/schemas/AssessmentRequest"
+    },
     "POST /api/bookings/test-rides": {
       "$ref": "#/components/schemas/TestRideRequest"
+    },
+    "POST /api/cart/services": {
+      "$ref": "#/components/schemas/ServiceEdit"
+    },
+    "POST /api/chat/proposals/{proposal_id}/confirm": {
+      "$ref": "#/components/schemas/Confirmation"
+    },
+    "POST /api/chat/turns/{turn_id}/rating": {
+      "$ref": "#/components/schemas/Rating-Input"
     },
     "POST /api/orders/{order_id}/returns": {
       "$ref": "#/components/schemas/ReturnRequest"
@@ -121,19 +163,25 @@
     "POST /api/orders/{order_id}/warranty-requests": {
       "$ref": "#/components/schemas/WarrantyAsk"
     },
+    "POST /api/workshop/suggestion": {
+      "$ref": "#/components/schemas/Problem"
+    },
     "PUT /api/cart/lines/{sku}": {
       "$ref": "#/components/schemas/CartEdit"
     }
   },
   "parameters": {
     "/api/bikes": {
+      "brand": false,
       "category": false,
+      "colour": false,
       "in_stock": false,
       "limit": false,
       "locale": false,
       "max_price_vnd": false,
       "min_price_vnd": false,
       "offset": false,
+      "pre_owned": false,
       "q": false,
       "size": false,
       "sort": false,
@@ -147,6 +195,10 @@
       "booking_id": true
     },
     "/api/cart": {},
+    "/api/delivery-estimate": {
+      "locality": true,
+      "sku": true
+    },
     "/api/me": {},
     "/api/me/orders": {},
     "/api/orders/{order_id}": {
@@ -162,7 +214,9 @@
       "store_id": true
     },
     "/api/products": {
+      "brand": false,
       "category": false,
+      "colour": false,
       "in_stock": false,
       "kind": false,
       "limit": false,
@@ -170,6 +224,7 @@
       "max_price_vnd": false,
       "min_price_vnd": false,
       "offset": false,
+      "pre_owned": false,
       "q": false,
       "size": false,
       "sort": false,
@@ -205,10 +260,22 @@
     "DELETE /api/cart/services/{service_id}": {
       "service_id": true
     },
+    "DELETE /api/chat/history": {},
     "POST /api/auth/login": {},
+    "POST /api/auth/two-step": {},
     "POST /api/bookings/assessment-session": {},
+    "POST /api/bookings/assessments": {
+      "Idempotency-Key": true
+    },
     "POST /api/bookings/test-rides": {
       "Idempotency-Key": true
+    },
+    "POST /api/cart/services": {},
+    "POST /api/chat/proposals/{proposal_id}/confirm": {
+      "proposal_id": true
+    },
+    "POST /api/chat/turns/{turn_id}/rating": {
+      "turn_id": true
     },
     "POST /api/logout": {},
     "POST /api/orders/{order_id}/return-photos": {
@@ -222,6 +289,7 @@
       "Idempotency-Key": true,
       "order_id": true
     },
+    "POST /api/workshop/suggestion": {},
     "PUT /api/cart/lines/{sku}": {
       "sku": true
     }
@@ -303,6 +371,43 @@
       ],
       "type": "object"
     },
+    "AccountProfile": {
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "email",
+        "role",
+        "name",
+        "phone"
+      ],
+      "type": "object"
+    },
     "AccountView": {
       "properties": {
         "bank": {
@@ -350,6 +455,35 @@
           "type": "array"
         }
       },
+      "type": "object"
+    },
+    "AssessmentRequest": {
+      "properties": {
+        "contact": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "service_revision": {
+          "type": "integer"
+        },
+        "starts_at": {
+          "type": "string"
+        },
+        "store_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "store_id",
+        "starts_at",
+        "service_revision"
+      ],
       "type": "object"
     },
     "BankPaymentView": {
@@ -410,8 +544,20 @@
         "category_name": {
           "type": "string"
         },
+        "colours": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "demo": {
           "type": "boolean"
+        },
+        "finishes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "from_price_usd_minor": {
           "anyOf": [
@@ -443,6 +589,16 @@
           "anyOf": [
             {
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pre_owned": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PreOwnedCard"
             },
             {
               "type": "null"
@@ -499,6 +655,8 @@
         "from_price_usd_minor",
         "price_converted",
         "sizes",
+        "colours",
+        "finishes",
         "usd_rate",
         "available",
         "search_rank"
@@ -507,6 +665,36 @@
     },
     "BikeDetail": {
       "properties": {
+        "assembly": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PublicMakerNote"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "box_contents": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PublicMakerNote"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "brand": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "card_limit_vnd": {
           "type": "integer"
         },
@@ -544,8 +732,28 @@
           },
           "type": "array"
         },
+        "pre_owned": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PreOwnedDetail"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "provenance": {
           "type": "object"
+        },
+        "recall": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Recall"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "revision": {
           "type": "integer"
@@ -571,6 +779,16 @@
             "$ref": "#/components/schemas/VariantView"
           },
           "type": "array"
+        },
+        "video": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/OfficialVideo"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -681,6 +899,16 @@
         },
         "refund_minor": {
           "type": "integer"
+        },
+        "reminder_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "revision": {
           "type": "integer"
@@ -1026,6 +1254,17 @@
       ],
       "type": "object"
     },
+    "Confirmation": {
+      "properties": {
+        "confirmed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "confirmed"
+      ],
+      "type": "object"
+    },
     "Credentials": {
       "properties": {
         "email": {
@@ -1061,6 +1300,16 @@
         },
         "read_on": {
           "type": "string"
+        },
+        "source_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "source_url": {
           "type": "string"
@@ -1116,11 +1365,15 @@
         "address": {
           "type": "string"
         },
+        "name": {
+          "type": "string"
+        },
         "phone": {
           "type": "string"
         }
       },
       "required": [
+        "name",
         "address",
         "phone"
       ],
@@ -1199,6 +1452,29 @@
         "delivered_at",
         "place",
         "trip"
+      ],
+      "type": "object"
+    },
+    "EstimatedWeight": {
+      "properties": {
+        "accessed_on": {
+          "type": "string"
+        },
+        "grams": {
+          "type": "integer"
+        },
+        "source_name": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "grams",
+        "source_name",
+        "source_url",
+        "accessed_on"
       ],
       "type": "object"
     },
@@ -1469,6 +1745,43 @@
       ],
       "type": "object"
     },
+    "OfficialVideo": {
+      "properties": {
+        "embed_url": {
+          "type": "string"
+        },
+        "poster_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "rights_record": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "embed_url",
+        "source_url",
+        "title",
+        "rights_record"
+      ],
+      "type": "object"
+    },
     "OrderDetail": {
       "properties": {
         "aftercare": {
@@ -1599,6 +1912,16 @@
           },
           "type": "array"
         },
+        "repair": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/OrderRepair"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "revision": {
           "type": "integer"
         },
@@ -1692,7 +2015,33 @@
         "workshop",
         "can_book",
         "aftercare",
-        "workshop_management"
+        "workshop_management",
+        "repair"
+      ],
+      "type": "object"
+    },
+    "OrderRepair": {
+      "properties": {
+        "lines": {
+          "items": {
+            "$ref": "#/components/schemas/RepairWork"
+          },
+          "type": "array"
+        },
+        "visit_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "visit_id",
+        "lines"
       ],
       "type": "object"
     },
@@ -1808,18 +2157,147 @@
       ],
       "type": "object"
     },
-    "Profile": {
+    "PreOwnedCard": {
       "properties": {
-        "email": {
+        "condition_grade": {
           "type": "string"
         },
-        "role": {
+        "store_id": {
+          "type": "integer"
+        },
+        "unit_code": {
+          "type": "string"
+        },
+        "warranty_months": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "unit_code",
+        "condition_grade",
+        "store_id",
+        "warranty_months"
+      ],
+      "type": "object"
+    },
+    "PreOwnedDetail": {
+      "properties": {
+        "condition": {
+          "type": "string"
+        },
+        "condition_grade": {
+          "type": "string"
+        },
+        "frame_serial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "inspected_at": {
+          "type": "string"
+        },
+        "inspection_checks": {
+          "type": "object"
+        },
+        "store_id": {
+          "type": "integer"
+        },
+        "unit_code": {
+          "type": "string"
+        },
+        "warranty_months": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "unit_code",
+        "condition_grade",
+        "store_id",
+        "warranty_months",
+        "condition",
+        "inspection_checks",
+        "frame_serial",
+        "inspected_at"
+      ],
+      "type": "object"
+    },
+    "Problem": {
+      "properties": {
+        "problem": {
           "type": "string"
         }
       },
       "required": [
-        "email",
-        "role"
+        "problem"
+      ],
+      "type": "object"
+    },
+    "ProductDelivery": {
+      "properties": {
+        "estimate": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeliveryEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fee_usd_minor": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fee_vnd": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PublicMakerNote": {
+      "properties": {
+        "accessed_on": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "source_url",
+        "accessed_on"
       ],
       "type": "object"
     },
@@ -1864,6 +2342,42 @@
       ],
       "type": "object"
     },
+    "Rating-Input": {
+      "properties": {
+        "helpful": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "helpful"
+      ],
+      "type": "object"
+    },
+    "Recall": {
+      "properties": {
+        "check": {
+          "type": "string"
+        },
+        "inquiry": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "text",
+        "check"
+      ],
+      "type": "object"
+    },
     "ReceivedView": {
       "properties": {
         "amount_minor": {
@@ -1903,6 +2417,25 @@
         "amount_minor",
         "status",
         "includes_delivery_fee"
+      ],
+      "type": "object"
+    },
+    "RepairWork": {
+      "properties": {
+        "amount_vnd": {
+          "type": "integer"
+        },
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "description",
+        "amount_vnd"
       ],
       "type": "object"
     },
@@ -2110,6 +2643,49 @@
       ],
       "type": "object"
     },
+    "ServiceEdit": {
+      "properties": {
+        "checkout_id": {
+          "type": "string"
+        },
+        "fit_pin": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "goods_skus": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "service": {
+          "type": "string"
+        },
+        "starts_at": {
+          "type": "string"
+        },
+        "store_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "revision",
+        "checkout_id",
+        "service",
+        "store_id",
+        "starts_at"
+      ],
+      "type": "object"
+    },
     "ServiceView": {
       "properties": {
         "active": {
@@ -2147,6 +2723,41 @@
         "active",
         "revision"
       ],
+      "type": "object"
+    },
+    "SignInResult": {
+      "properties": {
+        "email": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "two_step_required": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
       "type": "object"
     },
     "SlotView": {
@@ -2541,6 +3152,42 @@
       ],
       "type": "object"
     },
+    "TwoStepCode": {
+      "properties": {
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "TwoStepProfile": {
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "recovery_codes_left": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "email",
+        "role"
+      ],
+      "type": "object"
+    },
     "UnitView": {
       "properties": {
         "discount_minor": {
@@ -2687,6 +3334,16 @@
       "properties": {
         "available": {
           "type": "integer"
+        },
+        "estimated_weight": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/EstimatedWeight"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "finish": {
           "anyOf": [
@@ -2947,6 +3604,28 @@
         "revision",
         "name_vi",
         "name_en"
+      ],
+      "type": "object"
+    },
+    "tori__workshop_advice__Suggestion": {
+      "properties": {
+        "answered": {
+          "type": "boolean"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "service",
+        "answered"
       ],
       "type": "object"
     }

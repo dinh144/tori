@@ -31,7 +31,15 @@ from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from tori.account_mail import FakeMailtrap, MailMessage, deliver_mail
+from tori.account_mail import (
+    FakeMailtrap,
+    MailMessage,
+    deliver_mail,
+    deliver_push,
+    mails_per_recipient,
+    visit_reminder_message,
+    workshop_reminder_mail_kind,
+)
 from tori.assistant_tools import Search, search
 from tori.auth import passwords, session_cookie, token_hash
 from tori.checkout import guest_cookie
@@ -70,6 +78,7 @@ from tori.models import (
     HoldLine,
     Inventory,
     LoginLimit,
+    MailProof,
     Order,
     OrderAccessGrant,
     OrderClaim,
@@ -200,6 +209,28 @@ def checkout_data(
         db.commit()
     with TestClient(app, base_url=origin, client=(sku, 5000)) as client:
         yield client, sku, stores
+
+
+def test_cart_refuses_unpriced_stock(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, _ = checkout_data
+    with Session(database_engine()) as db, db.begin():
+        variant = db.scalars(select(Variant).where(Variant.sku == sku)).one()
+        variant.price_vnd = None
+    cart = client.get("/api/cart").json()
+    response = client.put(
+        f"/api/cart/lines/{sku}",
+        headers=headers,
+        json={
+            "checkout_id": cart["checkout_id"],
+            "revision": cart["revision"],
+            "quantity": 1,
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "price_unverified"
+    assert client.get("/api/cart").json()["lines"] == []
 
 
 def test_guest_cart_revision_stock_csrf_and_isolation(
@@ -1432,6 +1463,10 @@ def test_expired_attempt_fences_replacement_until_verified(
     response = client.post("/api/orders", headers=first, json=body)
     assert response.status_code == 201, response.text
     order_id = UUID(response.json()["order_id"])
+    assert client.get("/api/cart").json()["pending_order_id"] == str(order_id)
+    with TestClient(client.app) as stranger:
+        assert stranger.get("/api/cart").json()["pending_order_id"] is None
+        assert stranger.get(f"/api/orders/{order_id}").status_code == 401
     make_overdue(order_id)
     fresh = pay_request_after_sweep(client, body, stores[0])
     retry = client.post("/api/orders", headers=first, json=body)
@@ -1739,7 +1774,8 @@ def test_split_delivery_one_weight_fee_and_store_scoped_dispatch(
         scoped = desk.json()
         assert [row["store_id"] for row in scoped["shipments"]] == [stores[0]]
         assert len(scoped["units"]) == 1
-        assert "total_minor" not in scoped and "net_minor" not in scoped["units"][0]
+        assert scoped["total_minor"] is None
+        assert "net_minor" not in scoped["units"][0]
         # Searched for: the first page is full of other tests' orders by now.
         found = staff.get("/api/admin/orders", params={"q": str(order_id)})
         assert [row["id"] for row in found.json()] == [str(order_id)]
@@ -1757,7 +1793,7 @@ def test_split_delivery_one_weight_fee_and_store_scoped_dispatch(
             )
             assert response.status_code == (200 if store == stores[0] else 404)
             if store == stores[0]:
-                assert "total_minor" not in response.json()
+                assert response.json().get("total_minor") is None
                 assert purposes(order_id) == ["confirm_order", "notify_shipped"]
                 retried = staff.post(
                     f"{shipment_path}/dispatch",
@@ -2156,7 +2192,7 @@ def test_transfer_invites_once_and_reserves_booking_only_after_arrival(
         )
         [ready] = order_mails(order_id)
         assert ready.purpose == "invite_pickup"
-        assert ready.subject == "Hàng trong đơn Tori của bạn đã có tại cửa hàng nhận"
+        assert ready.subject == "Hàng đã sẵn sàng để nhận"
         assert "000123" not in f"{ready.subject}{ready.body}"
         assert purposes(order_id) == []
         after = client.get(path).json()
@@ -2277,6 +2313,12 @@ def test_stock_balances_distinguish_held_zero_low_and_unrecorded(
                 "options": names.options,
             }
         assert balance("low") == {"sku": sku, "sellable": 1, "level": "low", **named}
+        assert (
+            staff.get(path, params={"term": "no-matching-stock-query"}).json()["items"]
+            == []
+        )
+        found = staff.get(path, params={"term": sku.swapcase()}).json()["items"]
+        assert [item["sku"] for item in found] == [sku]
         [lot] = staff.get(f"/api/admin/stock/{store}", params={"sku": sku}).json()
         # Goods without a name in this language still count.
         assert lot["name"] == named["name"] and lot["options"] == named["options"]
@@ -2400,6 +2442,15 @@ def test_pickup_queue_orders_by_booked_due_time_before_undated_work(
         ]
         assert items[0]["due_at"] < items[1]["due_at"]
         assert items[2]["due_at"] is None
+        assert items[0]["state"] == "booked"
+        assert items[0]["name"] == sku
+        ready = admin.post(f"/api/admin/orders/{earlier_order}/ready", headers=headers)
+        assert ready.status_code == 200, ready.text
+        items = admin.get(f"/api/admin/pickup-queue/{store}").json()["items"]
+        assert (
+            next(row["state"] for row in items if row["order_id"] == earlier_order)
+            == "ready_to_collect"
+        )
         other = admin.get(f"/api/admin/pickup-queue/{stores[1]}").json()
         assert not any(
             row["order_id"] in {earlier_order, later_order, future_order, undated_order}
@@ -2926,7 +2977,10 @@ def test_discount_rounding_and_stable_unit_ties() -> None:
             discount_total(terms, now, 1_000_005, 1_000_005, None)
         assert unavailable.value.status_code == 409
         unavailable_detail: object = unavailable.value.detail
-        assert unavailable_detail == {"code": "discount_unavailable"}
+        assert unavailable_detail == {
+            "code": "discount_unavailable",
+            "discount_codes": ["P50"],
+        }
     for total, currency, line_count, expected in (
         (
             100_000_000,
@@ -3000,10 +3054,13 @@ def test_discount_stack_and_version_revalidated_on_pay(
         rejected = client.post(
             "/api/quotes",
             headers=headers,
-            json={**request, "discount_codes": [bad_code]},
+            json={**request, "discount_codes": [bad_code, first]},
         )
         assert rejected.status_code == 409, rejected.text
-        assert rejected.json()["detail"] == {"code": "discount_unavailable"}
+        assert rejected.json()["detail"] == {
+            "code": "discount_unavailable",
+            "discount_codes": [bad_code],
+        }
     with Session(database_engine()) as db:
         assert db.scalar(select(func.count()).select_from(Quote)) == quotes_before
     capped = client.post(
@@ -3126,7 +3183,10 @@ def test_zero_total_race_and_idempotent_pay_without_session(
         payment = db.get(Payment, oid)
         assert payment is not None and payment.state == "no_charge"
         assert db.scalars(
-            select(OutboxJob.kind).where(OutboxJob.order_id == oid)
+            select(OutboxJob.kind).where(
+                OutboxJob.order_id == oid,
+                ~OutboxJob.kind.startswith("push_"),
+            )
         ).all() == ["confirm_order"]
         assert db.scalars(select(Hold.state).where(Hold.order_id == oid)).all() == [
             "consumed",
@@ -3169,6 +3229,10 @@ def test_repeat_purchase_after_lost_pay_response(
     first = pay_request(
         client, sku, 2, discount_codes=[code], pickup_store_id=stores[0]
     )
+    lookup = f"/api/checkout/{first['checkout_id']}/order"
+    untouched = client.get(lookup)
+    assert untouched.status_code == 200, untouched.text
+    assert untouched.json() is None
     first_headers = {**headers, "Idempotency-Key": "first-purchase"}
     assert (
         client.post("/api/orders", headers=first_headers, json=first).status_code == 201
@@ -3180,6 +3244,10 @@ def test_repeat_purchase_after_lost_pay_response(
         assert first_order_id is not None
 
     cart = client.get("/api/cart").json()
+    recovered = client.get(lookup)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.headers["cache-control"] == "no-store"
+    assert recovered.json() == {"id": str(first_order_id), "state": "kept"}
     replay = client.post("/api/orders", headers=first_headers, json=first)
     assert replay.status_code == 201, replay.text
     assert replay.json()["order_id"] == str(first_order_id)
@@ -3232,6 +3300,9 @@ def test_repeat_purchase_after_lost_pay_response(
     )
     with TestClient(app, base_url=origin) as stranger:
         start_guest(stranger)
+        refused = stranger.get(lookup)
+        assert refused.status_code == 404, refused.text
+        assert refused.json()["detail"] == {"code": "checkout_not_found"}
         assert (
             stranger.post("/api/orders", headers=first_headers, json=first).status_code
             == 404
@@ -3538,7 +3609,7 @@ def test_sign_out_ends_guest_rights_and_new_link_ends_old_grants(
     def mailed_link(client: TestClient) -> dict[str, str]:
         with Session(engine) as db, db.begin():
             # The limit of mails per inbox is not under test here.
-            db.execute(delete(LoginLimit).where(LoginLimit.client.like("mail:%")))
+            db.execute(delete(LoginLimit).where(LoginLimit.client.like("access:%")))
         request = {"email": email, "order_id": order_id}
         sent = client.post("/api/order-access", headers=headers, json=request)
         assert sent.status_code == 202
@@ -3682,7 +3753,7 @@ def guest_order_by_mail(
     def open_link() -> None:
         with Session(database_engine()) as db, db.begin():
             # The limit of mails per inbox is not under test here.
-            db.execute(delete(LoginLimit).where(LoginLimit.client.like("mail:%")))
+            db.execute(delete(LoginLimit).where(LoginLimit.client.like("access:%")))
         request = {"email": email, "order_id": order_id}
         sent = client.post("/api/order-access", headers=headers, json=request)
         assert sent.status_code == 202
@@ -3701,6 +3772,33 @@ def guest_order_by_mail(
         assert opened.json() == {"order_id": order_id}
 
     return f"/api/orders/{order_id}", open_link
+
+
+def test_sign_up_mails_to_an_inbox_leave_its_order_link(
+    checkout_data: tuple[TestClient, str, list[int]], full_cap: None
+) -> None:
+    buyer, sku, stores = checkout_data
+    path, _ = guest_order_by_mail(buyer, sku, stores[0])
+    order_id = path.rsplit("/", 1)[1]
+    with Session(database_engine()) as db:
+        email = db.get_one(Order, UUID(order_id)).snapshot["contact"]["email"]
+    with TestClient(app, base_url=origin, client=(f"other-{sku}", 5000)) as other:
+        for _ in range(mails_per_recipient + 1):
+            other.post("/api/auth/email/signup", headers=headers, json={"email": email})
+    answers = []
+    # Asking for an order that is not there spends nothing and looks the same.
+    for asked in [str(uuid4())] * mails_per_recipient + [order_id]:
+        request = {"email": email, "order_id": asked}
+        answer = buyer.post("/api/order-access", headers=headers, json=request)
+        answers.append((answer.status_code, answer.content))
+    assert set(answers) == {(202, b"")}
+    with Session(database_engine()) as db:
+        sent = db.scalars(
+            select(MailProof.order_id).where(
+                MailProof.email == email, MailProof.purpose == "access"
+            )
+        )
+        assert sent.all() == [UUID(order_id)]
 
 
 def member_login() -> dict[str, str]:
@@ -4051,6 +4149,182 @@ def stripe_fake() -> Iterator[FakeStripe]:
         yield fake
     finally:
         app.dependency_overrides.pop(payment_adapter, None)
+
+
+@pytest.mark.parametrize("outcome", ["expired", "paid_first", "paid_during_cancel"])
+def test_customer_card_cancellation_waits_for_provider(
+    checkout_data: tuple[TestClient, str, list[int]],
+    stripe_fake: FakeStripe,
+    outcome: str,
+) -> None:
+    buyer, sku, stores = checkout_data
+    login = buyer.post("/api/auth/login", headers=headers, json=member_login())
+    assert login.status_code == 200, login.text
+    body = pay_request(
+        buyer, sku, 1, pickup_store_id=stores[0], pickup_slot_id=pickup_slot(stores[0])
+    )
+    cancel_key = {**headers, "Idempotency-Key": "cancel-hold"}
+    placed = buyer.post(
+        "/api/orders", headers={**headers, "Idempotency-Key": "place-hold"}, json=body
+    )
+    assert placed.status_code == 201, placed.text
+    order_id = UUID(placed.json()["order_id"])
+    path = f"/api/orders/{order_id}"
+    engine = database_engine()
+    payment_tick(engine, stripe_fake)
+    session = stripe_fake.find(order_id)
+    assert session is not None
+    detail = buyer.get(path).json()
+    summary = next(
+        row
+        for row in buyer.get("/api/me/orders").json()
+        if row["order_id"] == str(order_id)
+    )
+    assert detail["card_hold_until"] == summary["card_hold_until"] == detail["deadline"]
+    revision = {"revision": detail["revision"], "pending_card": True}
+    with TestClient(app, base_url=origin) as other:
+        assert (
+            other.post(f"{path}/cancel", headers=cancel_key, json=revision).status_code
+            == 401
+        )
+        start_guest(other)
+        assert (
+            other.post(f"{path}/cancel", headers=cancel_key, json=revision).status_code
+            == 404
+        )
+    paid = replace(
+        session, status="paid", intent_id=f"pi_{order_id.hex}", client_secret=None
+    )
+    if outcome == "paid_first":
+        stripe_fake.sessions[session.session_id] = paid
+        buyer.get(f"{path}/session")
+        refused = buyer.post(f"{path}/cancel", headers=cancel_key, json=revision)
+        assert refused.status_code == 409
+        assert buyer.get(path).json()["state"] == "kept"
+        return
+    requested = buyer.post(f"{path}/cancel", headers=cancel_key, json=revision)
+    assert requested.status_code == 200, requested.text
+    assert (
+        buyer.post(f"{path}/cancel", headers=cancel_key, json=revision).json()
+        == requested.json()
+    )
+    assert buyer.get(f"{path}/session").json() == {
+        "state": "checking",
+        "client_secret": None,
+    }
+    checking = buyer.get(path).json()
+    assert checking["state"] == "checking" and not checking["cancelled"]
+    assert checking["card_hold_until"] is None
+    assert stripe_fake.retrieve(session.session_id).status == "open"
+    with Session(engine) as db:
+        assert (
+            db.scalar(
+                select(Inventory.held)
+                .join(Variant)
+                .where(Variant.sku == sku, Inventory.store_id == stores[0])
+            )
+            == 1
+        )
+
+    paid_during_cancel = outcome == "paid_during_cancel"
+    if paid_during_cancel:
+        stripe_fake.sessions[session.session_id] = paid
+    payment_tick(engine, stripe_fake)
+    final = buyer.get(path).json()
+    assert final["state"] == "closed" and final["cancelled"]
+    with Session(engine) as db:
+        payment = db.get_one(Payment, order_id)
+        assert payment.state == ("reversal_due" if paid_during_cancel else "closed")
+        assert (
+            db.scalar(
+                select(Inventory.held)
+                .join(Variant)
+                .where(Variant.sku == sku, Inventory.store_id == stores[0])
+            )
+            == 0
+        )
+    assert stripe_fake.retrieve(session.session_id).status == (
+        "paid" if paid_during_cancel else "expired"
+    )
+
+
+def test_payment_worker_queues_confirmation_push_without_the_private_key(
+    checkout_data: tuple[TestClient, str, list[int]],
+    stripe_fake: FakeStripe,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    engine = database_engine()
+    email = f"{sku}@example.test"
+    with Session(engine) as db, db.begin():
+        db.add(User(email=email, password_hash=passwords.hash("local-test")))
+    monkeypatch.setenv("TORI_ORDER_PUSH_ENABLED", "1")
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "fixture")
+    monkeypatch.setattr("tori.push.vapid_public_key", lambda: "")
+    assert (
+        buyer.post(
+            "/api/auth/login",
+            headers=headers,
+            json={"email": email, "password": "local-test"},
+        ).status_code
+        == 200
+    )
+    assert (
+        buyer.post(
+            "/api/me/push/subscribe",
+            headers=headers,
+            json={
+                "endpoint": f"https://fcm.googleapis.com/fcm/send/{sku}",
+                "keys": {"p256dh": "fixture", "auth": "fixture"},
+            },
+        ).status_code
+        == 204
+    )
+    placed = buyer.post(
+        "/api/orders",
+        headers={**headers, "Idempotency-Key": "push-confirmation"},
+        json=pay_request(
+            buyer,
+            sku,
+            1,
+            pickup_store_id=stores[0],
+            pickup_slot_id=pickup_slot(stores[0]),
+        ),
+    )
+    assert placed.status_code == 201, placed.text
+    order_id = UUID(placed.json()["order_id"])
+    assert run_one(engine, stripe_fake)
+    session = stripe_fake.find(order_id)
+    assert session is not None
+    paid = replace(
+        session, status="paid", intent_id=f"pi_test_{sku}", client_secret=None
+    )
+    push_key = f"push:{order_id}:order_confirmed"
+    notice_id = None
+    for event, observation in (
+        ("wrong_amount", replace(paid, amount_minor=1)),
+        ("confirmed", paid),
+        ("replayed", paid),
+    ):
+        stripe_fake.sessions[session.session_id] = observation
+        body, signature = stripe_fake.fixture(
+            session.session_id, "checkout.session.completed", f"evt_{event}_{sku}"
+        )
+        response = buyer.post("/api/webhooks/stripe", content=body, headers=signature)
+        assert response.status_code == 204
+        assert run_one(engine, stripe_fake, inbox=True)
+        with Session(engine) as db:
+            payment = db.get_one(Payment, order_id)
+            job = db.get(OutboxJob, push_key)
+            if event == "wrong_amount":
+                assert payment.state != "captured" and job is None
+            else:
+                assert payment.state == "captured"
+                assert job is not None
+                assert len(job.payload["pending_subscriptions"]) == 1
+                if notice_id is not None:
+                    assert job.payload["notice_id"] == notice_id
+                notice_id = job.payload["notice_id"]
 
 
 def test_signed_inbox_duplicate_reordered_and_mismatched_events(
@@ -4467,10 +4741,19 @@ def test_repair_quote_requires_fresh_exact_consent_and_releases_future_work(
         )
         first = staff.post(f"{private}/quotes", json=quote, headers=headers)
         assert first.status_code == 201, first.text
-        assert buyer.get(f"{public}/quote").json()["total_vnd"] == 200000
+        public_quote = buyer.get(f"{public}/quote").json()
+        assert public_quote["total_vnd"] == 200000
+        assert first.json()["lines"][1]["part"] == part
+        for scope in ("lines", "added", "removed"):
+            for item in public_quote[scope]:
+                assert "fit_evidence_id" not in item
+                if item["part"] is not None:
+                    assert item["part"] == {"quantity": 1}
         approved = buyer.post(f"{public}/consent", json=accept, headers=headers)
         assert approved.status_code == 200, approved.text
         assert approved.json()["work_state"] == "booked"
+        assert approved.json()["lines"][1]["part"] == {"quantity": 1}
+        assert "fit_evidence_id" not in approved.json()["lines"][1]
         calendar_path = f"/api/admin/workshop-calendar/{stores[0]}/{day}"
         calendar = staff.get(calendar_path)
         assert calendar.status_code == 200, calendar.text
@@ -4479,6 +4762,14 @@ def test_repair_quote_requires_fresh_exact_consent_and_releases_future_work(
         assert (repair["name_en"], repair["name_vi"]) == ("Repair", "Sửa xe")
         assert buyer.get(public).json()["name_vi"] == "Đánh giá sửa chữa"
         assert assessment["id"] == booking_id
+        assert assessment["visit_id"] == repair["visit_id"] == booking_id
+        assert assessment["contact"] == repair["contact"] == "0901234567"
+        linked = {"view": "active", "visit": booking_id}
+        assert (
+            staff.get("/api/admin/workshop/assessments", params=linked).json()[0]["id"]
+            == booking_id
+        )
+        assert other.get("/api/admin/workshop/assessments", params=linked).json() == []
         assert assessment["order_id"] is None
         assert repair["order_id"] is None and repair["name"] == "Repair"
         assert "held_parts" not in approved.json()
@@ -4701,6 +4992,103 @@ def create_paid_split_delivery(
             == "sale"
         )
     return order_id
+
+
+def test_split_shipments_send_current_devices_resolvable_push_messages(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, sku, stores = checkout_data
+    engine = database_engine()
+    email = f"{sku}@example.test"
+    with Session(engine) as db, db.begin():
+        db.add(User(email=email, password_hash=passwords.hash("local-test")))
+    monkeypatch.setattr("tori.push.vapid_public_key", lambda: "fixture")
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "fixture")
+    login = {"email": email, "password": "local-test"}
+    push = "/api/me/push"
+    sent: list[tuple[str, dict[str, str]]] = []
+
+    def send(endpoint: str, p256dh: str, auth: str, data: dict[str, str]) -> str:
+        sent.append((endpoint, data))
+        return "sent"
+
+    monkeypatch.setattr("tori.push.send_push", send)
+    with (
+        TestClient(app, base_url=origin, client=(sku, 5000), headers=headers) as buyer,
+        TestClient(app, base_url=origin, headers=headers) as admin,
+        TestClient(
+            app, base_url=origin, client=(f"{sku}-late", 5000), headers=headers
+        ) as late,
+    ):
+        assert buyer.post("/api/auth/login", json=login).status_code == 200
+        endpoint = f"https://fcm.googleapis.com/fcm/send/{sku}"
+        keys = {"p256dh": "fixture", "auth": "fixture"}
+        subscription = {"endpoint": endpoint, "keys": keys}
+        monkeypatch.setenv("TORI_ORDER_PUSH_ENABLED", "1")
+        assert buyer.post(f"{push}/subscribe", json=subscription).status_code == 204
+        monkeypatch.setenv("TORI_ORDER_PUSH_ENABLED", "0")
+        order_id = create_paid_split_delivery(buyer, sku, stores)
+        monkeypatch.setenv("TORI_ORDER_PUSH_ENABLED", "1")
+
+        staff_login(admin, None)
+        order = buyer.get(f"/api/orders/{order_id}").json()
+        for parcel in order["shipments"]:
+            action = f"/api/admin/orders/{order_id}/shipments/{parcel['id']}"
+            response = admin.post(f"{action}/dispatch", json={"tracking": "TEST"})
+            assert response.status_code == 200, response.text
+
+        assert buyer.post(f"{push}/subscribe", json=subscription).status_code == 204
+        assert late.post("/api/auth/login", json=login).status_code == 200
+        refused = late.post(f"{push}/subscribe", json=subscription)
+        assert refused.status_code == 409
+        assert refused.json()["detail"]["code"] == "push_endpoint_in_use"
+        assert (
+            late.post(
+                f"{push}/subscribe", json={"endpoint": f"{endpoint}-late", "keys": keys}
+            ).status_code
+            == 204
+        )
+        while deliver_push(engine):
+            pass
+
+        shipment_ids = set()
+        for recipient, data in sent:
+            assert recipient == endpoint
+            response = buyer.post(f"{push}/message", json=data)
+            assert response.status_code == 200, response.text
+            assert response.headers["Cache-Control"] == "no-store"
+            assert response.json() == {
+                "kind": "order_shipped",
+                "order_id": str(order_id),
+                "order_code": str(order_id)[:8].upper(),
+                "locale": "vi",
+            }
+            assert late.post(f"{push}/message", json=data).status_code == 404
+            assert admin.post(f"{push}/message", json=data).status_code == 401
+            assert (
+                buyer.post(
+                    f"{push}/message",
+                    headers={"Origin": "https://other.example"},
+                    json=data,
+                ).status_code
+                == 403
+            )
+            shipment_ids.add(data["notice_id"])
+        assert len(sent) == len(shipment_ids) == 2
+        assert buyer.post(f"{push}/unsubscribe").status_code == 204
+        assert buyer.post(f"{push}/message", json=sent[0][1]).status_code == 404
+
+    with Session(engine) as db:
+        assert (
+            db.scalar(
+                select(OutboxJob).where(
+                    OutboxJob.order_id == order_id,
+                    OutboxJob.kind == "push_order_confirmed",
+                )
+            )
+            is None
+        )
 
 
 def test_dispatch_and_cancel_race_is_all_or_nothing(
@@ -5846,6 +6234,16 @@ def test_mixed_capture_rechecks_workshop_requirements(
     order_id, start, amount = pay_mixed_workshop(
         checkout_data, pin=pin, host_sku=host_sku
     )
+    with Session(database_engine()) as db:
+        assert (
+            db.scalar(
+                select(OutboxJob).where(
+                    OutboxJob.order_id == order_id,
+                    OutboxJob.kind == workshop_reminder_mail_kind,
+                )
+            )
+            is None
+        )
     with Session(database_engine()) as db, db.begin():
         evidence = db.get(HardwareFitEvidence, int(pin))
         assert evidence is not None
@@ -5897,6 +6295,21 @@ def test_mixed_capture_rechecks_workshop_requirements(
         booking = db.scalar(select(Booking).where(Booking.order_id == order_id))
         assert booking is not None
         assert booking.state == ("booked" if result == "sale" else "expired")
+        reminders = db.scalars(
+            select(OutboxJob).where(
+                OutboxJob.order_id == order_id,
+                OutboxJob.kind == workshop_reminder_mail_kind,
+            )
+        ).all()
+        if result == "sale":
+            (reminder,) = reminders
+            assert reminder.next_run_at == start - timedelta(days=1)
+            assert "service@example.test" not in repr(reminder.payload)
+            message = visit_reminder_message(db, reminder, origin)
+            assert message is not None and message.recipient == "service@example.test"
+            assert message.link == f"{origin}/workshop/bookings/{booking.id}"
+        else:
+            assert not reminders
         appointment = db.get(Appointment, order_id)
         assert appointment is not None
         assert appointment.state == ("booked" if result == "sale" else "released")

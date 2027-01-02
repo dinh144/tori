@@ -6,7 +6,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import vn.tori.shop.data.Visits
 import vn.tori.shop.data.api.Booking
 import vn.tori.shop.data.api.Load
@@ -21,10 +20,17 @@ class VisitViewModel(private val api: ToriApi, private val visits: Visits, priva
 
     private var job: Job? = null
 
+    init {
+        visits.session.onChange(viewModelScope) {
+            job?.cancel()
+            mutableState.value = Load.Failed(LoadError.SIGN_IN)
+        }
+    }
+
     fun refresh() {
         job?.cancel()
         if (state.value is Load.Failed) mutableState.value = Load.Loading
-        job = viewModelScope.launch {
+        job = visits.session.launch(viewModelScope) {
             val answer = load { api.booking(id) }
             mutableState.value = answer
             // A visit that was moved or cancelled on the shop's page takes its reminder with it.

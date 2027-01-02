@@ -1,0 +1,39 @@
+appId: vn.tori.shop
+---
+- launchApp:
+    clearState: true
+- tapOn: "Account|Tài khoản"
+- scrollUntilVisible:
+    element: "Email address|Địa chỉ email"
+- tapOn: "Email address|Địa chỉ email"
+- inputText: "${CUSTOMER_EMAIL}"
+- tapOn: "Password|Mật khẩu"
+- inputText: "incorrect-local-password"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "Sign in|Đăng nhập"
+      index: 1
+- tapOn:
+    text: "Sign in|Đăng nhập"
+    index: 1
+- extendedWaitUntil:
+    visible: "The email address or password is not right[.]|Địa chỉ email hoặc mật khẩu không đúng[.]"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Password|Mật khẩu"
+    direction: UP
+- tapOn: "Password|Mật khẩu"
+- eraseText: 64
+- inputText: "${CUSTOMER_PASSWORD}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "Sign in|Đăng nhập"
+      index: 1
+- tapOn:
+    text: "Sign in|Đăng nhập"
+    index: 1
+- extendedWaitUntil:
+    visible: "Sign out|Đăng xuất"
+    timeout: 10000

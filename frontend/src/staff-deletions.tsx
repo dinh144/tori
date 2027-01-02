@@ -1,8 +1,11 @@
 import { useState } from "react";
 import type { Locale } from "./api";
 import { ConfirmButton } from "./confirm-button";
-import { LoadStatus, PageButtons } from "./staff-desk-controls";
+import { Button } from "./components/ui/button";
+import { PageButtons } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
+import { ErrorState, PageHeader } from "./states";
+import "./staff-deletions.css";
 
 type Deletion = { id: string; email: string; requested_at: string; blockers: string[]; unpaid_repair_until: string | null };
 
@@ -28,7 +31,7 @@ export function StaffDeletions({ locale }: { locale: Locale }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [offset, setOffset] = useState(0);
-  const { data, error } = useAdminData<Deletion[]>(`/admin/account-deletions?offset=${offset}&v=${version}`);
+  const { data, error, refreshing } = useAdminData<Deletion[]>(`/admin/account-deletions?offset=${offset}&v=${version}`);
 
   async function confirm(row: Deletion) {
     setBusy(true);
@@ -49,17 +52,26 @@ export function StaffDeletions({ locale }: { locale: Locale }) {
   }
 
   return <>
-    <h1>{vi ? "Yêu cầu xóa tài khoản" : "Account deletion requests"}</h1>
-    <p>{vi ? "Xác nhận sẽ xóa vĩnh viễn dữ liệu cá nhân. Đơn hàng và thanh toán được giữ lại nhưng không còn tên khách." : "Confirming deletes the personal data for good. Orders and payments stay, without the customer's name."}</p>
+    <PageHeader title={vi ? "Yêu cầu xóa tài khoản" : "Account deletion requests"} />
     <p role="status">{notice}</p>
-    {!data ? <LoadStatus locale={locale} error={error} /> : !data.length ? <p>{vi ? "Không có yêu cầu nào đang chờ." : "No requests are waiting."}</p> : <div className="staff-panels">
-      {data.map((row) => <section className="admin-panel" key={row.id} aria-label={row.email}>
+    {!data ? error && !refreshing
+      ? <ErrorState title={vi ? "Không tải được yêu cầu." : "Couldn’t load requests."}
+        action={<Button variant="outline" onClick={() => setVersion(value => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />
+      : <p role="status">{vi ? "Đang tải yêu cầu…" : "Loading requests…"}</p>
+      : !data.length ? <p>{offset ? (vi ? "Trang này đã trống" : "This page is empty") : (vi ? "Không có yêu cầu đang chờ" : "No pending requests")}</p> : <div className="deletion-queue">
+      {data.map((row) => <section className="admin-panel deletion-row" key={row.id} aria-label={row.email}>
+        <div>
         <h2>{row.email}</h2>
         <p>{vi ? "Gửi lúc" : "Requested"}: {time.format(new Date(row.requested_at))}</p>
         {row.blockers.length > 0 && <><p>{vi ? "Chưa thể xác nhận vì:" : "Cannot be confirmed yet:"}</p><ul>{row.blockers.map((code) => <li key={code}>{reasons[code]?.[vi ? 0 : 1] ?? code}{code === "unpaid_repair" && row.unpaid_repair_until && ` ${time.format(new Date(row.unpaid_repair_until))}`}</li>)}</ul></>}
-        <div className="staff-actions"><ConfirmButton locale={locale} disabled={busy || row.blockers.length > 0} onConfirm={() => void confirm(row)}
+        </div>
+        <details name="deletion-requests">
+          <summary>{vi ? "Xem yêu cầu" : "Review request"}</summary>
+          <p>{vi ? "Xác nhận sẽ xóa vĩnh viễn dữ liệu cá nhân. Đơn hàng và thanh toán được giữ lại nhưng không còn tên khách." : "Confirming deletes the personal data for good. Orders and payments stay without the customer's name."}</p>
+          <ConfirmButton locale={locale} disabled={busy || refreshing || row.blockers.length > 0} onConfirm={() => void confirm(row)}
           label={vi ? "Xác nhận xóa" : "Confirm deletion"} title={vi ? "Xóa dữ liệu của khách này?" : "Delete this customer's data?"}
-          text={vi ? `${row.email} sẽ mất tài khoản. Không thể hoàn tác.` : `${row.email} will lose the account. This cannot be undone.`} /></div>
+          text={vi ? `${row.email} sẽ mất tài khoản. Không thể hoàn tác. Đơn hàng và thanh toán được giữ lại mà không còn tên khách.` : `${row.email} will lose the account. This cannot be undone. Orders and payments remain without the customer's name.`} />
+        </details>
       </section>)}
     </div>}
     {(offset > 0 || data?.length === pageSize) && <PageButtons locale={locale} offset={offset} go={setOffset} size={pageSize} more={data?.length === pageSize} />}

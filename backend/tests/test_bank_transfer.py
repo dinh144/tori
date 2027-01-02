@@ -215,8 +215,9 @@ def test_the_way_is_off_unless_every_setting_is_present(
 
 @pytest.mark.parametrize("locale", ["vi", "en"])
 def test_a_guest_sees_the_code_and_the_transfer_pays_the_order(
-    checkout_data: Data, locale: str
+    checkout_data: Data, locale: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("TORI_ORDER_PUSH_ENABLED", "1")
     client, sku, stores = checkout_data
     order_id = place(checkout_data, locale)
     assert stock(sku, stores[0]) == (1, 1)
@@ -257,10 +258,20 @@ def test_a_guest_sees_the_code_and_the_transfer_pays_the_order(
         assert row.transferred_at.astimezone(local_time).isoformat() == (
             "2026-01-15T10:30:00+07:00"
         )
-        kinds = set(
-            db.scalars(select(OutboxJob.kind).where(OutboxJob.order_id == order_id))
-        )
-        assert kinds == {"confirm_order"}
+        assert db.scalars(
+            select(OutboxJob.kind).where(OutboxJob.order_id == order_id)
+        ).all() == ["confirm_order"]
+
+
+def test_review_hides_bank_payment_instructions(checkout_data: Data) -> None:
+    client = checkout_data[0]
+    order_id = place(checkout_data)
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(Payment, order_id).review_reason = "invalid_provider_record"
+
+    order = client.get(f"/api/orders/{order_id}").json()
+    assert order["payment_status"] == "checking"
+    assert order["bank"]["account"] is None
 
 
 def test_only_a_fresh_and_correct_signature_is_accepted(checkout_data: Data) -> None:
@@ -504,37 +515,51 @@ def test_staff_pay_a_bank_refund_by_hand_without_stripe(
     assert refunds(order_id) == [(price, "succeeded", None)]
 
 
-def test_a_cancelled_order_is_refunded_by_hand_and_leaves_the_revenue(
+def test_a_bank_refund_counts_when_staff_paid_it_back(
     checkout_data: Data,
 ) -> None:
     client, _, _ = checkout_data
     order_id = place(checkout_data)
+    with Session(database_engine()) as db:
+        sold_on = database_time(db).astimezone(local_time) - timedelta(days=35)
+    transfer_date = sold_on.strftime(sepay.time_format)
 
-    def sales() -> tuple[int, int]:
+    def sales() -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
         with TestClient(app, base_url=test_checkout.origin) as admin:
             staff_login(admin, None)
-            rows = admin.get("/api/admin/revenue").json()
-            [report_] = [
-                row
-                for row in admin.get("/api/admin/revenue/report").json()["currencies"]
-                if row["currency"] == "VND"
+            all_time = admin.get("/api/admin/revenue")
+            chart = admin.get("/api/admin/revenue/report?period=30d")
+            assert all_time.status_code == chart.status_code == 200
+            [vnd] = [
+                row for row in chart.json()["currencies"] if row["currency"] == "VND"
             ] or [None]
-            [total] = [row for row in rows if row["currency"] == "VND"] or [
-                {"captured_sales_minor": 0, "settled_sale_refunds_minor": 0}
+            [total] = [row for row in all_time.json() if row["currency"] == "VND"] or [
+                None
             ]
-            now = report_["current"] if report_ else total
+
+            def amounts(row: dict[str, int] | None) -> tuple[int, int]:
+                if row is None:
+                    return (0, 0)
+                return (row["captured_sales_minor"], row["settled_sale_refunds_minor"])
+
             return (
-                total["captured_sales_minor"] - total["settled_sale_refunds_minor"],
-                now["captured_sales_minor"] - now["settled_sale_refunds_minor"],
+                amounts(total),
+                amounts(vnd["current"] if vnd else None),
+                amounts(vnd["previous"] if vnd else None),
             )
 
     before = sales()
     text = transfer_text(order_id)
     # Money that is not a sale never counts as one.
-    report(client, payload(text, price - 5))
+    report(client, payload(text, price - 5, transactionDate=transfer_date))
     assert sales() == before
-    report(client, payload(text))
-    assert sales() == (before[0] + price, before[1] + price)
+    report(client, payload(text, transactionDate=transfer_date))
+    captured = (
+        (before[0][0] + price, before[0][1]),
+        before[1],
+        (before[2][0] + price, before[2][1]),
+    )
+    assert sales() == captured
     order = client.get(f"/api/orders/{order_id}").json()
     cancelled = client.post(
         f"/api/orders/{order_id}/cancel",
@@ -543,17 +568,39 @@ def test_a_cancelled_order_is_refunded_by_hand_and_leaves_the_revenue(
     )
     assert cancelled.status_code == 200, cancelled.text
     assert (price, "needs_review", "bank_refund") in refunds(order_id)
+    assert sales() == captured
     with TestClient(app, base_url=test_checkout.origin) as admin:
         staff_login(admin, None)
-        for row in admin.get("/api/admin/refunds").json():
-            if row["order_id"] == str(order_id):
-                paid = admin.post(
-                    f"/api/admin/refunds/{row['id']}/paid-by-hand",
-                    headers=cash_headers(row["id"]),
-                    json={"amount_minor": row["amount_minor"], "reason": "Sent back"},
-                )
-                assert paid.status_code == 200, paid.text
-    assert sales() == before
+        [sale_refund, other_refund] = sorted(
+            (
+                row
+                for row in admin.get("/api/admin/refunds").json()
+                if row["order_id"] == str(order_id)
+            ),
+            key=lambda row: row["amount_minor"],
+            reverse=True,
+        )
+        path = f"/api/admin/refunds/{sale_refund['id']}/paid-by-hand"
+        refused = admin.post(
+            path,
+            headers=cash_headers("wrong-amount"),
+            json={"amount_minor": price - 5, "reason": "Sent back"},
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"] == {"code": "refund_amount_mismatch"}
+        assert sales() == captured
+        for row in (sale_refund, other_refund):
+            paid = admin.post(
+                f"/api/admin/refunds/{row['id']}/paid-by-hand",
+                headers=cash_headers(row["id"]),
+                json={"amount_minor": row["amount_minor"], "reason": "Sent back"},
+            )
+            assert paid.status_code == 200, paid.text
+    assert sales() == (
+        (captured[0][0], captured[0][1] + price),
+        (captured[1][0], captured[1][1] + price),
+        captured[2],
+    )
 
 
 def test_the_export_lists_the_transfers_and_deletion_waits_for_the_refund(

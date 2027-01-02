@@ -23,8 +23,8 @@ def normalize_code(value: str) -> str:
     return code
 
 
-def discount_error(code: str, **limit: int | str) -> HTTPException:
-    return HTTPException(409, detail={"code": code, **limit})
+def discount_error(code: str, **detail: int | str | list[str]) -> HTTPException:
+    return HTTPException(409, detail={"code": code, **detail})
 
 
 class AppliedCode(BaseModel):
@@ -55,8 +55,9 @@ def load_discounts(db: Session, codes: list[str]) -> DiscountTerms:
         if codes
         else []
     )
-    if len(rows) != len(codes):
-        raise discount_error("discount_unavailable")
+    missing = sorted(set(codes) - {row.code for row in rows})
+    if missing:
+        raise discount_error("discount_unavailable", discount_codes=missing)
     return DiscountTerms(policy, rows)
 
 
@@ -68,14 +69,16 @@ def discount_total(
     rate: ExchangeRate | None,
 ) -> tuple[int, list[AppliedCode]]:
     codes = terms.codes
-    if any(
-        not code.active
+    unavailable = [
+        code.code
+        for code in codes
+        if not code.active
         or code.starts_at > now
         or code.ends_at is not None
         and now >= code.ends_at
-        for code in codes
-    ):
-        raise discount_error("discount_unavailable")
+    ]
+    if unavailable:
+        raise discount_error("discount_unavailable", discount_codes=unavailable)
     if len(codes) > 1 and any(not code.stackable for code in codes):
         raise discount_error("discount_not_stackable")
 

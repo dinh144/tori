@@ -1,0 +1,15 @@
+appId: vn.tori.shop
+---
+- runFlow: open-bike.yaml
+- scrollUntilVisible:
+    element: "Add to cart|Thêm vào giỏ"
+- tapOn: "Add to cart|Thêm vào giỏ"
+- extendedWaitUntil:
+    visible: "Added to your cart[.]|Đã thêm vào giỏ hàng[.]"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "View cart|Xem giỏ hàng"
+- tapOn: "View cart|Xem giỏ hàng"
+- scrollUntilVisible:
+    element:
+      text: ".*${BIKE_NAME}.*"

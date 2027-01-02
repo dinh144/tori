@@ -17,12 +17,12 @@ from sqlalchemy import (
     select,
     true,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from tori.accents import fold, folded
 from tori.account_mail import is_demo_activity
-from tori.aftercare import aftercare_view, claim_photos
+from tori.aftercare import aftercare_view, claim_photos, unused_return_ineligible
 from tori.db import Database
 from tori.fulfilment import (
     BookingView,
@@ -55,15 +55,19 @@ from tori.handover import (
 )
 from tori.models import (
     Appointment,
+    Assessment,
     Booking,
     HandoverEvent,
     Order,
+    OrderHistory,
     OrderLine,
     OrderUnit,
     Payment,
     PickupSlot,
+    ProductTranslation,
     Refund,
     RefundUnit,
+    RepairQuote,
     ReturnClaim,
     Service,
     Shipment,
@@ -71,6 +75,7 @@ from tori.models import (
     TradeIn,
     Transfer,
     User,
+    Variant,
     WorkshopDay,
 )
 from tori.orders import CashPaymentView, cash_view
@@ -79,6 +84,9 @@ from tori.size_exchange import exchange_views
 from tori.staff_pickup_queue import router as pickup_queue_router
 from tori.trade_in_credit import old_bike_order, trade_in_photos
 from tori.workshop import capacity_states, service_names
+
+# What the order list and the order page say; any refund not yet back comes first.
+DeskPaymentStatus = PaymentStatus | Literal["refund_due"]
 
 router = APIRouter(prefix="/admin")
 router.include_router(pickup_queue_router)
@@ -143,7 +151,7 @@ class DeskOrderRow(DeskOrderSummary):
     name_vi: str | None
     item_count: int
     fulfilment: str | None
-    payment_status: PaymentStatus | Literal["refund_due"]
+    payment_status: DeskPaymentStatus
 
 
 class PaymentReviews(BaseModel):
@@ -178,6 +186,7 @@ class DeskPickup(BookingView):
     store_id: int
     day: date
     starts_at: datetime
+    collected_at: datetime | None
     ready: bool
     can_mark_ready: bool
     # What goes back if the old bike that pays for a part is not as quoted.
@@ -193,6 +202,7 @@ class DeskReturn(BaseModel):
     condition: str | None
     verified_issue: str | None
     inspection_reason: str | None
+    unused_return_ineligible: bool
     photos: list[UUID]
     exchange: ExchangeView | None
     exchange_lot: str | None
@@ -223,6 +233,8 @@ class DeskCounterSale(BaseModel):
 
 class DeskOrder(DeskOrderSummary):
     customer_name: str | None
+    customer_phone: str | None
+    customer_email: str | None
     counter: DeskCounterSale | None
     repair: OrderRepair | None
     operator_store_id: int | None
@@ -230,6 +242,10 @@ class DeskOrder(DeskOrderSummary):
     cash_deadline: datetime | None
     cash_refunds: list[CashRefundView]
     currency: str
+    total_minor: int | None
+    payment_method: str | None
+    payment_status: DeskPaymentStatus
+    amount_due_minor: int | None
     refunds: list[RefundView]
     # Only for who may send a parcel of this order: its store or an administrator.
     delivery: DeliveryContact | None
@@ -264,21 +280,29 @@ def desk_counter_sale(
     )
 
 
-def shipment_scope(store_id: int) -> ColumnElement[bool]:
+# A store, or the column that holds it.
+StoreId = int | InstrumentedAttribute[int | None]
+
+
+def shipment_scope(store_id: StoreId) -> ColumnElement[bool]:
     return Shipment.store_id == store_id
 
 
-def transfer_scope(store_id: int) -> ColumnElement[bool]:
+def transfer_scope(store_id: StoreId) -> ColumnElement[bool]:
     return or_(
         Transfer.source_store_id == store_id, Transfer.destination_store_id == store_id
     )
 
 
-def unit_scope(store_id: int) -> ColumnElement[bool]:
+def unit_scope(store_id: StoreId) -> ColumnElement[bool]:
     return or_(
-        OrderUnit.shipment_id.in_(select(Shipment.id).where(shipment_scope(store_id))),
+        OrderUnit.shipment_id.in_(
+            select(Shipment.id).where(shipment_scope(store_id)).correlate(User)
+        ),
         OrderUnit.pickup_store_id == store_id,
-        OrderUnit.transfer_id.in_(select(Transfer.id).where(transfer_scope(store_id))),
+        OrderUnit.transfer_id.in_(
+            select(Transfer.id).where(transfer_scope(store_id)).correlate(User)
+        ),
     )
 
 
@@ -311,14 +335,18 @@ def trade_in_scope(store_id: int) -> ColumnElement[bool]:
     )
 
 
-def order_scope(store_id: int) -> ColumnElement[bool]:
+def order_scope(store_id: StoreId) -> ColumnElement[bool]:
+    # Named, because a join condition does not find the users of its query by itself.
     return or_(
         Order.id.in_(
             select(OrderLine.order_id)
             .join(OrderUnit, OrderUnit.line_id == OrderLine.id)
             .where(unit_scope(store_id))
+            .correlate(User)
         ),
-        Order.id.in_(select(Booking.order_id).where(Booking.store_id == store_id)),
+        Order.id.in_(
+            select(Booking.order_id).where(Booking.store_id == store_id).correlate(User)
+        ),
     )
 
 
@@ -359,7 +387,14 @@ def store_part_refunded(store_id: int) -> ColumnElement[bool]:
     def total(query: Select[int]) -> ColumnElement[int]:
         return func.coalesce(query.scalar_subquery(), 0)
 
-    units = and_(OrderLine.order_id == Order.id, unit_scope(store_id))
+    units = and_(
+        OrderLine.order_id == Order.id,
+        unit_scope(store_id),
+        # The item given in exchange carries the price from here on.
+        OrderUnit.id.not_in(
+            select(ReturnClaim.unit_id).where(ReturnClaim.status == "exchanged")
+        ),
+    )
     visits = and_(Booking.order_id == Order.id, Booking.store_id == store_id)
     sold = total(
         select(func.sum(OrderUnit.net_minor)).join(OrderLine).where(units)
@@ -379,12 +414,25 @@ def store_part_refunded(store_id: int) -> ColumnElement[bool]:
     return back >= sold
 
 
+def desk_payment_status(
+    status: PaymentStatus, refunds: list[Refund], part_refunded: bool
+) -> DeskPaymentStatus:
+    if any(refund.status != "succeeded" for refund in refunds):
+        return "refund_due"
+    # The rest of the money is for items of other stores.
+    return "refunded" if part_refunded and status == "partly_refunded" else status
+
+
 def store_refunds(
     db: Session, order_id: UUID, store_id: int | None
 ) -> list[RefundView]:
     """Every refund, or for a store its own part of those with items of more stores."""
     query = (
-        select(Refund, func.count(RefundUnit.unit_id), func.sum(OrderUnit.net_minor))
+        select(
+            Refund,
+            func.count(RefundUnit.unit_id),
+            func.sum(func.coalesce(RefundUnit.amount_minor, OrderUnit.net_minor)),
+        )
         .outerjoin(RefundUnit, RefundUnit.refund_id == Refund.id)
         .outerjoin(OrderUnit, OrderUnit.id == RefundUnit.unit_id)
         .where(Refund.order_id == order_id)
@@ -541,12 +589,9 @@ def orders(
                 name_vi=goods[order_id][1],
                 item_count=goods[order_id][2],
                 fulfilment=fulfilment,
-                payment_status="refund_due"
-                if any(refund.status != "succeeded" for refund in refunds[order_id])
-                # The rest of the money is for items of other stores.
-                else "refunded"
-                if part_refunded and statuses[order_id] == "partly_refunded"
-                else statuses[order_id],
+                payment_status=desk_payment_status(
+                    statuses[order_id], refunds[order_id], part_refunded
+                ),
             )
             for (
                 order_id,
@@ -634,6 +679,71 @@ def order_detail(
         received = old_bike_order(db, credit) if credit is not None else None
         payment = db.get(Payment, order.id)
         cash = cash_view(order, payment)
+        refunds = scoped_refunds(db, [order.id], store_id)[order.id]
+        payment_status = customer_payment_status(
+            order.state, order.total_minor, payment, refunds
+        )
+        contact = order.snapshot.get("contact") or {}
+        # A transfer source may open the detail, but the receiving store owns the sale.
+        whole_order = store_id is None or (
+            db.scalar(
+                select(OrderUnit.id)
+                .join(OrderLine)
+                .where(
+                    OrderLine.order_id == order_id, claim_scope(store_id).is_not(true())
+                )
+                .limit(1)
+            )
+            is None
+            and db.scalar(
+                select(Booking.id)
+                .where(Booking.order_id == order_id, Booking.store_id != store_id)
+                .limit(1)
+            )
+            is None
+        )
+        if (
+            store_id is not None
+            and cash
+            and cash.state == "cash_due"
+            and not whole_order
+        ):
+            # Only the store that hands the order over takes its cash.
+            hands_over = db.scalar(
+                select(OrderUnit.id)
+                .join(OrderLine)
+                .where(OrderLine.order_id == order_id, claim_scope(store_id))
+                .limit(1)
+            )
+            if hands_over is None:
+                cash = None
+        amount_due = None
+        if (
+            order.state == "closed"
+            or (cash is not None and cash.state == "void")
+            or payment_status
+            in (
+                "paid",
+                "no_charge",
+                "partly_refunded",
+                "refunded",
+            )
+        ):
+            amount_due = 0
+        elif cash is not None and cash.state == "cash_due":
+            amount_due = cash.amount_minor
+        elif whole_order and payment is not None and payment_status == "unpaid":
+            amount_due = order.total_minor
+        collected_at = (
+            db.scalar(
+                select(OrderHistory.recorded_at).where(
+                    OrderHistory.order_id == order_id,
+                    OrderHistory.operation == "collect",
+                )
+            )
+            if appointment and appointment[0].state == "collected"
+            else None
+        )
         now = database_time(db)
         visits = (
             db.scalars(
@@ -653,13 +763,11 @@ def order_detail(
             id=order.id,
             state=order.state,
             cancelled=order.id in cancelled_orders(db, [order.id]),
-            payment_reviews=review_reasons(
-                payment, scoped_refunds(db, [order.id], store_id)[order.id]
-            ),
-            customer_name=(order.snapshot.get("contact") or {}).get("name"),
-            demo=is_demo_activity(
-                (order.snapshot.get("contact") or {}).get("email") or ""
-            ),
+            payment_reviews=review_reasons(payment, refunds),
+            customer_name=contact.get("name"),
+            customer_phone=contact.get("phone") if actor.role == "admin" else None,
+            customer_email=contact.get("email") if actor.role == "admin" else None,
+            demo=is_demo_activity(contact.get("email") or ""),
             operator_store_id=store_id,
             counter=desk_counter_sale(db, order, now),
             repair=order_repair(db, order.id),
@@ -676,6 +784,28 @@ def order_detail(
             if cash is not None and actor.role == "admin"
             else [],
             currency=order.currency,
+            total_minor=order.total_minor if whole_order else None,
+            payment_method=(
+                "card_deposit"
+                if payment.method == "card"
+                and payment.expected_minor < order.total_minor
+                else payment.method
+            )
+            if payment is not None
+            else None,
+            payment_status=desk_payment_status(
+                payment_status,
+                refunds,
+                store_id is not None
+                and bool(
+                    db.scalar(
+                        select(store_part_refunded(store_id)).where(
+                            Order.id == order_id
+                        )
+                    )
+                ),
+            ),
+            amount_due_minor=amount_due,
             refunds=store_refunds(db, order.id, store_id),
             delivery=delivery_contact(order)
             # Reserved: not paid yet, so there is nothing to send.
@@ -737,6 +867,7 @@ def order_detail(
                     slot_id=appointment[1].id,
                     day=appointment[1].starts_at.astimezone(local_time).date(),
                     starts_at=appointment[1].starts_at,
+                    collected_at=collected_at,
                     state=appointment[0].state,
                     ready=pickup_announced(db, order, appointment[0], now),
                     can_mark_ready=can_mark_ready(db, order, appointment[0]),
@@ -797,6 +928,8 @@ def order_detail(
                     condition=claim.condition,
                     verified_issue=claim.verified_issue,
                     inspection_reason=claim.inspection_reason,
+                    unused_return_ineligible=claim.status == "received"
+                    and unused_return_ineligible(db, claim),
                     photos=photos.get(claim.id, []),
                     exchange=exchanges.get(claim.id),
                     exchange_lot=claim.exchange_lot,
@@ -842,6 +975,7 @@ def open_returns(
     response: Response,
     db: Database,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    locale: Literal["vi", "en"] = "vi",
 ) -> list[OpenReturn]:
     """Returns and exchanges that still wait for the store or the goods, oldest first."""
     response.headers["Cache-Control"] = "no-store"
@@ -852,6 +986,7 @@ def open_returns(
                 ReturnClaim,
                 Order.snapshot["contact"]["name"].astext,
                 OrderLine,
+                ProductTranslation.name,
                 func.coalesce(
                     OrderUnit.pickup_store_id,
                     Shipment.store_id,
@@ -861,6 +996,14 @@ def open_returns(
             .join(OrderUnit, OrderUnit.id == ReturnClaim.unit_id)
             .outerjoin(Shipment, Shipment.id == OrderUnit.shipment_id)
             .join(OrderLine, OrderLine.id == OrderUnit.line_id)
+            .join(Variant, Variant.id == OrderLine.variant_id)
+            .outerjoin(
+                ProductTranslation,
+                and_(
+                    ProductTranslation.product_id == Variant.product_id,
+                    ProductTranslation.locale == locale,
+                ),
+            )
             .join(Order, Order.id == ReturnClaim.order_id)
             .where(ReturnClaim.status.in_(("requested", "approved", "received")))
         )
@@ -871,14 +1014,14 @@ def open_returns(
                 id=claim.id,
                 order_id=claim.order_id,
                 customer_name=customer,
-                name=line.name,
+                name=name or line.name,
                 sku=line.sku,
                 status=claim.status,
                 exchange=claim.exchange_variant_id is not None,
                 requested_at=claim.requested_at,
                 store_id=store,
             )
-            for claim, customer, line, store in db.execute(
+            for claim, customer, line, name, store in db.execute(
                 query.order_by(ReturnClaim.requested_at, ReturnClaim.id)
                 .offset(offset)
                 .limit(50)
@@ -941,6 +1084,8 @@ def pickup_calendar(
 class DeskBooking(BaseModel):
     id: UUID
     order_id: UUID | None
+    visit_id: UUID | None
+    contact: str | None
     name: str
     name_en: str
     name_vi: str
@@ -968,8 +1113,20 @@ def workshop_calendar(
     with db.begin():
         require_store(staff_user(request, db), store_id)
         calendar = db.get(WorkshopDay, (store_id, day))
-        bookings = db.scalars(
-            select(Booking)
+        bookings = db.execute(
+            select(
+                Booking,
+                Assessment.booking_id,
+                Assessment.request_data["contact"].astext,
+                Order.snapshot["contact"]["name"].astext,
+            )
+            .outerjoin(RepairQuote, RepairQuote.work_booking_id == Booking.id)
+            .outerjoin(
+                Assessment,
+                Assessment.booking_id
+                == func.coalesce(RepairQuote.assessment_id, Booking.id),
+            )
+            .outerjoin(Order, Order.id == Booking.order_id)
             .where(
                 Booking.store_id == store_id,
                 Booking.day == day,
@@ -984,6 +1141,8 @@ def workshop_calendar(
                 DeskBooking(
                     id=row.id,
                     order_id=row.order_id,
+                    visit_id=visit_id,
+                    contact=contact or customer,
                     name=row.name,
                     **service_names(db, row),
                     starts_at=row.starts_at,
@@ -991,6 +1150,6 @@ def workshop_calendar(
                     state=row.state,
                     revision=row.revision,
                 )
-                for row in bookings
+                for row, visit_id, contact, customer in bookings
             ],
         )

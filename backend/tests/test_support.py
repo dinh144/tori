@@ -201,6 +201,7 @@ def test_claimed_order_support(
     )
     thread = created.json()["id"]
     url = f"{root}/{thread}/messages"
+    assert guest.get(root).json()["threads"][0]["preview"] is None
     owner, stranger = actor(), actor()
     assert owner.get(url).status_code == 404
     with Session(database_engine()) as db, db.begin():
@@ -290,6 +291,74 @@ def test_the_links_of_one_order_share_its_chats_until_they_expire(
     assert claimed.status_code == 409
 
 
+def test_only_the_stores_of_a_guest_order_read_its_chat(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    placed = buyer.post(
+        "/api/orders",
+        headers={"Origin": origin, "Idempotency-Key": "chat"},
+        json=test_checkout.pay_request(
+            buyer,
+            sku,
+            1,
+            pickup_store_id=stores[0],
+            pickup_slot_id=test_checkout.pickup_slot(stores[0]),
+        ),
+    )
+    order_id = UUID(placed.json()["order_id"])
+    other_store = stores[1]
+    guest = order_link(order_id, timedelta(hours=1))
+    body = {**message("Private"), "order_id": str(order_id)}
+    thread = guest.post(root, json=body).json()["id"]
+    with actor() as customer:
+        general = customer.post(root, json=message("Hello")).json()["id"]
+    path = f"{root}/{thread}"
+
+    def listed(client: TestClient) -> set[str]:
+        return {row["id"] for row in client.get(root).json()["threads"]}
+
+    def move(client: TestClient, store: int) -> None:
+        with Session(database_engine()) as db, db.begin():
+            login = db.get_one(Login, token_hash(client.cookies[session_cookie]))
+            db.get_one(User, login.user_id).store_id = store
+            db.flush()
+            # The move ends every sign-in, so this is the next one.
+            token = uuid4().hex
+            db.add(
+                Login(
+                    token_hash=token_hash(token),
+                    user_id=login.user_id,
+                    role="staff",
+                    expires_at=datetime.now(UTC) + timedelta(hours=1),
+                )
+            )
+        client.cookies.set(session_cookie, token)
+
+    staff, outsider, admin = actor("staff"), actor("staff"), actor("admin")
+    move(staff, stores[0])
+    move(outsider, other_store)
+    shown = listed(outsider)
+    assert thread not in shown and general in shown
+    assert outsider.post(f"{path}/claim").status_code == 404
+    assert outsider.get(f"{path}/messages").status_code == 404
+    assert {thread, general} <= listed(staff) & listed(admin)
+    assert outsider.post(f"{root}/{general}/claim").status_code == 200
+
+    assert staff.post(f"{path}/claim").status_code == 200
+    assert staff.get(f"{path}/messages").status_code == 200
+    # Whoever moves to another store leaves the chat to those who can read it.
+    move(staff, other_store)
+    assert thread not in listed(staff)
+    assert staff.get(f"{path}/messages").status_code == 404
+    assert staff.get(f"{path}/photos/{uuid4()}").status_code == 404
+    for action in ("close", "release"):
+        assert staff.post(f"{path}/{action}").status_code == 404
+    assert staff.post(f"{path}/messages", json=message("Hi")).status_code == 404
+    assert thread in listed(admin)
+    assert admin.post(f"{path}/claim").status_code == 200
+
+
 def test_two_administrators_cannot_overwrite_each_others_hours() -> None:
     admins = [actor("admin"), actor("admin")]
     hours = "/api/support/hours"
@@ -353,7 +422,8 @@ def test_shared_claim() -> None:
             require_bot_allowed(db, uuid4(), UUID(tid))
         assert foreign.value.status_code == 404
     for staff in (a, b, admin):
-        assert tid in [t["id"] for t in staff.get(root).json()["threads"]]
+        waiting = next(t for t in staff.get(root).json()["threads"] if t["id"] == tid)
+        assert waiting["preview"] == "Help"
         assert staff.post(root, json=message("Hi")).status_code == 403
         assert staff.get(url).status_code == 404
         assert staff.post(url, json=message("Hi")).status_code == 404
@@ -371,11 +441,17 @@ def test_shared_claim() -> None:
     assert loser.get(url).status_code == 404
     assert loser.post(url, json=message("No")).status_code == 404
     assert loser.post(path + "/close").status_code == 404
+    assert loser.post(path + "/release").status_code == 404
+    assert owner.post(path + "/release").status_code == 403
     assert owner.get(url + "?after=1").json()["messages"][0]["staff"]
     with Session(database_engine()) as db:
         with pytest.raises(HTTPException) as paused:
             require_bot_allowed(db, uid, UUID(tid))
         assert paused.value.status_code == 409
+    released = winner.post(path + "/release")
+    assert released.status_code == 200 and not released.json()["assigned"]
+    assert winner.get(url).status_code == 404
+    assert winner.post(path + "/claim").status_code == 200
     with Session(database_engine()) as db, db.begin():
         user = db.scalar(
             select(User).where(
@@ -397,7 +473,12 @@ def test_shared_claim() -> None:
             )
         ).all()
     actions = {action for action, _ in events}
-    assert actions >= {"support.claim", "support.close", "support.reply"}
+    assert actions >= {
+        "support.claim",
+        "support.release",
+        "support.close",
+        "support.reply",
+    }
     assert owner.post(url, json=message("Later")).status_code == 409
     assert loser.post(path + "/claim").status_code == 409
 
@@ -550,7 +631,9 @@ def test_inbox_is_bounded_and_reads_in_a_fixed_number_of_queries() -> None:
         assert mine in [row["id"] for row in shown if row["assigned"]]
         assert len(own) == 50
         assert own == sorted(own, key=lambda row: str(row["created_at"]))
-        assert staff_queries <= 6 and len(statements) - staff_queries <= 6
+        # One of them looks at the session again once the account is read.
+        # Two looks at the session, its last use, and one read for all previews: none per row.
+        assert staff_queries <= 8 and len(statements) - staff_queries <= 7
         with Session(engine) as db, db.begin():
             db.execute(
                 update(SupportThread)

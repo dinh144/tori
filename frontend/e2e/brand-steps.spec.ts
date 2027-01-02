@@ -12,20 +12,21 @@ const pictures = async (page: import("@playwright/test").Page, name: string, pro
   await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
 };
 
-test("shows the brand's mark once on lists and product pages", async ({ page }, info) => {
+test("shows the brand once on lists and product pages", async ({ page }, info) => {
   await page.goto("/bikes");
-  const tile = page.getByRole("link").filter({ has: page.getByRole("heading", { name: /Trek/ }) }).first();
-  await expect(tile.locator(".brand-mark img")).toHaveAttribute("src", "/brands/trek.svg");
-  // The name already says the brand, so the mark is not read a second time.
-  await expect(tile.locator(".brand-mark img")).toHaveAttribute("alt", "");
+  const title = "Trek FX 2 Gen 4";
+  const tile = page.getByRole("link", { name: `Xem xe ${title}` });
+  await expect(tile.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await expect(tile.getByRole("img", { name: /Trek/ })).toHaveCount(0);
   await tile.scrollIntoViewIfNeeded();
   await pictures(page, "brand-list", info.project.name, info);
   await page.goto("/bikes/trek-fx-2-gen-4");
-  const mark = page.locator(".product-head .brand-mark img");
+  const mark = page.locator(".product-maker .brand-mark img");
+  await expect(mark).toHaveAttribute("src", "/brands/trek.svg");
   await expect.poll(() => mark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await pictures(page, "brand-product", info.project.name, info);
   await page.goto("/gear/bell-sidetrack-2");
-  await expect(page.locator(".product-head .brand-mark")).toHaveText("Bell");
+  await expect(page.locator(".product-maker .brand-mark")).toHaveText("Bell");
 });
 
 test("marks the step of the checkout and the ones done", async ({ page }, info) => {

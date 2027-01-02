@@ -66,6 +66,10 @@ const rows = (page: Page, name: string) => page.getByRole("table", { name }).loc
 
 test("the table holds what the chart shows, for each period", async ({ page }) => {
   await open(page);
+  const lifetime = page.locator("section.admin-panel").filter({ has: page.getByRole("heading", { name: "VND", exact: true }) });
+  const figures = lifetime.locator(".revenue-figures > div");
+  await expect(figures).toHaveCount(3);
+  expect((await figures.allTextContents()).map(digits)).toEqual(["8995000000", "9000000000", "5000000"]);
   await expect(chart(page)).toBeVisible();
   const days = await rows(page, "Từng ngày");
   expect(days).toHaveLength(30);
@@ -165,6 +169,8 @@ for (const [locale, width, colorScheme] of [["en", 1440, "light"], ["vi", 390, "
       } } : { understood: false, answer: null, message: "Invented sales: $999" } });
     });
     const form = page.locator("form.revenue-question");
+    await expect(page.locator(".revenue-chart").first()).toBeVisible();
+    expect(await form.evaluate((element) => !!(element.compareDocumentPosition(document.querySelector(".revenue-chart")!) & Node.DOCUMENT_POSITION_PRECEDING))).toBe(true);
     const input = page.getByRole("textbox", { name: vi ? "Hỏi về doanh thu" : "Ask about revenue" });
     const status = form.getByRole("status");
     await input.fill(supported);
@@ -242,4 +248,19 @@ test("the report and chart code load for the revenue screen only", async ({ page
   await open(page);
   await expect(chart(page)).toBeVisible();
   expect(files).toEqual(["staff-revenue", "revenue-chart"]);
+});
+
+
+test("revenue records keep the same values in a table and in labelled phone cards", async ({ page }) => {
+  await open(page);
+  const table = page.getByRole("table", { name: "Theo cửa hàng" });
+  const label = table.locator(".record-label").first();
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect(table).toHaveCSS("display", "table");
+  await expect(label).toBeHidden();
+  const desktop = await rows(page, "Theo cửa hàng");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(label).toBeVisible();
+  await expect(label).toHaveText("Đã thu");
+  expect(await rows(page, "Theo cửa hàng")).toEqual(desktop);
 });

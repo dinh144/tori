@@ -3,19 +3,22 @@ import { Link, useParams } from "react-router";
 
 import { getGear, getGearDetail } from "./api";
 import type { GearCard, Display, GearDetail, GearKind } from "./api";
+import { Button } from "./components/ui/button";
 import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
 import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
-import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
-import { PageFailed } from "./lazy-page";
+import { DetailShape, firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { gearEntries } from "./shop-menu";
 import { ProductQuestions } from "./chat";
 import { ProductWarranty } from "./warranty";
 import { ProductReviews } from "./reviews";
-import { ProductShape } from "./states";
+import { PageFailed } from "./lazy-page";
+import { PageHeader } from "./states";
+import "./gear-detail.css";
 import { Discussion } from "./discussion";
 import { usePageTitle } from "./page-title";
+import "./gear.css";
 
 const sections = {
   "riding-gear": ["accessory", "helmet", "wear", "electronics"],
@@ -36,21 +39,26 @@ export const copy = {
   en: { missing: "Product not found.", filter: "In stock only", stock: (count: number) => `${count} in stock`, count: (count: number) => `${count} ${count === 1 ? "product" : "products"}`, show: "Show products" },
 };
 
-export const onWheel: Record<GearKind, string> = {
-  accessory: "camelbak-podium-620", helmet: "fizik-kudo-mips", wear: "giant-podium-gel-gloves",
-  electronics: "wahoo-elemnt-bolt-3", part: "fizik-tempo-argo-r3", tool: "giant-control-tower-1",
-};
-
 export function GearCatalogue({ section, title, locale, currency }: Display & { section: keyof typeof sections; title: string }) {
   const text = copy[locale];
+  const vi = locale === "vi";
+  const parts = section === "parts-tools";
+  const [otherPath, otherName] = gearEntries[parts ? 0 : 1];
   const kinds: GearKind[] = sections[section];
   const load = useCallback(async (group: string | undefined, filters: Record<string, string>, signal: AbortSignal, first?: (cards: GearCard[]) => void) =>
     (await Promise.all((sections[section] as GearKind[]).filter((kind) => !group || kind === group).map((kind, index, { length }) =>
       // Among several kinds only the first one's cards already stand where the whole list has them.
       getGear(kind, locale, signal, filters, length === 1 || (!index && !filters.sort && !filters.q) ? first : undefined)))).flat(), [section, locale]);
-  return <ProductList title={title} groupBy="kind" load={load} locale={locale} currency={currency}
-    groups={kinds.map((key) => ({ key, cutout: onWheel[key], name: names[key][locale] }))}
+  return <ProductList title={title} groupBy="kind" sizesPerGroup load={load} locale={locale} currency={currency}
+    groups={kinds.map((key) => ({ key, name: names[key][locale] }))}
     stockLabel={text.filter} count={text.count} stock={text.stock} show={text.show}
+    gear={{
+      parts,
+      loading: parts ? (vi ? "Đang tải sản phẩm…" : "Loading products…") : (vi ? "Đang tải đồ đi xe…" : "Loading riding gear…"),
+      error: parts ? (vi ? "Không tải được sản phẩm." : "Couldn’t load products.") : (vi ? "Không tải được đồ đi xe." : "Couldn’t load riding gear."),
+      empty: parts ? (vi ? "Chưa có phụ tùng hoặc dụng cụ." : "No parts or tools listed yet.") : (vi ? "Chưa có đồ đi xe." : "No riding gear listed yet."),
+      otherDepartment: <Button render={<Link to={`/${otherPath}`} />}>{otherName[locale]}</Button>,
+    }}
     path={({ slug }) => `/gear/${encodeURIComponent(slug)}`} tag={({ kind }) => names[kind][locale]} />;
 }
 
@@ -80,9 +88,15 @@ export function GearPage({ locale, currency }: Display) {
     recordRecentlyViewed(toViewedProduct(readyProduct, readyProduct.kind, locale, media?.poster_path ?? readyProduct.photos?.[0]?.url ?? null));
   }, [readyProduct, locale]);
   usePageTitle(typeof product === "object" ? product.name : product === "missing" ? text.missing : undefined);
-  if (product === undefined) return <ProductShape locale={locale} />;
+  const vi = locale === "vi";
+  if (product === undefined) return <DetailShape locale={locale} />;
   if (product === "error") return <PageFailed locale={locale} />;
-  if (product === "missing" || product.kind === "bike") return <><h1>{text.missing}</h1><p><Link className="button" to="/riding-gear">{gearEntries[0][1][locale]}</Link> <Link className="button" to="/parts-tools">{gearEntries[1][1][locale]}</Link></p></>;
+  if (product === "missing" || product.kind === "bike") return <div className="gear-missing">
+    <PageHeader title={text.missing} />
+    <Button popoverTarget="search-bar">{vi ? "Tìm sản phẩm khác" : "Find another product"}</Button>
+    <div>{gearEntries.map(([path, label]) => <Link key={path} to={`/${path}`}>{label[locale]}</Link>)}</div>
+  </div>;
+
 
   const variant = (selection?.slug === slug && product.variants.find((item) => item.sku === selection.sku))
     || firstVariant(product);
@@ -94,7 +108,7 @@ export function GearPage({ locale, currency }: Display) {
     <article className="product">
       <ProductStage product={product} variant={variant} choose={(sku) => setSelection({ slug, sku })} shown={shown} gear worn={product.kind === "wear"} locale={locale} currency={currency}
         back={<Link className="back-link" to={`/${path}?kind=${product.kind}`}>← {names[product.kind][locale]}<span className="sr-only">, {name[locale]}</span></Link>}
-        photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} video={product.video} name={product.name} locale={locale} gear stand={stand} />} />
+        photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} video={product.video} name={product.name} locale={locale} gear detail stand={stand} />} />
       <SimilarProducts slug={product.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
       <ProductFacts product={product} estimatedWeight={variant?.estimated_weight} gear locale={locale} />
       <ProductWarranty slug={product.slug} locale={locale} />

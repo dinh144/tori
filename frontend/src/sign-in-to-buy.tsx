@@ -10,19 +10,19 @@ export interface PaymentMethods { card: boolean; cash_methods: CashMethod[]; cas
 /** The way to sign in that comes back to the checkout. */
 export const SignIn = ({ locale }: { locale: Locale }) => <Link to="/account/login" state={{ next: "/checkout" }}>{locale === "vi" ? "Đăng nhập" : "Sign in"}</Link>;
 
-/** Said to a guest before anything is typed when nothing can be paid without an account. */
-export function SignInToBuy({ locale }: { locale: Locale }) {
-  const [needed, setNeeded] = useState(false);
+export const cashNeedsSignIn = (shop: PaymentMethods) => shop.card === false && !shop.bank_transfer && shop.cash_methods.length > 0 && shop.cash_sign_in_required;
+
+export function usePaymentMethods() {
+  const [shop, setShop] = useState<PaymentMethods | "failed">();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    shopRequest<PaymentMethods>("/checkout/payment-methods").then((shop) => {
-      if (active) setNeeded(shop.card === false && !shop.bank_transfer && shop.cash_methods.length > 0 && shop.cash_sign_in_required);
-    }, () => {});
+    void shopRequest<PaymentMethods>("/checkout/payment-methods").then((methods) => {
+      if (active) setShop(methods);
+    }, () => { if (active) setShop("failed"); });
     return () => { active = false; };
-  }, []);
-  return needed && <p role="status" className="notice" data-tone="info">{locale === "vi"
-    ? "Cửa hàng hiện chưa nhận thẻ. Để mua hàng, hãy đăng nhập rồi trả tiền mặt khi nhận. Giỏ hàng được giữ nguyên."
-    : "The shop does not take cards at the moment. To buy, sign in and pay cash when you receive the order. Your cart is kept."} <SignIn locale={locale} /></p>;
+  }, [attempt]);
+  return { shop, retry: () => { setShop(undefined); setAttempt((value) => value + 1); } };
 }
 
 /** Whether customers can choose bank transfer now; false until the shop answers. */

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 for (const initial of ["light", "dark"] as const) {
-  test(`follows a ${initial} device and paints the visitor's choice on reload`, async ({ page, baseURL }) => {
+  test(`follows a ${initial} device and paints the visitor's choice on reload`, async ({ page, baseURL, isMobile }) => {
     const other = initial === "light" ? "dark" : "light";
     const background = initial === "dark" ? "rgb(23, 28, 32)" : "rgb(246, 248, 249)";
     let pauseBundle: Promise<void> | undefined;
@@ -24,6 +24,10 @@ for (const initial of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: initial });
       await page.goto(path);
       const toggle = page.getByRole(path === "/" ? "switch" : "button", { name: "Giao diện tối" });
+      const open = async () => {
+        if (path === "/" && isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
+      };
+      await open();
       const state = path === "/" ? "aria-checked" : "aria-pressed";
       await expect(toggle).toHaveAttribute(state, String(initial === "dark"));
       await page.emulateMedia({ colorScheme: other });
@@ -44,6 +48,7 @@ for (const initial of ["light", "dark"] as const) {
         gate.resolve();
         pauseBundle = undefined;
       }
+      await open();
       await expect(toggle).toHaveAttribute(state, String(initial === "dark"));
     }
   });

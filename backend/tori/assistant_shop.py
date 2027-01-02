@@ -111,6 +111,8 @@ def goods(db: Session, locale: Language) -> list[Goods]:
             or_(Product.bike_id.is_(None), Bike.published),
             ProductTranslation.locale == locale,
         )
+        # Equal prices keep one order, so the prompt stays the same and its cache is used.
+        .order_by(Product.slug)
     )
     found: list[Goods] = []
     for product, name, description in rows:

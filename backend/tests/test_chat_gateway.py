@@ -212,6 +212,21 @@ def test_runtime_deadline_falls_back_to_one_answer(
     monkeypatch.setattr(assistant_ai, "RUNTIME_FIRST_FRAME", 0.05)
     monkeypatch.setattr(assistant_ai, "RUNTIME_DEADLINE", 0.50)
     interrupted: list[str] = []
+    first_deadline: float | None = None
+    frame_deadline = 0.0
+    frame_timeout: asyncio.Timeout | None = None
+
+    @asynccontextmanager
+    async def controlled_timeout(deadline: float) -> AsyncIterator[None]:
+        nonlocal first_deadline, frame_deadline, frame_timeout
+        if first_deadline is None:
+            first_deadline = deadline
+        frame_deadline = deadline - first_deadline + assistant_ai.RUNTIME_FIRST_FRAME
+        async with asyncio.timeout(None) as frame_timeout:
+            yield
+
+    if stall == "within_total_deadline":
+        monkeypatch.setattr(asyncio, "timeout_at", controlled_timeout)
 
     async def wait_for_timeout() -> None:
         try:
@@ -226,7 +241,12 @@ def test_runtime_deadline_falls_back_to_one_answer(
                 await run.ready.wait()
                 yield b'data: {"type":"CUSTOM","name":"text","value":{"number":1}}\n\n'
                 if stall == "within_total_deadline":
-                    await asyncio.sleep(0.10)
+                    # The second frame arrives after the first-frame limit. Let
+                    # asyncio cancel it if the gateway kept that earlier limit.
+                    assert frame_timeout is not None
+                    if frame_deadline <= 0.10:
+                        frame_timeout.reschedule(asyncio.get_running_loop().time())
+                        await asyncio.sleep(0)
                     await run.ready.wait()
                     yield b'data: {"type":"CUSTOM","name":"done","value":{"number":2}}\n\n'
                     return
@@ -250,6 +270,7 @@ def test_runtime_deadline_falls_back_to_one_answer(
             headers={"origin": "http://localhost:5173"},
         )
     if stall == "within_total_deadline":
+        assert frame_deadline == pytest.approx(0.50)
         assert not interrupted
         assert "continuing the same answer directly" not in caplog.text
     else:
@@ -331,7 +352,11 @@ def test_blocked_or_failed_model_keeps_written_help(
     monkeypatch.setattr(
         assistant_ai,
         "without_model",
-        lambda turn, answered: (Found("answer:workshop", "Workshop", help_text), []),
+        lambda turn, answered: (
+            Found("answer:workshop", "Workshop", help_text),
+            [],
+            False,
+        ),
     )
 
     async def rounds(
@@ -352,6 +377,7 @@ def test_blocked_or_failed_model_keeps_written_help(
         assert events[-1].event == "done"
         assert events[-1].data == {
             "mode": "fallback",
+            "answer_matched": False,
             "product_ids": [],
             "sources": ["Workshop"],
             "turn_id": model_turn.id,

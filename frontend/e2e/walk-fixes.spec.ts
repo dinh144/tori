@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { setLanguage } from "./preferences";
 import { underBird } from "./under-bird";
 
 // The page may still load a list when its test ends; without this wait route.fetch fails on the closed page.
@@ -7,19 +8,19 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
 
 test("the size finder opens at the bike's own chart and keeps the chosen colour", async ({ page }) => {
   await page.goto("/bikes/giant-defy-advanced-2");
-  const colours = page.locator(".finishes input");
+  const colours = page.locator(".finishes:not(.product-sizes) input");
   await expect(colours.nth(1)).toBeAttached();
-  const other = page.locator(".finishes input:not(:checked)").first();
+  const other = page.locator(".finishes:not(.product-sizes) input:not(:checked)").first();
   const colour = await other.getAttribute("value");
-  await page.locator(".finishes label").filter({ has: page.locator(`input[value="${colour}"]`) }).click();
-  const chosen = page.locator(`.finishes input[value="${colour}"]`);
+  await page.locator(".finishes:not(.product-sizes) label").filter({ has: page.locator(`input[value="${colour}"]`) }).click();
+  const chosen = page.locator(`.finishes:not(.product-sizes) input[value="${colour}"]`);
   await expect(chosen).toBeChecked();
-  const size = await page.locator(".rim-sizes input:checked").getAttribute("value");
+  const size = await page.locator(".product-sizes input:checked").getAttribute("value");
   await page.getByRole("link", { name: "Tìm cỡ", exact: true }).click();
   await expect.soft(page.getByLabel("Mẫu tham khảo")).toHaveValue("road");
   await page.goBack();
   await expect.soft(chosen).toBeChecked();
-  await expect.soft(page.locator(".rim-sizes input:checked")).toHaveValue(size!);
+  await expect.soft(page.locator(".product-sizes input:checked")).toHaveValue(size!);
 
   await page.goto("/bikes/giant-talon-1");
   await page.getByRole("link", { name: "Tìm cỡ", exact: true }).click();
@@ -98,8 +99,8 @@ test("an English page shows the bench and the workshop in the dollars that check
   await expect(prices(".jobs b").first()).toHaveText(/^\$[\d,]+\.\d\d$/);
   await expect(page.locator(".jobs b").filter({ hasText: "₫" })).toHaveCount(0);
   await page.goto("/workshop");
-  await expect(prices(".workshop-services .workshop-kicker").first()).toHaveText(/ · \$[\d,]+\.\d\d$/);
-  await expect(page.locator(".workshop-services").getByText("₫")).toHaveCount(0);
+  await expect(prices(".workshop-service-list .workshop-service-facts").first()).toHaveText(/ · \$[\d,]+\.\d\d$/);
+  await expect(page.locator(".workshop-service-list .workshop-service-facts").filter({ hasText: "₫" })).toHaveCount(0);
   await expect(page.locator("main").getByText("USD prices are estimates.")).toBeVisible();
 });
 
@@ -116,7 +117,7 @@ test("without the rate from an older server the filter and the bench stay in don
 
 test("each page names its tab, and clothes have a plain cart button", async ({ page }) => {
   await page.goto("/");
-  await expect.soft(page).toHaveTitle("Tori");
+  await expect.soft(page).toHaveTitle("Cửa hàng xe đạp | Tori");
   await page.goto("/stores");
   await expect.soft(page).toHaveTitle("Cửa hàng | Tori");
   for (const [path, title] of [["/terms", "Điều khoản"], ["/shipping", "Giao hàng"], ["/returns", "Đổi trả"], ["/no-such-page", "Không tìm thấy trang."]]) {
@@ -141,6 +142,16 @@ test("an unknown product leads on to both gear pages", async ({ page }) => {
   await expect(main.getByRole("link", { name: "Phụ tùng & dụng cụ" })).toHaveAttribute("href", "/parts-tools");
 });
 
+test("an unknown page leads home or to the product search", async ({ page }) => {
+  await page.goto("/no-such-page");
+  const main = page.locator("main");
+  await expect(main.getByRole("link", { name: "Về trang chủ" })).toHaveAttribute("href", "/");
+  await main.getByRole("button", { name: "Tìm sản phẩm" }).press("Enter");
+  await expect(page.getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(main.getByRole("button", { name: "Tìm sản phẩm" })).toBeFocused();
+});
+
 test("an unknown bike leads back to the list", async ({ page }) => {
   await page.goto("/bikes/no-such-bike");
   await expect(page.getByRole("heading", { name: "Không tìm thấy xe." })).toBeVisible();
@@ -148,10 +159,11 @@ test("an unknown bike leads back to the list", async ({ page }) => {
   await expect(page).toHaveURL(/\/bikes$/);
 });
 
-test("the size text covers the rim line, the rate line keeps the margin and black photos are lit", async ({ page }) => {
+test("the size text sits below plain controls, the rate line keeps the margin and black photos are lit", async ({ page }) => {
   await dollars(page);
   await page.goto("/bikes/trek-fx-2-gen-4");
-  await expect.soft(page.locator(".size-hint")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect.soft(page.locator(".product-sizes")).toBeVisible();
+  await expect.soft(page.locator(".size-hint")).toBeVisible();
   await expect.soft(page.locator(".view-thumb img").nth(1)).toHaveAttribute("data-dark", "");
   await expect.soft(page.locator(".view-thumb img").first()).not.toHaveAttribute("data-dark", "");
   await page.goto("/bikes");
@@ -164,15 +176,16 @@ test("the pages of a Google or Facebook sign-up speak Vietnamese", async ({ page
   await page.goto("/account/social-check");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Kiểm tra email để tiếp tục");
   await page.goto("/account/social-confirm");
-  await expect(page.locator("main")).toContainText("Hãy mở liên kết trong email để tiếp tục.");
-  for (const [status, message] of [[409, "Hãy mở liên kết này trên chính trình duyệt bạn đã dùng để bắt đầu đăng ký."], [400, "Không thể xác nhận liên kết này. Quay lại đăng nhập"]] as const) {
+  await expect(page.locator("main")).toContainText("Mở liên kết trong trình duyệt đã dùng để đăng ký.");
+  for (const [status, message] of [[409, "Mở liên kết trong trình duyệt đã dùng để đăng ký."], [400, "Không thể xác nhận liên kết này."]] as const) {
     await page.route("**/api/auth/social/confirm", (route) => route.fulfill({ status, json: {} }));
     await page.goto("/account/social-check");
     await page.goto("/account/social-confirm#token=fixture");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Xác nhận email của bạn");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Xác nhận email");
     await expect(page.locator("main")).toContainText("Chỉ xác nhận nếu chính bạn đã bắt đầu đăng ký tài khoản này.");
-    await page.getByRole("button", { name: "Xác nhận" }).click();
+    await page.getByRole("button", { name: "Xác nhận đăng ký" }).click();
     await expect(page.getByRole("alert")).toHaveText(message);
+    await expect(page.locator("main").getByRole("link", { name: "Quay lại đăng nhập" })).toHaveAttribute("href", "/account/login");
   }
 });
 
@@ -199,7 +212,9 @@ for (const [locale, bike, visit] of [
   ] }));
   await page.goto("/account");
   const list = page.locator(".account-orders > li");
-  await expect(list.getByRole("link")).toHaveText([bike, visit, "OLD"]);
+  await expect(list.first()).toContainText(bike.replace(" · ", ""));
+  await expect(list.nth(1).getByRole("link")).toHaveAccessibleName(visit);
+  await expect(list.last().getByRole("link")).toHaveAccessibleName("OLD");
   await expect(list.first()).toContainText("GOODS");
 });
 
@@ -219,14 +234,16 @@ test("the cart names a workshop service, not its code", async ({ page }) => {
     services: [{ id: "visit", service: "quick-check", store_id: 1, starts_at: "2099-06-01T03:00:00Z" }] } }));
   await page.goto("/cart");
   await expect(page.locator(".cart-service strong")).toHaveText("Kiểm tra nhanh");
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await setLanguage(page, "en");
   await expect(page.locator(".cart-service strong")).toHaveText("Quick Check");
 });
 
 test("choosing a workshop service brings its times into view", async ({ page }) => {
   await page.goto("/workshop");
-  await page.getByRole("button", { name: "Chọn Lắp ráp và kiểm tra" }).click();
-  await expect(page.getByRole("region", { name: "Chọn lịch hẹn" }).getByRole("heading")).toBeInViewport();
+  await page.getByRole("button", { name: /^Lắp ráp và kiểm tra/ }).click();
+  const service = page.getByRole("region", { name: "Chọn lịch hẹn" }).getByRole("heading", { name: "Lắp ráp và kiểm tra" });
+  await expect(service).toBeInViewport();
+  await expect(service).toBeFocused();
 });
 
 test("the desk shows whole buttons in a long support queue", async ({ page }) => {
@@ -236,7 +253,7 @@ test("the desk shows whole buttons in a long support queue", async ({ page }) =>
   await page.route("**/api/support/**", (route) => route.fulfill({ json: route.request().url().endsWith("/hours")
     ? { revision: 0, week: Array(7).fill(null), holidays: {} } : { role: "staff", order_id: null, threads, open: false, next_open: null } }));
   await page.goto("/admin/support");
-  const queued = page.locator(".support-layout aside button");
+  const queued = page.getByRole("button", { name: /^Mở trò chuyện/ });
   await expect(queued).toHaveCount(8);
   for (const button of await queued.all()) expect(await button.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
 });
@@ -246,7 +263,7 @@ test("the desk brings a chosen booking into view", async ({ page }) => {
   const booking = (index: number) => ({ id: `visit-${index}`, service_code: "test-ride", name: "Test Ride", name_vi: "Đạp thử xe", name_en: "Test Ride", state: "booked", revision: 1, starts_at: "2099-06-01T03:00:00Z", ends_at: "2099-06-01T03:30:00Z" });
   await page.route("**/api/admin/workshop/assessments?*", (route) => route.fulfill({ json: Array.from({ length: 30 }, (_, index) => booking(index)) }));
   await page.goto("/admin/workshop/assessments");
-  await page.getByRole("button", { name: /visit-0$/ }).click();
+  await page.getByRole("button", { name: /\bvisit-0\b/ }).click();
   await expect(page.getByRole("heading", { level: 2, name: /^Đạp thử xe/ })).toBeInViewport();
 });
 
@@ -260,20 +277,26 @@ test("a signed-in member of staff learns why the cart does not open", async ({ p
 });
 
 for (const [locale, wrong, broken] of [
-  ["vi", "Email hoặc mật khẩu chưa đúng. Hãy thử lại, hoặc chọn “Quên mật khẩu?” bên dưới.", "Chưa đăng nhập được. Hãy thử lại sau ít phút."],
-  ["en", "The email address or password is not right. Try again, or choose “Forgot your password?” below.", "Could not sign you in. Try again in a few minutes."],
+  ["vi", "Email hoặc mật khẩu chưa đúng.", "Chưa đăng nhập được. Hãy thử lại sau ít phút."],
+  ["en", "Incorrect email or password.", "Could not sign you in. Try again in a few minutes."],
 ] as const) test(`a refused sign-in says what to do and not whether the account exists in ${locale}`, async ({ page }) => {
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
   let status = 401;
-  await page.route("**/api/auth/login", (route) => route.fulfill({ status, json: { detail: "" } }));
+  await page.route("**/api/auth/login", (route) => route.fulfill({ status, json: { detail: "Account does not exist" } }));
   await page.goto("/account/login");
-  await page.locator("input[name=email]").fill("buyer@example.test");
+  const email = page.locator("input[name=email]");
+  await email.fill("buyer@example.test");
   await page.locator("input[name=password]").fill("a wrong password");
   await page.locator("main form button[type=submit]").click();
-  await expect(page.getByRole("alert")).toHaveText(wrong);
+  const alert = page.locator("main form").getByRole("alert");
+  await expect(alert).toHaveText(wrong);
+  expect((await alert.boundingBox())!.y).toBeLessThan((await email.boundingBox())!.y);
+  await expect(email).toHaveValue("buyer@example.test");
+  await expect(page.locator("main form").getByRole("link", { name: locale === "vi" ? "Quên mật khẩu?" : "Forgot your password?" })).toHaveAttribute("href", "/account/forgot");
+  await expect(page).toHaveURL(/\/account\/login$/);
   status = 429;
   await page.locator("main form button[type=submit]").click();
-  await expect(page.getByRole("alert")).toHaveText(broken);
+  await expect(alert).toHaveText(broken);
 });
 
 test("rescheduling opens on the day of the visit, or today when that day is over", async ({ page }) => {
@@ -306,13 +329,14 @@ for (const [answers, notice] of [
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
   await page.route("**/api/me/orders", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }] }));
   await page.route("**/api/trade-ins", (route) => route.fulfill({ status: 201, json: {} }));
   let sent = 0;
   await page.route("**/api/trade-in-photos", (route) => route.fulfill({ status: answers[sent++] ?? 500, json: { id: "photo" } }));
-  await page.goto("/account");
+  await page.goto("/account/trade-in");
   const form = page.getByRole("region", { name: "Thu cũ đổi mới" });
   await form.locator("input[name=bike]").fill("Giant Escape 2019");
-  await form.getByLabel("Tình trạng").fill("Used");
+  await form.getByLabel("Tình trạng", { exact: true }).fill("Used");
   await form.locator("input[type=file]").setInputFiles({ name: "bike.jpg", mimeType: "image/jpeg", buffer: Buffer.from("photo") });
   await form.getByRole("button", { name: "Gửi yêu cầu báo giá" }).click();
   await expect(form).toContainText(notice);
@@ -326,18 +350,27 @@ test("the English workshop shows the dollars that its checkout charges", async (
   await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [], services, usd_rate: { source: "Test", effective_on: "2026-12-25", vnd_per_usd: "25000" } } }));
   const price = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(paid.price_vnd / 25_000);
   await page.goto("/workshop");
-  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: paid.name_en, exact: true }) });
+  const card = page.getByRole("article").filter({ has: page.getByText(paid.name_en, { exact: true }) });
   await expect(card).toContainText(price);
   await expect(page.getByText("USD prices are estimates. Check the total at checkout.")).toBeVisible();
   await expect(page.locator("main")).not.toContainText("₫");
 });
 
 test("an unknown journal article has a heading, and /trade-in opens the account page", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
+  const response = page.waitForResponse(item => new URL(item.url()).pathname === "/api/journal/khong-co-bai");
   await page.goto("/journal/khong-co-bai");
-  await expect(page.getByText("Không tìm thấy bài viết.")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nhật ký");
+  expect((await response).status()).toBe(404);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText("Không tìm thấy bài viết");
+  await expect(main.getByRole("article")).toHaveCount(0);
+  await expect(main.locator(".discussion")).toHaveCount(0);
+  await expect(main.getByRole("link")).toHaveCount(1);
+  await main.getByRole("link", { name: "Xem nhật ký" }).press("Enter");
+  await expect(page).toHaveURL("/journal");
   await page.goto("/trade-in");
   await expect(page).toHaveURL("/account/trade-in");
+  await expect(page.getByRole("heading", { name: "Thông tin xe cũ" })).toBeVisible();
 });
 
 test("the review step asks a guest for no points and keeps the chat bird off its words", async ({ page }) => {
@@ -357,15 +390,10 @@ test("the review step asks a guest for no points and keeps the chat bird off its
   await review.click();
   await page.getByRole("combobox", { name: "Giờ nhận hàng" }).selectOption({ index: 1 });
   await review.click();
-  await expect(page.locator(".checkout-totals")).toBeVisible();
+  await expect(page.locator(".checkout-final-total")).toBeVisible();
   await expect(page.getByText("Hãy đăng nhập nếu bạn muốn trả tiền khi nhận hàng.")).toBeVisible();
   expect(refused).toEqual([]);
-  if (page.viewportSize()!.width <= 720) {
-    // It stands in the empty end of the footer, so no scrolling brings it over any words.
-    const top = await page.locator(".chat-open").evaluate((bird) => bird.getBoundingClientRect().top + scrollY);
-    const end = await page.locator(".site-footer > :last-child").evaluate((words) => words.getBoundingClientRect().bottom + scrollY);
-    expect(top).toBeGreaterThan(end);
-  }
+  await expect(page.locator(".site-header .chat-open")).toBeVisible();
   await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
   expect(await underBird(page)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("review-end.png"), fullPage: true });
@@ -400,4 +428,52 @@ for (const vi of [true, false]) test(`an added product shows in the bag, links t
   }
   expect(await underBird(page)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("cart.png"), fullPage: true });
+});
+
+
+test("the phone cart drawer gives the cart link primary styling", async ({ page, isMobile }) => {
+  test.skip(!isMobile);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bikes/brompton-t-line-explore-12-speed");
+  await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
+  await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+  await page.getByRole("button", { name: /^Giỏ hàng/ }).click();
+  const cart = page.getByRole("dialog").getByRole("link", { name: "Xem giỏ hàng" });
+  await expect(cart).toBeVisible();
+  await expect(cart).toHaveAttribute("data-variant", "default");
+  await cart.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/cart");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("bike-only search uses the product type and bike stock count", async ({ page }) => {
+  await page.goto("/search?q=marlin");
+  await expect(page.getByRole("status").filter({ hasText: /\d+ kết quả/ })).toBeVisible();
+  const bike = page.getByRole("link", { name: /Marlin 6/ }).first();
+  await expect(bike).toContainText("Xe đạp");
+  await expect(bike).toContainText(/Còn \d+ xe/);
+});
+
+test("the phone purchase details and checkout errors are clear of overlays", async ({ page, isMobile }) => {
+  test.skip(!isMobile);
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await page.goto("/gear/bell-sidetrack-2");
+  const price = page.locator(".product-head .price");
+  await expect(price).toBeInViewport();
+  const buy = page.locator(".product-buy");
+  await expect(buy).toHaveCSS("position", "static");
+  await expect(page.locator(".product-fulfilment").filter({ hasText: "Đổi ý" })).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page.locator(".site-header .chat-open")).toBeVisible();
+  await page.locator(".product-disclosure > summary").first().click();
+  await expect(page.getByText("Nhựa polycarbonate và xốp EPS", { exact: true })).toBeVisible();
+  await page.goto("/checkout");
+  await expect(page.locator(".site-header .chat-open")).toBeVisible();
+});
+
+test("the home bike's overview shows short Vietnamese specifications", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByText("Khung nhôm Specialized A1", { exact: true })).toBeVisible();
+  await expect(page.getByText("Bộ đề MicroSHIFT 8 tốc độ", { exact: true })).toBeVisible();
 });

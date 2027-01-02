@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chatServer } from "./chat-stream";
+import { setLanguage } from "./preferences";
 
 type Fake = { lang: string; stopped: boolean; aborted: boolean; onresult: ((event: unknown) => void) | null; onerror: ((event: unknown) => void) | null; onend: (() => void) | null };
 type With = { mics: Fake[] };
@@ -120,8 +121,9 @@ test("listening stops with typing, sending, another language and leaving", async
   await expect.poll(aborted).toBe(true);
 
   await listen(page);
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await setLanguage(page, "en");
   await expect.poll(aborted).toBe(true);
+  await page.getByText("Bike filters", { exact: true }).press("Enter");
   await page.getByRole("button", { name: "Speak your question" }).click();
   expect((await opened(page)).at(-1)).toMatchObject({ lang: "en-US", aborted: false });
   await page.getByRole("link", { name: "Check size charts" }).click();

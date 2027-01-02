@@ -30,6 +30,7 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "staff.unlock": { name: ["Mở khóa tài khoản", "Unlock account"], says: ["đã mở khóa tài khoản của {person}", "unlocked the account of {person}"] },
   "staff.withdraw": { name: ["Rút lời mời", "Withdraw invitation"], says: ["đã rút lời mời của {person}", "withdrew the invitation of {person}"] },
   "role.change": { name: ["Đổi vai trò", "Change role"], says: ["đã đổi vai trò của {person}", "changed the role of {person}"] },
+  "staff.two_step_reset": { name: ["Đặt lại xác minh hai bước", "Reset two-step verification"], says: ["đã đặt lại xác minh hai bước cho {person}", "reset two-step verification for {person}"] },
   "delivery.coverage": { name: ["Sửa vùng giao hàng", "Edit delivery coverage"], says: ["đã sửa vùng giao hàng {}", "edited the delivery area {}"] },
   "delivery.fee": { name: ["Sửa phí giao hàng", "Edit delivery fee"], says: ["đã sửa phí giao hàng đến {một khu vực}", "edited the delivery fee to {an area}"] },
   "delivery.fee_remove": { name: ["Xóa mức phí giao hàng", "Remove delivery fee"], says: ["đã xóa một mức phí giao hàng đến {một khu vực}", "removed a delivery fee to {an area}"] },
@@ -95,6 +96,7 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "till.close": { name: ["Đóng ca bán hàng", "Close a shift"], says: ["đã đóng ca bán hàng", "closed a shift"] },
   "variant.barcode": { name: ["Gắn mã vạch", "Link a bar code"], says: ["đã đổi mã vạch của {một mặt hàng}", "changed the bar code of {an item}"] },
   "refund.retry": { name: ["Gửi lại khoản hoàn tiền", "Send refund again"], says: ["đã gửi lại khoản hoàn tiền của {order}", "sent the refund of {order} again"] },
+  "mail.retry": { name: ["Xếp hàng gửi lại thư", "Queue email retry"], says: ["đã xếp hàng gửi lại thư", "queued an email retry"] },
   "refund.paid_by_hand": { name: ["Đóng khoản hoàn tiền để tự trả", "Close refund paid by hand"], says: ["đã đóng khoản hoàn tiền tự trả của {order}", "closed the refund of {order} as paid by hand"] },
   "return.requested": { name: ["Ghi yêu cầu trả hàng tại quầy", "Record a return request at the desk"], says: ["đã ghi yêu cầu trả {một món hàng} của {order} tại quầy", "recorded a return request for {an item} from {order} at the desk"] },
   "return.approved": { name: ["Duyệt yêu cầu trả, đổi hàng", "Approve return or exchange"], says: ["đã duyệt yêu cầu trả, đổi {một món hàng} của {order}", "approved the return or exchange of {an item} from {order}"] },
@@ -105,6 +107,7 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "return.update": { name: ["Xử lý yêu cầu trả hàng (mục cũ)", "Update return claim (older entries)"], says: ["đã xử lý yêu cầu trả hàng của {order}", "updated the return claim of {order}"] },
   "workshop.day": { name: ["Sửa lịch xưởng", "Edit workshop day"], says: ["đã sửa giờ mở xưởng của một ngày", "edited the workshop hours of a day"] },
   "service.edit": { name: ["Sửa dịch vụ xưởng", "Edit workshop service"], says: ["đã sửa dịch vụ {}", "edited the service {}"] },
+  "service.create": { name: ["Tạo dịch vụ xưởng", "Create workshop service"], says: ["đã tạo dịch vụ {}", "created the service {}"] },
   "booking.action": { name: ["Xử lý lịch hẹn", "Update booking"], says: ["đã xử lý lịch hẹn {}", "updated the booking {}"] },
   "fit.withdraw": { name: ["Thu hồi quy tắc lắp ráp", "Withdraw fit rule"], says: ["đã thu hồi quy tắc lắp ráp của {một phụ tùng}", "withdrew the fit rule of {a part}"] },
   "pickup.slot": { name: ["Sửa khung giờ nhận hàng", "Edit pickup slot"], says: ["đã sửa một khung giờ nhận hàng", "edited a pickup slot"] },
@@ -128,6 +131,7 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "review.moderate": { name: ["Kiểm duyệt đánh giá", "Moderate review"], says: ["đã kiểm duyệt một đánh giá về {sản phẩm}", "moderated a review of {a product}"] },
   "support.hours": { name: ["Sửa giờ hỗ trợ", "Edit support hours"], says: ["đã sửa giờ hỗ trợ", "changed the support hours"] },
   "support.claim": { name: ["Nhận hỗ trợ", "Claim support thread"], says: ["đã nhận hỗ trợ một khách", "took over a support conversation"] },
+  "support.release": { name: ["Trả về hàng chờ", "Return chat to queue"], says: ["đã trả cuộc hỗ trợ về hàng chờ", "returned a support conversation to the queue"] },
   "support.close": { name: ["Đóng hỗ trợ", "Close support thread"], says: ["đã đóng một cuộc hỗ trợ", "closed a support conversation"] },
   "support.reply": { name: ["Trả lời khách", "Reply to customer"], says: ["đã trả lời một khách", "replied to a customer"] },
   "trade_in.quote": { name: ["Báo giá thu cũ", "Quote trade-in"], says: ["đã báo giá thu một xe cũ", "quoted a trade-in"] },
@@ -214,7 +218,7 @@ export const fields: Record<string, Field> = {
   colour: { words: ["màu", "colour"] },
   weight_grams: { words: ["cân nặng", "weight"], write: units("g", "g") },
   on_hand: { words: ["số lượng", "quantity"] },
-  lot: { words: ["lô", "lot"] },
+  lot: { words: ["lô", "lot"], write: (value: string, locale) => value === "unverified" ? pick(locale, ["không có số lô", "no lot number"]) : value },
   file: { words: ["loại tệp", "kind of file"], write: words({ stock: ["tồn kho", "stock"], weights: ["cân nặng", "weights"] }) },
   rows: { words: ["số dòng thay đổi", "rows changed"] },
   role: { words: ["vai trò", "role"], write: words({ customer: ["khách hàng", "customer"], staff: ["nhân viên", "staff"], admin: ["quản trị viên", "administrator"] }) },
@@ -262,7 +266,7 @@ export const fields: Record<string, Field> = {
   counted_vnd: { words: ["tiền đếm được", "counted cash"], write: money },
   barcode: { words: ["mã vạch", "bar code"] },
   minutes_worked: { words: ["thời gian làm", "time worked"], write: units("phút", "minutes") },
-  finished: { words: ["đã xong", "finished"], write: plainly },
+  finished: { words: ["tình trạng sửa chữa", "repair status"], write: yes(["đã xong", "finished"], ["tạm dừng", "paused"]) },
   handover: { words: ["bước", "step"], write: words({ inspection: ["kiểm tra xe", "inspection"], installed: ["đã lắp", "fitted"], loose: ["giao rời", "handed over loose"], service: ["dịch vụ", "service"], replacement: ["thay thế", "replacement"] }) },
   item: { words: ["lắp trên", "fitted on"] },
   serial: { words: ["số khung", "serial"], write: words({ recorded: ["ghi lần đầu", "first record"], corrected: ["đã sửa lại", "corrected"] }) },
@@ -322,7 +326,7 @@ function phrases(name: string, values: unknown[], locale: Locale): string[] {
 }
 
 /** An account by its address; one that was deleted has none any more. */
-function account(email: string | null | undefined, id: string | undefined, locale: Locale) {
+export function account(email: string | null | undefined, id: string | undefined, locale: Locale) {
   if (email && !email.endsWith("@deleted.invalid")) return email;
   return email ? pick(locale, ["một tài khoản đã xóa", "a deleted account"]) : id ?? pick(locale, ["một tài khoản", "an account"]);
 }

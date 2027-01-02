@@ -1,0 +1,29 @@
+.size-page { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
+.size-scope, .size-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-16); align-items: start; }
+.size-scope { margin-block-end: var(--space-16); }
+.size-scope label { max-width: 32rem; margin: 0; }
+.size-scope :is(h2, p) { margin: 0 0 var(--space-8); font-size: var(--small); }
+.size-status { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-24); margin: 0; padding: 0; list-style: none; font-size: var(--small); color: var(--muted); }
+.size-status strong { color: var(--text); }
+.size-ranges h2, .size-source h2 { margin-block: 0 var(--space-12); }
+.size-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: var(--space-8); padding-block: var(--space-12); border-block-start: 1px solid var(--line); }
+.size-row label { min-width: 0; margin: 0; }
+.size-row > label:first-child, .size-row > p { grid-column: 1 / -1; }
+.size-row > p, .size-source > p, .size-save > p:not([role]) { margin: 0; color: var(--muted); font-size: var(--small); }
+.size-row > button { justify-self: start; }
+.size-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.size-row + .size-actions { padding-block-start: var(--space-12); border-block-start: 1px solid var(--line); }
+.size-source-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); column-gap: var(--space-12); }
+.size-source > p { margin-block-end: var(--space-8); }
+.size-save { display: grid; justify-items: start; gap: var(--space-12); }
+
+/* Ranges left, their source and the save button right. */
+@container (min-width: 54rem) {
+  .size-scope { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-16) var(--space-24); }
+  .size-bar-wrap { grid-column: 1 / -1; }
+  .size-form { grid-template-columns: minmax(0, 1fr) 22rem; grid-template-rows: auto 1fr; column-gap: var(--space-24); }
+  .size-ranges { grid-row: 1 / -1; }
+  .size-row { grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) auto; }
+  .size-row > label:first-child { grid-column: auto; }
+  .size-row > p { grid-row: 2; }
+}

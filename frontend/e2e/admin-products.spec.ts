@@ -30,10 +30,84 @@ async function shot(page: Page, name: string) {
 async function draft(page: Page) {
   const headers = { origin: new URL(page.url()).origin };
   const slug = `p-${crypto.randomUUID()}`;
-  const made = await page.request.post("/api/admin/products", { headers, data: { slug, kind: "accessory", category: "city", vi: { name: "Đèn thử", description: "" }, en: { name: "Test light", description: "" } } });
+  const made = await page.request.post("/api/admin/products", { headers, data: { slug, kind: "accessory", category: "front-light", vi: { name: "Đèn thử", description: "" }, en: { name: "Test light", description: "" } } });
   expect(made.status(), await made.text()).toBe(201);
   return { slug, headers, path: `/api/admin/products/${slug}/skus` };
 }
+
+for (const [locale, name, group, category, address, save, missing, descriptions] of [
+  ["vi", "Tên", "Nhóm sản phẩm", "Danh mục", "Địa chỉ trang", "Lưu bản nháp", "Nhập tên tiếng Anh.", "Mô tả (không bắt buộc)"],
+  ["en", "Name", "Product group", "Category", "Page address", "Save draft", "Enter the English name.", "Descriptions (optional)"],
+] as const) test(`the product draft keeps both names together and refuses a missing translation in ${locale}`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await signIn(page, "delivery-admin@example.test");
+  const longTag = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  await page.route("**/api/admin/tags", (route) => route.fulfill({ json: [
+    { code: "long-tag", name_vi: longTag, name_en: longTag, retired: false, revision: 1, product_count: 0 },
+  ] }));
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/admin/products") writes++;
+  });
+  await page.goto("/admin/products/new");
+  const viName = page.getByRole("group", { name: "Tiếng Việt" }).getByLabel(name, { exact: true });
+  const enName = page.getByRole("group", { name: "English" }).getByLabel(name, { exact: true });
+  const optional = page.locator("summary").filter({ hasText: descriptions });
+  const vietnameseDescription = page.locator('textarea[name="vi-description"]');
+  const submit = page.getByRole("button", { name: save });
+  await expect(vietnameseDescription).toBeHidden();
+  await optional.focus();
+  await page.keyboard.press("Enter");
+  await expect(vietnameseDescription).toBeVisible();
+  await vietnameseDescription.fill("Đèn nhỏ.");
+  await optional.press("Enter");
+  await expect(vietnameseDescription).toBeHidden();
+  await page.getByRole("combobox", { name: group, exact: true }).selectOption("accessory");
+  await page.getByRole("combobox", { name: category, exact: true }).selectOption("front-light");
+  await viName.fill("Đèn trước");
+  await enName.fill("   ");
+  await submit.press("Enter");
+  await expect(enName).toBeFocused();
+  await expect(enName).toHaveAccessibleDescription(missing);
+  await expect(viName).toHaveValue("Đèn trước");
+  await expect(page.getByLabel(address)).toHaveValue("den-truoc");
+  expect(writes).toBe(0);
+
+  await expect(page.getByRole("checkbox", { name: longTag })).toBeVisible();
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  await expect(submit).toBeVisible();
+  const layout = await submit.locator("xpath=ancestor::form").evaluate((form) => ({
+    internalOverflow: form.scrollWidth - form.clientWidth,
+    right: form.getBoundingClientRect().right,
+  }));
+  expect(layout.internalOverflow).toBeLessThanOrEqual(1);
+  expect(layout.right).toBeLessThanOrEqual(768);
+});
+
+test("a product draft can retry a category read", async ({ page }) => {
+  await signIn(page, "delivery-admin@example.test");
+  await page.route("**/api/admin/categories?v=0", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/admin/products/new");
+  await expect(page.getByRole("alert")).toContainText("Không tải được danh mục.");
+  await expect(page.getByRole("button", { name: "Lưu bản nháp" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await page.getByLabel("Nhóm sản phẩm").selectOption("accessory");
+  await page.getByLabel("Danh mục").selectOption("front-light");
+});
+
+test("staff cannot open or create a private product draft", async ({ page }) => {
+  await signIn(page, "aftercare-staff@example.test");
+  await page.goto("/admin/products/new");
+  await expect(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lưu bản nháp" })).toHaveCount(0);
+  const response = await page.request.post("/api/admin/products", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { slug: "refused-draft", kind: "accessory", category: "front-light", vi: { name: "Đèn", description: "" }, en: { name: "Light", description: "" } },
+  });
+  expect(response.status()).toBe(403);
+});
 
 test("a product goes from a draft to an order, a new price and the archive", async ({ page, browser, isMobile }) => {
   test.setTimeout(120_000);
@@ -56,7 +130,12 @@ test("a product goes from a draft to an order, a new price and the archive", asy
   await expect(page.getByLabel("Địa chỉ trang")).toHaveValue(slug);
   await page.getByRole("group", { name: "English" }).getByLabel("Tên").fill(`Front light ${tag}`);
   await page.getByLabel("Nhóm sản phẩm").selectOption({ label: "Phụ kiện" });
-  await page.getByLabel("Danh mục").selectOption({ index: 1 });
+  await expect(page.getByLabel("Danh mục").locator('option[value="adult"]')).toHaveCount(0);
+  await page.getByLabel("Danh mục").selectOption("front-light");
+  await page.getByLabel("Nhóm sản phẩm").selectOption("bike");
+  await expect(page.getByLabel("Danh mục")).toHaveValue("");
+  await page.getByLabel("Nhóm sản phẩm").selectOption("accessory");
+  await page.getByLabel("Danh mục").selectOption("front-light");
   await page.getByLabel("Thương hiệu").selectOption({ label: `Tori Test ${tag}` });
   await page.getByLabel(`Đi đêm ${tag}`).check();
   await shot(page, "new");
@@ -97,6 +176,7 @@ test("a product goes from a draft to an order, a new price and the archive", asy
 
   await live.getByRole("link", { name: "Nhập kho" }).click();
   await page.getByLabel("Cửa hàng").selectOption({ label: "Thành phố Hồ Chí Minh" });
+  await page.getByRole("button", { name: "Nhập lô mới" }).click();
   const receive = page.locator("form").filter({ has: page.getByLabel("Lô hàng") });
   await receive.getByLabel("SKU").fill(sku);
   await receive.getByLabel("Lô hàng").fill("L1");
@@ -221,7 +301,11 @@ test("mistakes are shown beside their field and nobody overwrites a colleague un
   await page.goto("/admin/products/new");
   for (const language of ["Tiếng Việt", "English"]) await page.getByRole("group", { name: language }).getByLabel("Tên").fill("Đèn");
   await page.getByLabel("Nhóm sản phẩm").selectOption("accessory");
-  await page.getByLabel("Danh mục").selectOption({ index: 1 });
+  await expect(page.getByLabel("Danh mục").locator('option[value="adult"]')).toHaveCount(0);
+  await page.getByLabel("Danh mục").selectOption("front-light");
+  await page.getByLabel("Nhóm sản phẩm").selectOption("bike");
+  await expect(page.getByLabel("Danh mục")).toHaveValue("");
+  await page.getByLabel("Danh mục").selectOption("city");
   await page.getByLabel("Địa chỉ trang").fill(slug);
   await page.getByRole("button", { name: "Lưu bản nháp" }).click();
   await expect(page.getByLabel("Địa chỉ trang")).toBeFocused();
@@ -251,4 +335,29 @@ for (const [locale, field, save, words] of [
   await brand.selectOption("");
   await button.click();
   await expect(page.locator("#product-details").getByRole("status")).toBeVisible();
+});
+
+
+test("shows saved product copy after a stale edit and keeps typed changes", async ({ page }) => {
+  await signIn(page, "delivery-admin@example.test");
+  const { slug, headers } = await draft(page);
+  const path = `/api/admin/products/${slug}`;
+  await page.goto(`/admin/products/${slug}`);
+  const vi = page.getByRole("group", { name: "Tiếng Việt" }).getByLabel("Mô tả");
+  const en = page.getByRole("group", { name: "English" }).getByLabel("Mô tả");
+  await vi.fill("Mô tả đang gõ");
+  const saved = await (await page.request.get(path)).json();
+  const changed = await page.request.patch(path, { headers, data: {
+    revision: saved.revision, vi: saved.translations.vi,
+    en: { ...saved.translations.en, description: "Saved in the other tab" },
+  } });
+  expect(changed.status(), await changed.text()).toBe(200);
+  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(vi).toHaveValue("Mô tả đang gõ");
+  await expect(page.getByText("Saved in the other tab", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Dùng bản mới và giữ phần tôi sửa" }).click();
+  await expect(vi).toHaveValue("Mô tả đang gõ");
+  await expect(en).toHaveValue("Saved in the other tab");
+  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã lưu." })).toBeVisible();
 });

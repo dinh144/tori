@@ -11,3 +11,10 @@
   .photo-dialog > :not(.photo-area) { padding-inline: var(--edge); }
   .photo-area { border-radius: 0; }
 }
+
+.photo-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-8); }
+.photo-heading h2 { font-size: var(--h-2); overflow-wrap: anywhere; }
+.photo-actions { display: grid; justify-items: center; gap: var(--space-4); }
+.photo-actions p { margin: 0; }
+.photo-area { position: relative; }
+.photo-area p { position: absolute; inset: var(--space-16) auto auto var(--space-16); color: #20282d; margin: 0; }

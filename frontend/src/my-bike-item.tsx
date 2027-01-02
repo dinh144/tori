@@ -4,6 +4,7 @@ import { useCart } from "./cart";
 import { Input } from "./components/ui/input";
 import { request } from "./staff-request";
 import { WaitButton } from "./states";
+import "./bike-item.css";
 
 export function AddItem({ bike, locale, sku }: { bike: string; locale: Locale; sku?: string }) {
   const { invalidate } = useCart();

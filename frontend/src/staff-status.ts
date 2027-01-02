@@ -2,6 +2,7 @@ import type { Locale } from "./api";
 
 // States whose own word would say something else, or nothing, to a reader.
 const englishStates: Record<string, string> = {
+  ready_to_collect: "Ready to collect",
   kept: "confirmed", active: "in progress", returning: "going back to the store", returned: "back at the store", restored: "back in stock",
   quarantined: "set aside", allocated: "assigned", saleable: "can be sold", wrong: "wrong item", ineligible: "not eligible",
 };
@@ -21,4 +22,19 @@ const states: Record<string, string> = {
 /** What staff read for a state of an order, a parcel, a visit or a return. */
 export function statusLabel(state: string, locale: Locale) {
   return (locale === "vi" ? states[state] : englishStates[state]) ?? state.replaceAll("_", " ");
+}
+
+export function staffOrderStatus(order: {
+  state: string;
+  cancelled?: boolean;
+  pickup: { state: string } | null;
+  shipments: { status: string }[];
+}, locale: Locale) {
+  if (order.cancelled) return statusLabel("cancelled", locale);
+  if (order.pickup?.state === "collected") return statusLabel("collected", locale);
+  const shipments = order.shipments.filter(row => row.status !== "cancelled");
+  if (shipments.length && shipments.every(row => row.status === "delivered")) {
+    return statusLabel("delivered", locale);
+  }
+  return statusLabel(order.state, locale);
 }

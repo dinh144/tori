@@ -1,0 +1,8 @@
+main:has(> .pre-owned-page[data-empty]) { flex: none; min-height: 0; padding-block-end: var(--space-32); }
+.pre-owned-page .page-header { margin-block-end: var(--space-16); }
+.pre-owned-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-24); margin-block-end: var(--space-16); }
+.pre-owned-filters .catalogue-sort { gap: .5rem; }
+.pre-owned-filters [role="status"] { margin: 0; font-weight: 600; }
+.pre-owned-page .nothing { max-width: 37.5rem; align-items: start; text-align: start; }
+.pre-owned-page .shop-list > li { align-content: stretch; }
+@media (width >= 1024px) { .pre-owned-page .shop-list { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

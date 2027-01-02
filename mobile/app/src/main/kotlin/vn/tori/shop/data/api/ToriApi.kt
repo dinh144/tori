@@ -5,11 +5,15 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.Call
 import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
+import retrofit2.Converter
+import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.create
@@ -22,6 +26,8 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import java.io.IOException
+import java.lang.reflect.Type
 
 // ContractTest compares this file with the backend. Fields the app does not show are left out.
 
@@ -75,6 +81,9 @@ interface ToriApi {
     @GET("api/zones")
     suspend fun zones(): List<DeliveryZone>
 
+    @GET("api/delivery-estimate")
+    suspend fun deliveryEstimate(@Query("sku") sku: String, @Query("locality") locality: String): Response<ProductDelivery?>
+
     @GET("api/cart")
     suspend fun cart(): Cart
 
@@ -88,11 +97,32 @@ interface ToriApi {
         @Query("revision") revision: Int,
     ): Cart
 
+    @POST("api/cart/services")
+    suspend fun addCartService(@Body edit: CartServiceEdit): Cart
+
     @HTTP(method = "DELETE", path = "api/cart/services/{service_id}", hasBody = true)
     suspend fun removeCartService(@Path("service_id") id: String, @Body version: CartVersion): Cart
 
+    @POST("api/workshop/suggestion")
+    suspend fun suggestService(@Body problem: FaultProblem): ServiceSuggestion
+
+    @POST("api/bookings/assessments")
+    suspend fun bookAssessment(@Header("Idempotency-Key") key: String, @Body ask: AssessmentAsk): Booking
+
+    @DELETE("api/chat/history")
+    suspend fun forgetChat()
+
+    @POST("api/chat/proposals/{proposal_id}/confirm")
+    suspend fun confirmProposal(@Path("proposal_id") id: String, @Body confirm: ProposalConfirmation): Map<String, Int>
+
+    @POST("api/chat/turns/{turn_id}/rating")
+    suspend fun rateTurn(@Path("turn_id") id: String, @Body rating: TurnRating)
+
     @POST("api/auth/login")
-    suspend fun signIn(@Body credentials: Credentials): Profile
+    suspend fun signIn(@Body credentials: Credentials): SignInResult
+
+    @POST("api/auth/two-step")
+    suspend fun verifyTwoStep(@Body code: SignInCode): TwoStepProfile
 
     @POST("api/logout")
     suspend fun signOut()
@@ -142,7 +172,11 @@ interface ToriApi {
 }
 
 @Serializable
-data class UsdRate(val source: String, @SerialName("effective_on") val effectiveOn: String)
+data class UsdRate(
+    val source: String,
+    @SerialName("effective_on") val effectiveOn: String,
+    @SerialName("vnd_per_usd") val vndPerUsd: String? = null,
+)
 
 @Serializable
 data class BikeCard(
@@ -224,7 +258,21 @@ data class StockEntry(val sku: String, val available: Int)
 data class PickupSlot(@SerialName("starts_at") val startsAt: String, val available: Int)
 
 @Serializable
-data class DeliveryZone(@SerialName("lead_days") val leadDays: Int)
+data class DeliveryZone(
+    val locality: String,
+    @SerialName("name_vi") val nameVi: String?,
+    @SerialName("name_en") val nameEn: String?,
+)
+
+@Serializable
+data class ProductDelivery(
+    val estimate: DeliveryEstimate? = null,
+    val refusal: String? = null,
+    @SerialName("fee_vnd") val feeVnd: Long? = null,
+)
+
+@Serializable
+data class DeliveryEstimate(val earliest: String, val latest: String)
 
 @Serializable
 data class Cart(
@@ -264,14 +312,71 @@ data class CartLine(
 data class LineStock(val available: Int)
 
 @Serializable
-data class Services(val services: List<Service>)
+data class Services(
+    val services: List<Service>,
+    val stores: List<WorkshopStore> = emptyList(),
+    @SerialName("usd_rate") val usdRate: UsdRate? = null,
+)
 
 @Serializable
-data class Service(val code: String, @SerialName("name_vi") val nameVi: String, @SerialName("name_en") val nameEn: String)
+data class Service(
+    val code: String,
+    @SerialName("name_vi") val nameVi: String,
+    @SerialName("name_en") val nameEn: String,
+    val minutes: Int = 0,
+    @SerialName("price_vnd") val priceVnd: Long = 0,
+    val assessment: Boolean = false,
+    val active: Boolean = true,
+    val revision: Int = 1,
+)
+
+@Serializable
+data class WorkshopStore(
+    val id: Int,
+    @SerialName("name_vi") val nameVi: String,
+    @SerialName("name_en") val nameEn: String,
+) {
+    fun name(vi: Boolean) = if (vi) nameVi.replace(Regex("^Thành phố "), "TP. ") else nameEn
+}
 
 /** [service] is the shop's code, not a name to show. */
 @Serializable
-data class CartService(val id: String, val service: String, @SerialName("starts_at") val startsAt: String)
+data class CartService(
+    val id: String,
+    val service: String,
+    @SerialName("starts_at") val startsAt: String,
+    @SerialName("store_id") val storeId: Int,
+)
+
+@Serializable
+data class CartServiceEdit(
+    @SerialName("checkout_id") val checkoutId: String,
+    val revision: Int,
+    val service: String,
+    @SerialName("store_id") val storeId: Int,
+    @SerialName("starts_at") val startsAt: String,
+)
+
+@Serializable
+data class FaultProblem(val problem: String)
+
+@Serializable
+data class ServiceSuggestion(val service: String?, val answered: Boolean)
+
+/** Not a data class: its toString would show the contact. */
+@Serializable
+class AssessmentAsk(
+    val contact: String,
+    @SerialName("store_id") val storeId: Int,
+    @SerialName("starts_at") val startsAt: String,
+    @SerialName("service_revision") val serviceRevision: Int,
+)
+
+@Serializable
+data class ProposalConfirmation(val confirmed: Boolean)
+
+@Serializable
+data class TurnRating(val helpful: Boolean)
 
 @Serializable
 data class CartVersion(@SerialName("checkout_id") val checkoutId: String, val revision: Int)
@@ -284,7 +389,24 @@ data class CartEdit(@SerialName("checkout_id") val checkoutId: String, val revis
 class Credentials(val email: String, val password: String)
 
 @Serializable
+class SignInCode(val code: String)
+
+@Serializable
+data class SignInResult(
+    val email: String? = null,
+    val role: String? = null,
+    @SerialName("two_step_required") val twoStepRequired: Boolean? = null,
+)
+
+@Serializable
 data class Profile(val email: String, val role: String)
+
+@Serializable
+data class TwoStepProfile(
+    val email: String,
+    val role: String,
+    @SerialName("recovery_codes_left") val recoveryCodesLeft: Int? = null,
+)
 
 @Serializable
 data class AccountOrder(
@@ -517,17 +639,77 @@ fun assetUrl(origin: String, path: String): String? = origin.toHttpUrl().resolve
 
 private val json = Json { ignoreUnknownKeys = true }
 
+private val locallyHandledUnauthorizedPaths = setOf(
+    "/api/auth/login",
+    "/api/me",
+    "/api/bookings/assessment-session",
+    "/api/bookings/assessments",
+    "/api/bookings/test-rides",
+)
+
+/** Shared client so REST calls and SSE assistant calls share Origin, User-Agent and session cookies. */
+fun toriClient(
+    origin: String,
+    cookies: CookieJar = CookieJar.NO_COOKIES,
+    session: Session? = null,
+    onUnauthorized: (version: Long, code: String?) -> Unit = { _, _ -> },
+): OkHttpClient = OkHttpClient.Builder()
+    .cookieJar(cookies)
+    .addInterceptor { chain ->
+        // The server refuses a change without its own origin, and names the device in the list of sign-ins.
+        val original = chain.request()
+        val base = if (session == null || session.hasStamp(original)) original else session.stamp(original)
+        val request = base.newBuilder()
+            .header("Origin", origin.trimEnd('/'))
+            .header("User-Agent", "Tori Android")
+            .build()
+        val version = session?.requestVersion(request) ?: 0L
+        val response = chain.proceed(request)
+        if (cookies.rejectedShopCookie(response)) {
+            response.close()
+            throw ShopCookieRejected()
+        }
+        if (response.code == 401) {
+            val code = try {
+                shopCode(response.peekBody(4096).string())
+            } catch (_: IOException) {
+                null
+            }
+            val path = request.url.encodedPath
+            // Other refusals, such as "customers only", leave a sign-in that still works.
+            if (code == "session_required" || path == "/api/me") response.networkResponse?.request?.let(cookies::dropEndedSession)
+            // Booking reports its own refusal after clearing the session.
+            if (version == (session?.version ?: 0L) && path !in locallyHandledUnauthorizedPaths) onUnauthorized(version, code)
+        }
+        response
+    }
+    .addNetworkInterceptor { chain ->
+        val request = chain.request()
+        val version = session?.requestVersion(request)
+        if (version != session?.version) throw IOException("Session changed")
+        val response = chain.proceed(request)
+        if (version == session?.version) response else response.newBuilder().removeHeader("Set-Cookie").build()
+    }
+    .build()
+
+private object ProductDeliveryConverter : Converter.Factory() {
+    override fun responseBodyConverter(type: Type, annotations: Array<Annotation>, retrofit: Retrofit): Converter<ResponseBody, *>? {
+        if (type != ProductDelivery::class.java) return null
+        // Retrofit's Java type loses nullability, but an unknown SKU returns JSON null.
+        return Converter<ResponseBody, ProductDelivery?> { body -> json.decodeFromString<ProductDelivery?>(body.string()) }
+    }
+}
+
 /** [cookies] keep the guest's cart and the sign-in; without them every call is a new visitor. */
-fun toriApi(origin: String, cookies: CookieJar = CookieJar.NO_COOKIES): ToriApi = Retrofit.Builder()
+fun toriApi(
+    origin: String,
+    cookies: CookieJar = CookieJar.NO_COOKIES,
+    client: OkHttpClient = toriClient(origin, cookies),
+    session: Session? = null,
+): ToriApi = Retrofit.Builder()
     .baseUrl("${origin.trimEnd('/')}/")
-    .client(
-        OkHttpClient.Builder().cookieJar(cookies).addInterceptor { chain ->
-            // The server refuses a change without its own origin, and names the device in the list of sign-ins.
-            chain.proceed(
-                chain.request().newBuilder().header("Origin", origin.trimEnd('/')).header("User-Agent", "Tori Android").build(),
-            )
-        }.build(),
-    )
+    .callFactory(Call.Factory { request -> client.newCall(session?.stamp(request) ?: request) })
+    .addConverterFactory(ProductDeliveryConverter)
     .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
     .build()
     .create()

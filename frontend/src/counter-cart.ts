@@ -38,7 +38,8 @@ export function loadCart(place: string): CounterCart {
 export function saveCart(place: string, cart: CounterCart) {
   try {
     localStorage.setItem(place, JSON.stringify(cart));
-  } catch { /* a full or closed storage: the cart lives as long as the page */ }
+    return true;
+  } catch { return false; }
 }
 
 /** One more of this item. Scanning again counts up; the server has the last word on the stock. */

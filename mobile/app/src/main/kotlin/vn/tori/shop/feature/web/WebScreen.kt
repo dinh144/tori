@@ -12,6 +12,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -47,6 +48,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import vn.tori.shop.R
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.ui.common.BackButton
+import vn.tori.shop.ui.common.Centred
 import vn.tori.shop.ui.common.ErrorWithRetry
 import vn.tori.shop.ui.common.Loading
 import vn.tori.shop.ui.common.PageTitle
@@ -74,7 +76,7 @@ fun way(origin: String, from: String, address: String): Way = when {
  */
 fun entryPage(path: String, locale: String): String {
     fun quoted(text: String) = JsonPrimitive(text).toString().replace("<", "\\u003c")
-    return "<!doctype html><script>localStorage.setItem('tori-locale',${quoted(locale)});location.replace(${quoted(path)})</script>"
+    return "<!doctype html><script>sessionStorage.setItem('tori-embedded','android');localStorage.setItem('tori-locale',${quoted(locale)});location.replace(${quoted(path)})</script>"
 }
 
 /** The part of [address] after the shop's own name, or null for any other site, such as a bank. */
@@ -101,7 +103,8 @@ private fun chosenFiles(result: ActivityResult): Array<Uri>? {
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled") // The shop's page is a script; the app gives it no functions of its own.
 @Composable
-fun WebScreen(origin: String, path: String, locale: String, title: String, onBack: () -> Unit) {
+fun WebScreen(origin: String, path: String, locale: String, title: String, onBack: () -> Unit, onCart: (() -> Unit)? = null) {
+    val checkout = path.toUri().path == "/checkout"
     var page by remember { mutableStateOf<WebView?>(null) }
     // Where to begin again after Android closed the app, for example while the bank's own app was open.
     var at by rememberSaveable { mutableStateOf(path) }
@@ -140,7 +143,15 @@ fun WebScreen(origin: String, path: String, locale: String, title: String, onBac
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 if (!request.isForMainFrame) return false
-                                val way = way(origin, view.url.orEmpty(), request.url.toString())
+                                val from = view.url.orEmpty()
+                                val address = request.url.toString()
+                                if (checkout && onCart != null && request.hasGesture() && address == "$origin/cart" &&
+                                    shopPath(origin, from)?.toUri()?.path == "/checkout"
+                                ) {
+                                    onCart()
+                                    return true
+                                }
+                                val way = way(origin, from, address)
                                 if (way == Way.BROWSER) context.openInBrowser(request.url)
                                 if (way == Way.NO_SOCIAL) Toast.makeText(context, R.string.social_in_app, Toast.LENGTH_LONG).show()
                                 return way != Way.STAY
@@ -163,6 +174,12 @@ fun WebScreen(origin: String, path: String, locale: String, title: String, onBac
 
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                 if (request.isForMainFrame) failed = true
+                            }
+
+                            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                if (checkout && request.isForMainFrame && response.statusCode >= 500 &&
+                                    shopPath(origin, request.url.toString()) != null
+                                ) failed = true
                             }
 
                             // Android stops the web engine when memory is short; without an answer it closes the app too.
@@ -196,14 +213,28 @@ fun WebScreen(origin: String, path: String, locale: String, title: String, onBac
             )
             if (failed || stopped) {
                 Surface(Modifier.fillMaxSize()) {
-                    ErrorWithRetry(if (stopped) LoadError.SERVER else LoadError.OFFLINE, {
+                    val retry = {
                         failed = false
                         stopped = false
+                        loading = true
                         page?.loadDataWithBaseURL("$origin/", entryPage(at, locale), "text/html", "utf-8", null)
-                    })
+                        Unit
+                    }
+                    ErrorWithRetry(
+                        if (checkout || stopped) LoadError.SERVER else LoadError.OFFLINE,
+                        retry,
+                        server = if (checkout) R.string.checkout_web_error else R.string.error_server,
+                    )
                 }
             } else if (loading) {
-                Loading()
+                if (checkout) {
+                    Surface(Modifier.fillMaxSize()) {
+                        Centred {
+                            Loading()
+                            Text(stringResource(R.string.checkout_web_loading))
+                        }
+                    }
+                } else Loading()
             }
         }
     }

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { painted } from "./painted";
+import { openStaffAccount } from "./staff-account";
 
 const refund = (id: string, order: string, amount: number, reason: string, can_settle: boolean) =>
   ({ id: `${id}0000000-0000-4000-8000-000000000001`, order_id: `${order}0000000-0000-4000-8000-000000000002`, amount_minor: amount, currency: "VND", reason, can_settle, can_retry: can_settle });
@@ -26,6 +27,8 @@ for (const [locale, words] of [
   const waiting = page.getByRole("region").nth(1);
   await expect(waiting).toContainText(words.waits);
   await expect(waiting.getByRole("button")).toHaveCount(0);
+  await expect(waiting.locator("summary")).toHaveCount(0);
+  await expect(card.locator("details[open]")).toHaveCount(1);
 
   const sent: unknown[] = [];
   await page.route("**/api/admin/refunds/*/paid-by-hand", async (route) => {
@@ -53,7 +56,11 @@ for (const [locale, words] of [
     await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
   };
   for (const theme of ["light", "dark"]) {
-    if (theme === "dark") await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+    if (theme === "dark") {
+      await openStaffAccount(page);
+      await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+      await page.keyboard.press("Escape");
+    }
     await picture(theme);
   }
 
@@ -144,5 +151,9 @@ test("store staff see neither the page nor its link", async ({ page }) => {
 
 test("two held refunds of one amount are told apart by their order", async ({ page }) => {
   await open(page, { rows: [refused, refund("e", "f", 14_790_000, "refund_refused", true)] });
-  for (const order of ["b0000000", "f0000000"]) await expect(page.getByRole("region", { name: new RegExp(`14\\.790\\.000.*${order}`) })).toHaveCount(1);
+  for (const order of ["B0000000", "F0000000"]) {
+    const card = page.getByRole("region", { name: new RegExp(`14\\.790\\.000.*${order}`) });
+    await expect(card).toHaveCount(1);
+    await expect(card.getByRole("link", { name: order })).toBeVisible();
+  }
 });

@@ -1,0 +1,9 @@
+.deletion-queue { display: grid; gap: .75rem; }
+.deletion-row { display: grid; align-items: start; gap: .75rem; min-width: 0; overflow-wrap: anywhere; }
+.deletion-row > * { min-width: 0; }
+.deletion-row h2 { font-size: 1.125rem; margin: 0; }
+.deletion-row p { margin-block: .25rem .5rem; }
+@media (min-width: 64rem) {
+  .deletion-row { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.5rem; }
+  .deletion-row details { border-inline-start: 1px solid var(--line); padding-inline-start: 1rem; }
+}

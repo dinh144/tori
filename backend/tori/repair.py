@@ -94,18 +94,15 @@ class WorkReport(BaseModel):
 PaymentState = Literal["none", "due", "paid", "refund_due", "refunded"]
 
 
-class QuoteView(BaseModel):
+class QuoteDetails(BaseModel):
     version: int
     reason: str
     issued_at: datetime
     starts_at: datetime | None
-    lines: list[Scope]
     total_vnd: int
     old_total_vnd: int | None
     delta_vnd: int | None
     previous_accepted_version: int | None
-    added: list[Scope]
-    removed: list[Scope]
     complete: bool
     decision: str | None
     decided_at: datetime | None
@@ -116,6 +113,30 @@ class QuoteView(BaseModel):
     order_id: UUID | None = None
     work_booking_id: UUID | None = None
     work_revision: int | None = None
+
+
+class QuoteView(QuoteDetails):
+    lines: list[Scope]
+    added: list[Scope]
+    removed: list[Scope]
+
+
+class CustomerPart(BaseModel):
+    quantity: int
+
+
+class CustomerScope(BaseModel):
+    kind: Literal["part", "labour"]
+    description: str
+    amount_vnd: int
+    minutes: int
+    part: CustomerPart | None
+
+
+class CustomerQuoteView(QuoteDetails):
+    lines: list[CustomerScope]
+    added: list[CustomerScope]
+    removed: list[CustomerScope]
 
 
 class StaffQuoteView(QuoteView):
@@ -163,7 +184,6 @@ def assessments(
         query = (
             select(Booking, Assessment.request_data["contact"].astext)
             .join(Assessment)
-            .where(Booking.state.in_(group_states[view]))
             # Open work by time: overdue, then today, then later. Past work newest first.
             .order_by(
                 Booking.starts_at if view == "active" else Booking.starts_at.desc(),
@@ -176,6 +196,8 @@ def assessments(
             query = query.where(Booking.store_id == actor.store_id)
         if visit is not None:
             query = query.where(Booking.id == visit)
+        else:
+            query = query.where(Booking.state.in_(group_states[view]))
         # Kept in the session, so booking_detail does not read them again for each row.
         _kept = [*db.scalars(select(Store)), *db.scalars(select(Service))]
         return [
@@ -574,7 +596,7 @@ def issue_quote(
 
 def read_quote(
     booking_id: UUID, request: Request, response: Response, db: Database, *, staff: bool
-) -> QuoteView | None:
+) -> CustomerQuoteView | StaffQuoteView | None:
     """The newest quote; most visits have none, which is no error."""
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
@@ -587,21 +609,25 @@ def read_quote(
             return None
         if actor:
             return staff_quote_view(db, booking, quotes)
-        return quote_view(db, quotes)
+        return CustomerQuoteView.model_validate(quote_view(db, quotes).model_dump())
 
 
 @router.get("/bookings/{booking_id}/quote")
 def get_quote(
     booking_id: UUID, request: Request, response: Response, db: Database
-) -> QuoteView | None:
-    return read_quote(booking_id, request, response, db, staff=False)
+) -> CustomerQuoteView | None:
+    result = read_quote(booking_id, request, response, db, staff=False)
+    assert result is None or isinstance(result, CustomerQuoteView)
+    return result
 
 
 @router.get("/admin/bookings/{booking_id}/quote", response_model=StaffQuoteView | None)
 def get_staff_quote(
     booking_id: UUID, request: Request, response: Response, db: Database
-) -> QuoteView | None:
-    return read_quote(booking_id, request, response, db, staff=True)
+) -> StaffQuoteView | None:
+    result = read_quote(booking_id, request, response, db, staff=True)
+    assert result is None or isinstance(result, StaffQuoteView)
+    return result
 
 
 class RepairPart(BaseModel):
@@ -698,7 +724,7 @@ def consent(
     request: Request,
     response: Response,
     db: Database,
-) -> QuoteView:
+) -> CustomerQuoteView:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         principals = assessment_principals(db, request)
@@ -711,14 +737,16 @@ def consent(
         quote = quotes[0]
         if quote.decision is not None:
             if quote.decision == data.decision:
-                return quote_view(db, quotes)
+                return CustomerQuoteView.model_validate(
+                    quote_view(db, quotes).model_dump()
+                )
             raise conflict("repair_decision_recorded")
         if data.decision == "accepted":
             reserve_work(db, booking, quotes, principals[0])
         quote.decision = data.decision
         quote.decided_by = principals[0]
         quote.decided_at = database_time(db)
-        return quote_view(db, quotes)
+        return CustomerQuoteView.model_validate(quote_view(db, quotes).model_dump())
 
 
 def reserve_work(

@@ -12,7 +12,13 @@ flock 8
 temporary=$(mktemp -d -- "$backups/.backup.XXXXXX")
 trap 'rm -rf -- "$temporary"' EXIT
 compose() {
-    docker compose --env-file "${TORI_ENV_FILE:-.env.prod}" -f compose.prod.yaml "$@"
+    local command=(docker --log-level=error compose --env-file "${TORI_ENV_FILE:-.env.prod}" -f compose.prod.yaml)
+    # Compose can quote a piece of a secret when it reads the file, so it does that unseen first.
+    if ! "${command[@]}" config --quiet </dev/null >/dev/null 2>&1; then
+        echo "Docker Compose cannot read ${TORI_ENV_FILE:-.env.prod}: look for an unmatched quote or an empty required value." >&2
+        return 1
+    fi
+    "${command[@]}" "$@"
 }
 # A backup outlives the day, so it must not name addresses: not the ones that count
 # attempts, and not the keys that the assistant hides them with.

@@ -42,6 +42,7 @@ describe("validateSizeRuleDrafts", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.kind).toBe("overlap");
+      expect(result.sizes).toEqual(["S", "M"]);
       expect(result.message).toContain("chồng chéo");
     }
   });
@@ -54,6 +55,7 @@ describe("validateSizeRuleDrafts", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.kind).toBe("gap");
+      expect(result.sizes).toEqual(["S", "M"]);
       expect(result.message).toContain("gap");
     }
   });

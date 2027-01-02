@@ -1,4 +1,9 @@
-import { Link } from "react-router";
+import { useEffect } from "react";
+import { Link, useLocation } from "react-router";
+import { Button } from "./components/ui/button";
+import { PageHeader } from "./states";
+import "./policies.css";
+import "./privacy.css";
 import type { Locale } from "./api";
 import { useBankOffered } from "./sign-in-to-buy";
 import { policyLinks } from "./policy-links";
@@ -10,7 +15,9 @@ export const privacyText = {
     sections: [
       ["Dữ liệu chúng tôi giữ", [
         "Sản phẩm yêu thích và thông báo: tối đa 100 sản phẩm bạn lưu, đến khi bạn bỏ lưu; và tối đa 50 thông báo mới nhất, mỗi cái chỉ gồm loại, đơn hoặc yêu cầu được nói tới, thời điểm và bạn đã đọc chưa. Cả hai bị xóa cùng tài khoản.",
+        "Thông báo đẩy: nếu bạn bật, chúng tôi giữ địa chỉ gửi tin của trình duyệt và khóa mã hóa để gửi tin báo đơn hàng. Chúng tôi chỉ gửi khi đơn đã xác nhận, sẵn sàng, đã gửi hoặc đã giao. Bạn tắt lúc nào cũng được; khi tắt hoặc đăng xuất thì chúng tôi xóa luôn.",
         "Tài khoản: địa chỉ email và mật khẩu ở dạng không đọc ngược lại được. Nếu bạn đăng nhập bằng Google hoặc Facebook, chúng tôi giữ mã tài khoản của bạn ở dịch vụ đó.",
+        "Nếu bạn lưu họ tên và số điện thoại trong tài khoản, chúng tôi điền sẵn hai thông tin này khi bạn thanh toán. Bạn có thể sửa chúng trong tài khoản. Cả hai có trong bản tải xuống dữ liệu cá nhân và bị xóa khi tài khoản bị xóa.",
         "Đơn hàng và lịch hẹn: họ tên, số điện thoại, email, địa chỉ giao hàng, món hàng, số tiền và số khung của xe đã mua; với lịch thử xe hoặc kiểm tra xe là số điện thoại hoặc email bạn để lại.",
         "Sổ địa chỉ: tối đa 20 địa chỉ bạn tự lưu, gồm tên gợi nhớ, họ tên và số điện thoại người nhận, địa chỉ giao hàng. Bạn sửa hoặc xóa được bất cứ lúc nào; sổ này cũng bị xóa cùng tài khoản.",
         "Báo khi có hàng lại: email của bạn và phiên bản bạn chờ. Chúng tôi xóa cả hai khi email báo tin đã gửi đi hoặc không gửi được, khi bạn hủy, khi đã 180 ngày kể từ lúc bạn xác nhận, hoặc khi tài khoản dùng email đó bị xóa. Có tài khoản thì tính từ lúc bạn bấm nút. Không có tài khoản thì bạn hủy bằng liên kết trong email xác nhận. Nếu bạn không xác nhận, chúng tôi xóa sau khoảng 30 phút. Để không ai gửi quá nhiều email xác nhận tới một địa chỉ, chúng tôi giữ một mã thay cho địa chỉ đó và xóa mã sau khi hết ngày.",
@@ -31,11 +38,12 @@ export const privacyText = {
         "Nhân viên cửa hàng xem đơn hàng, lịch hẹn và tin nhắn hỗ trợ để phục vụ bạn.",
         "Stripe (ở chế độ thử) nhận email, mã đơn hàng, tên các món hàng hoặc dịch vụ và số tiền khi bạn trả bằng thẻ. Thông tin thẻ đi thẳng tới biểu mẫu của Stripe; chúng tôi không thấy hay lưu số thẻ.",
         "SePay (ở chế độ thử, khi cửa hàng bật chuyển khoản) báo cho chúng tôi số tiền, thời điểm, mã giao dịch và nội dung của khoản chuyển. Khi nội dung nêu đúng một đơn hàng, chúng tôi không giữ nội dung đó; nếu không, nhân viên thấy nội dung cho đến khi xử lý xong. Số tiền và mã giao dịch được giữ để đối soát.",
-        "Mailtrap nhận địa chỉ email người nhận, tiêu đề, nội dung thư và liên kết xác minh hoặc mở đơn hàng (thư tài khoản và thông báo đơn hàng). Trang đang chạy thử nên thư vào hộp thư thử của nhóm.",
+        "Thư của Tori đi qua một nhà cung cấp dịch vụ email. Khi bật gửi thư thật, nhà cung cấp là Gmail của Google. Trong chế độ thử, địa chỉ người nhận, tiêu đề, nội dung và liên kết được gửi vào hộp thư thử Mailtrap của nhóm. Khi gửi thư thật, Gmail nhận các thông tin này để chuyển thư.",
         "Nói vào ô chat: nút micro dùng tính năng nhận giọng nói của trình duyệt. Nhiều trình duyệt gửi âm thanh tới hãng làm ra nó (như Google hoặc Apple) để chép thành chữ. Tori không nhận và không giữ âm thanh; chỉ câu chữ bạn tự bấm gửi mới tới cửa hàng.",
         "Trợ lý AI (Anthropic) nhận câu hỏi bạn gửi và tối đa 6 lượt hỏi gần nhất trong phiên, cùng thông tin sản phẩm công khai; nếu bạn đã đăng nhập và hỏi về đơn hàng, AI chỉ thấy trạng thái và hạn thanh toán của các đơn gần đây, không thấy họ tên, email, số điện thoại, địa chỉ hay đánh giá. Trước khi gửi, máy tự bỏ số điện thoại, email, liên kết, mã đơn, địa chỉ và số giấy tờ hoặc số thẻ mà nó nhận ra theo cách viết thường gặp. Thông tin viết theo cách khác và tên riêng vẫn có thể lọt qua, nên đừng nhập thông tin cá nhân. Khi bạn bấm “Hỏi trợ lý AI” ở trang Xưởng xe, phần mô tả lỗi của xe cũng được lọc như vậy rồi gửi đến đó, và Tori không lưu phần mô tả này.",
         "Nếu bạn bật phần trợ lý nhớ chiều cao và ngân sách trong tài khoản, chúng tôi lưu hai con số đó và gửi cho AI khi phù hợp với câu hỏi. Khi bạn tắt, chúng tôi xóa hai con số đã lưu trong tài khoản, nhưng câu trả lời cũ vẫn có thể nhắc lại chúng và được gửi cho AI trong các lượt tiếp theo. Nhân viên cũng có thể thấy chúng nếu cửa hàng còn giữ câu trả lời chưa tốt để xem lại. Bấm “Chat mới” để xóa lịch sử và các câu trả lời chưa tốt trong phiên hiện tại.",
         "Chụp nhãn tìm sản phẩm: khi bạn bấm gửi, Anthropic nhận ảnh để đọc nhãn. Tori không lưu ảnh và không thể cam kết khi nào Anthropic xóa ảnh.",
+        "Nếu bạn đồng ý cho AI xem ảnh xe thu cũ, Anthropic nhận ảnh đã xóa thông tin máy ảnh và vị trí chụp. Chỉ chụp xe đạp. Tori lưu ảnh và ghi chú AI kèm yêu cầu thu cũ. Nhân viên xem ghi chú và tự quyết định mức báo giá.",
         "Khi nhân viên nhờ AI soạn nháp trả lời, các tin nhắn hỗ trợ gần đây của bạn và cả tin nhắn nhân viên đã trả lời trong cuộc trò chuyện đó được gửi tới Anthropic. Khi nhân viên nhờ AI tóm tắt đánh giá, nội dung và số sao của các đánh giá đã đăng được gửi, không kèm tên hiển thị. Máy lọc như trên và cố bỏ thêm tên trên đơn hàng khỏi tin nhắn, tên hiển thị khỏi đánh giá. Số điện thoại, địa chỉ hay tên viết theo cách khác vẫn có thể lọt qua. Nhân viên luôn đọc và tự quyết định trước khi gửi trả lời.",
         "Google hoặc Facebook chỉ tham gia khi bạn chọn đăng nhập bằng dịch vụ đó. Khi bạn đồng ý, dịch vụ chuyển lại cho chúng tôi mã tài khoản và địa chỉ email của bạn để đăng nhập; chúng tôi không xin danh bạ hay bài đăng.",
         "YouTube và Vimeo chỉ nhận yêu cầu từ trình duyệt khi bạn bấm xem video chính hãng trên trang sản phẩm; chúng tôi dùng đường dẫn nhúng bảo mật riêng tư (youtube-nocookie.com, Vimeo DNT) và không tải sẵn video khi mở trang.",
@@ -54,7 +62,10 @@ export const privacyText = {
         "Đơn mua không cần tài khoản được xử lý như đơn của tài khoản khi email trong đơn là email đã xác minh của tài khoản, trừ đơn đã được thêm vào tài khoản khác. Đơn dùng email khác thì không bị xóa theo; hãy thêm đơn đó vào tài khoản trước. Lịch hẹn kiểm tra xe hoặc thử xe đặt không cần tài khoản chỉ bị xóa liên hệ khi đó là email đã xác minh của tài khoản; nếu bạn để lại số điện thoại, chúng tôi không biết lịch đó là của bạn. Đơn mua tại quầy chỉ ghi tên hoặc số điện thoại cũng không được tìm thấy khi bạn xóa tài khoản hoặc tải dữ liệu; hãy nhắn cho nhân viên ở trang Hỗ trợ, kèm cửa hàng và ngày mua, để yêu cầu xem hoặc xóa. Stripe và các dịch vụ trên giữ hồ sơ riêng của họ.",
       ]],
     ] as const,
-    actions: "Tải hoặc xóa dữ liệu của bạn", support: "Hỏi chúng tôi ở trang Hỗ trợ",
+    actions: "Quản lý dữ liệu cá nhân",
+    contents: "Tìm theo mục",
+    groups: ["Tài khoản và đơn hàng", "Nội dung bạn gửi", "Thiết bị và trình duyệt"],
+    support: "Hỏi chúng tôi ở trang Hỗ trợ",
   },
   en: {
     title: "Privacy",
@@ -62,7 +73,9 @@ export const privacyText = {
     sections: [
       ["What we keep", [
         "Favourites and notifications: up to 100 products you save, until you remove them; and up to your 50 newest notifications, each only its type, the order or request it is about, its time and whether you have read it. Both are deleted with your account.",
+        "Push notifications: if you turn them on, we keep your browser's push endpoint and an encryption key to send order alerts. We only send when an order is confirmed, ready, shipped or delivered. You can turn them off at any time; turning them off or signing out deletes the endpoint.",
         "Account: your email address and your password in a form that cannot be read back. If you sign in with Google or Facebook, we keep your account number at that service.",
+        "If you save your name and phone number in your account, we fill them in at checkout. You can edit them in your account. Both are included in your personal data download and removed when your account is deleted.",
         "Orders and bookings: name, phone number, email, delivery address, items, amounts and the frame number of a bike you bought; for a test ride or repair assessment, the phone number or email you leave.",
         "Address book: up to 20 addresses you choose to save, each with its label, the recipient's name and phone number, and the delivery address. You can change or delete them at any time; the book is also deleted with your account.",
         "Back-in-stock emails: your email address and the version you wait for. We delete both when that one email is sent or cannot be sent, when you cancel, 180 days after you confirmed, or when the account with that address is deleted. With an account, the days count from when you pressed the button. Without an account, you cancel with the link in the confirmation email. If you do not confirm, we delete them after about 30 minutes. So that nobody can send too many confirmation emails to one address, we keep a code in place of that address and delete the code after the day ends.",
@@ -83,11 +96,12 @@ export const privacyText = {
         "Shop staff see orders, bookings and support messages so that they can help you.",
         "Stripe (in test mode) receives your email, order ID, item or service names, and amounts when you pay by card. Card details go straight to Stripe's form; we never see or store the card number.",
         "SePay (in test mode, when the shop has bank transfer switched on) tells us the amount, time, bank reference and text of a transfer. When the text names one order, we do not keep the text; otherwise staff see it until they have dealt with the money. The amount and the bank reference stay for our accounts.",
-        "Mailtrap receives the recipient email address, subject, message text, and verification or order links for account and order emails. This site runs in test mode, so mail goes to the team's test inbox.",
+        "Tori uses a mail service provider. Once live delivery is enabled, that provider is Gmail by Google. In test mode, the recipient address, subject, message content and links go to the team’s Mailtrap test inbox. With live delivery on, Gmail receives these details to deliver the email.",
         "Speaking into the chat: the microphone button uses the speech recognition of your browser. Many browsers send the sound to their maker (such as Google or Apple) to turn it into text. Tori neither receives nor keeps the sound; only the text you send yourself reaches the shop.",
         "The AI assistant (Anthropic) receives your question and up to 6 recent turns in the session, along with public product data; if you are signed in and ask about orders, it only sees the status and payment due date of recent orders, never your name, email, phone, address, or reviews. Before sending, a filter removes the phone numbers, emails, links, order codes, addresses, and ID or card numbers that it recognises by their usual form. Details typed in another form and names can still pass, so do not enter private details. When you press “Ask the AI assistant” on the Workshop page, your description of the bike’s fault is filtered the same way and sent there too, and Tori does not keep it.",
         "If you let the assistant remember your height and budget, we save those numbers in your account and send them to the AI when they are relevant to your question. Turning it off deletes the saved numbers from your account, but past replies may still quote them and be sent to the AI in later turns. Staff may also see them in replies the shop keeps for review. Use “New chat” to clear the current session’s history and replies kept for review.",
         "Label scan: when you choose to send a photo, Anthropic receives it to read the label. Tori does not store it or promise when Anthropic deletes it.",
+        "If you opt in to an AI review of your trade-in photos, Anthropic receives the photos with camera and location metadata removed. Photograph only the bike. Tori keeps the photos and AI note with the trade-in request. Staff consider the note and decide the quote.",
         "When staff ask the AI to draft a reply, your recent support messages and the replies of staff in that chat go to Anthropic. When staff ask it to sum up reviews, the text and stars of published reviews go there, without display names. The same filter is used, and it also tries to remove the name on your order from the messages and your display name from your review. A phone number, address or name typed in another form can still pass. A person always reads the draft and decides before a reply is sent.",
         "Google or Facebook are only involved if you choose to sign in with them. After you confirm, they share only your account identifier and email address with us for sign-in; we do not ask for contacts or posts.",
         "YouTube and Vimeo receive a request from your browser only when you click to play an official product video; we use privacy-enhanced embeds (youtube-nocookie.com, Vimeo DNT) and do not load them beforehand.",
@@ -106,24 +120,69 @@ export const privacyText = {
         "An order placed without an account is treated like an order of the account when its email is your account's verified email, unless another account has added it. An order under another email is not deleted with it; add it to your account first. A repair assessment or test ride booked without an account loses its contact only if that contact is your account's verified email; if you left a phone number, we cannot tell the visit is yours. A purchase at the counter with only a name or phone number is not found either when you delete your account or download your data; message staff on the Support page with the store and the date to ask for a copy or deletion. Stripe and the other services keep their own records.",
       ]],
     ] as const,
-    actions: "Download or delete your data", support: "Ask us on the Support page",
+    actions: "Manage personal data",
+    contents: "Browse sections",
+    groups: ["Account and orders", "Content you send", "Devices and browsers"],
+    support: "Ask us on the Support page",
   },
 };
+
+const privacySections = ["data-we-keep", "suggestions", "recipients", "retention", "account-deletion"] as const;
+
+function PrivacyItems({ items }: { items: readonly string[] }) {
+  return <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>;
+}
 
 export function Privacy({ locale }: { locale: Locale }) {
   const copy = privacyText[locale];
   const bank = useBankOffered();
-  return <article className="account-panel privacy-page">
-    <h1>{copy.title}</h1>
-    <p>{copy.intro}</p>
-    {copy.sections.map(([title, items]) => <section key={title}>
-      <h2>{title}</h2>
-      <ul>{items.filter((item) => bank || !item.startsWith("SePay")).map((item) => <li key={item}>{item}</li>)}</ul>
-    </section>)}
-    <nav aria-label={copy.title}>
-      <Link to="/account/security">{copy.actions}</Link>
-      {policyLinks.filter(([path]) => path !== "privacy").map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
-      <Link to="/support">{copy.support}</Link>
-    </nav>
+  const { hash } = useLocation();
+  const [[inventoryTitle, inventory], ...sections] = copy.sections;
+  useEffect(() => {
+    const id = hash.slice(1);
+    if (privacySections.some((section) => section === id)) document.getElementById(id)?.scrollIntoView();
+  }, [hash]);
+  return <article className="shop-policy shop-privacy">
+    <PageHeader title={copy.title} description={copy.intro} />
+    <div className="policy-split">
+      <div className="privacy-sidebar">
+        <Button className="privacy-manage" render={<Link to="/account/security" />}>{copy.actions}</Button>
+        <div className="privacy-index">
+          <p>{copy.contents}</p>
+          <nav className="policy-index" aria-label={copy.contents}>
+            {copy.sections.map(([title], index) => <a key={title} href={`#${privacySections[index]}`}>{title}</a>)}
+          </nav>
+        </div>
+      </div>
+      <div className="policy-reading">
+        <section className="policy-section">
+          <h2 id={privacySections[0]} tabIndex={-1}>{inventoryTitle}</h2>
+          <div className="privacy-group">
+            <h3>{copy.groups[0]}</h3>
+            <PrivacyItems items={[inventory[0], ...inventory.slice(2, 7)]} />
+          </div>
+          <div className="privacy-group">
+            <h3>{copy.groups[1]}</h3>
+            <PrivacyItems items={inventory.slice(7, 8)} />
+            <div className="privacy-jumps">
+              <a href={`#${privacySections[2]}`}>{copy.sections[2][0]}</a>
+              <a href={`#${privacySections[3]}`}>{copy.sections[3][0]}</a>
+            </div>
+          </div>
+          <div className="privacy-group">
+            <h3>{copy.groups[2]}</h3>
+            <PrivacyItems items={[inventory[1], ...inventory.slice(8)]} />
+          </div>
+        </section>
+        {sections.map(([title, items], index) => <section className="policy-section" key={title}>
+          <h2 id={privacySections[index + 1]} tabIndex={-1}>{title}</h2>
+          <PrivacyItems items={items.filter((item) => bank || !item.startsWith("SePay"))} />
+        </section>)}
+        <nav className="policy-related" aria-label={copy.title}>
+          {policyLinks.filter(([path]) => path !== "privacy").map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
+          <Link to="/support">{copy.support}</Link>
+        </nav>
+      </div>
+    </div>
   </article>;
 }

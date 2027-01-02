@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { priceText, shopRequest } from "./api";
 import type { BikeDetail, Display } from "./api";
 import { DepositRule, PickupOnly } from "./cart";
+import { Button } from "./components/ui/button";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { DeliveryRange, type Estimate } from "./delivery-range";
 
@@ -22,7 +23,7 @@ const refusals: Record<Exclude<NonNullable<Delivery["refusal"]>, "delivery_weigh
 };
 
 /** The fee and the range for one piece, for an area the visitor names; the nearest area until then. */
-export function ProductDelivery({ variant, limit, zones, stockedStores, locale, currency }: Display & { variant: Variant; limit: number; zones: Zone[]; stockedStores?: number[] }) {
+export function ProductDelivery({ variant, limit, zones, stockedStores, locale, currency, retry = false }: Display & { variant: Variant; limit: number; zones: Zone[]; stockedStores?: number[]; retry?: boolean }) {
   const { sku } = variant;
   const vi = locale === "vi";
   const areas = new Map(zones.flatMap((zone) => {
@@ -34,7 +35,8 @@ export function ProductDelivery({ variant, limit, zones, stockedStores, locale, 
   const [chosen, setChosen] = useState(() => { try { return localStorage.getItem(chosenArea); } catch { return null; } });
   const area = chosen && areas.has(chosen) ? chosen : nearest;
   const [answer, setAnswer] = useState<{ key: string; delivery: Delivery | null }>();
-  const key = `${sku}:${area}`;
+  const [attempt, setAttempt] = useState(0);
+  const key = `${sku}:${area}:${attempt}`;
   useEffect(() => {
     if (!area) return;
     let active = true;
@@ -52,7 +54,11 @@ export function ProductDelivery({ variant, limit, zones, stockedStores, locale, 
         {[...areas].sort(([, a], [, b]) => a.localeCompare(b, locale)).map(([code, name]) => <NativeSelectOption key={code} value={code}>{name}</NativeSelectOption>)}
       </NativeSelect>
     </label>
-    <div className="mt-1" aria-live="polite">{answer?.key === key && <Answer {...{ delivery: answer.delivery, variant, limit, locale, currency }} />}</div>
+    <div className="mt-1" aria-live="polite">{answer?.key === key
+      ? answer.delivery || !retry ? <Answer {...{ delivery: answer.delivery, variant, limit, locale, currency }} />
+        : <>{vi ? "Chưa tính được phí giao hàng." : "Couldn’t estimate delivery."}{" "}
+          <Button variant="outline" onClick={() => setAttempt((value) => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button></>
+      : retry && (vi ? "Đang tính phí giao hàng…" : "Estimating delivery…")}</div>
   </>;
 }
 

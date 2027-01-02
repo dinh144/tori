@@ -1,6 +1,9 @@
 import { Link, useSearchParams } from "react-router";
 import { formatPrice, type Locale } from "./api";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "./components/ui/accordion";
 import { Button } from "./components/ui/button";
+import { PageHeader } from "./states";
+import "./faq.css";
 import rules from "./shop-rules.json";
 
 const topics = {
@@ -105,20 +108,35 @@ export function Faq({ locale }: { locale: Locale }) {
     else next.delete("topic");
     return next;
   });
-  return <article className="account-panel privacy-page">
-    <h1>{vi ? "Câu hỏi thường gặp" : "Frequently asked questions"}</h1>
-    <div className="toolbar" role="group" aria-label={vi ? "Chủ đề" : "Topics"}>
-      <Button variant="outline" aria-pressed={!topic} onClick={() => choose("")}>{vi ? "Tất cả" : "All"}</Button>
-      {Object.entries(topics).map(([key, label]) => <Button key={key} variant="outline" aria-pressed={topic === key} onClick={() => choose(key)}>{label[locale]}</Button>)}
+  const topicLabel = vi ? "Chủ đề" : "Topic";
+  const options = [["", vi ? "Tất cả" : "All"], ...Object.entries(topics).map(([key, label]) => [key, label[locale]])];
+  return <article className="shop-faq">
+    <PageHeader title={vi ? "Câu hỏi thường gặp" : "Frequently asked questions"} />
+    <div className="faq-layout">
+      <label className="faq-topic-select">
+        {topicLabel}
+        <select value={topic} onChange={(event) => choose(event.currentTarget.value)}>
+          {options.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      <div className="faq-topic-buttons" role="group" aria-label={vi ? "Chủ đề" : "Topics"}>
+        {options.map(([key, label]) => <Button key={key} variant="outline" aria-pressed={topic === key} onClick={() => choose(key)}>{label}</Button>)}
+      </div>
+      <div className="faq-reading">
+        <Accordion className="faq-questions" multiple hiddenUntilFound>
+          {faq(locale, topic).map(({ question, answer, links }) => <AccordionItem key={question} value={question}>
+            <AccordionTrigger>{question}</AccordionTrigger>
+            <AccordionContent className="faq-answer" role="group">
+              <p>{answer}</p>
+              <div className="faq-links">{links.map(([path, name]) => <Link key={path} to={path}>{name}</Link>)}</div>
+            </AccordionContent>
+          </AccordionItem>)}
+        </Accordion>
+        <nav className="faq-links" aria-label={vi ? "Hỏi thêm" : "Ask more"}>
+          <Link to="/support">{vi ? "Hỏi nhân viên ở trang Hỗ trợ" : "Ask staff on the Support page"}</Link>
+          <Link to="/assistant">{vi ? "Hỏi trợ lý AI" : "Ask the AI assistant"}</Link>
+        </nav>
+      </div>
     </div>
-    {faq(locale, topic).map(({ question, answer, links }) => <section key={question}>
-      <h2>{question}</h2>
-      <p>{answer}</p>
-      <p>{vi ? "Xem thêm" : "Read more"}: {links.map(([path, name], index) => <span key={path}>{index > 0 && " · "}<Link to={path}>{name}</Link></span>)}</p>
-    </section>)}
-    <nav aria-label={vi ? "Hỏi thêm" : "Ask more"}>
-      <Link to="/assistant">{vi ? "Hỏi trợ lý AI" : "Ask the AI assistant"}</Link>
-      <Link to="/support">{vi ? "Hỏi nhân viên ở trang Hỗ trợ" : "Ask staff on the Support page"}</Link>
-    </nav>
   </article>;
 }

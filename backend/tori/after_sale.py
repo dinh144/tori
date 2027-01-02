@@ -5,8 +5,8 @@ from datetime import datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from tori.account_mail import notify_account
 from tori.admin_audit import audit_change
 from tori.aftercare import action_digest, cancel_goods, replay
+from tori.auth import client_address
 from tori.availability import sellable_quantity, sellable_variant
 from tori.booking_api import (
     AssessmentRequest,
@@ -68,6 +69,7 @@ from tori.trade_in_credit import (
     quote_validity,
     resales_by_trade_in,
 )
+from tori.trade_in_photo_review import inspect_trade_in
 from tori.workshop import booking_names
 
 router = APIRouter()
@@ -445,6 +447,7 @@ class TradeInAsk(BaseModel):
     bike: Annotated[Words, StringConstraints(max_length=200)]
     condition: Annotated[Words, StringConstraints(max_length=1000)]
     photo_ids: list[UUID] = Field(min_length=1, max_length=3)
+    photo_review: StrictBool = False
 
 
 class TradeInView(BaseModel):
@@ -472,6 +475,7 @@ class TradeInView(BaseModel):
 
 class StaffTradeIn(TradeInView):
     customer_email: str
+    photo_findings: list[str]
     # Whether this person may open the order that holds the credit.
     order_open: bool
     # A large quote that waits for an administrator, or why one was refused.
@@ -535,6 +539,7 @@ def staff_views(
         StaffTradeIn(
             **view.model_dump(),
             customer_email=email,
+            photo_findings=row.photo_findings or [],
             order_open=row.order_id in open_orders,
             proposed_vnd=row.proposed_vnd,
             proposed_note=row.proposed_note,
@@ -549,7 +554,11 @@ def staff_views(
 
 @router.post("/trade-ins", status_code=201, dependencies=mutation)
 def request_trade_in(
-    data: TradeInAsk, key: IdempotencyKey, request: Request, db: Database
+    data: TradeInAsk,
+    key: IdempotencyKey,
+    request: Request,
+    db: Database,
+    tasks: BackgroundTasks,
 ) -> TradeInView:
     with db.begin():
         user = customer(request, db)
@@ -565,7 +574,14 @@ def request_trade_in(
                 previous.bike,
                 previous.condition,
                 sorted(view.photo_ids),
-            ) != (data.store_id, data.bike, data.condition, sorted(data.photo_ids)):
+                previous.photo_findings is not None,
+            ) != (
+                data.store_id,
+                data.bike,
+                data.condition,
+                sorted(data.photo_ids),
+                data.photo_review,
+            ):
                 raise conflict("idempotency_conflict")
             return view
         if db.get(Store, data.store_id) is None:
@@ -604,6 +620,7 @@ def request_trade_in(
             request_key=key,
             bike=data.bike,
             condition=data.condition,
+            photo_findings=[] if data.photo_review else None,
             status="requested",
             requested_at=now,
             updated_at=now,
@@ -613,6 +630,8 @@ def request_trade_in(
         for photo in photos:
             photo.trade_in_id = row.id
         db.flush()
+        if data.photo_review:
+            tasks.add_task(inspect_trade_in, row.id, user.id, client_address(request))
         return trade_in_view(db, row)
 
 
