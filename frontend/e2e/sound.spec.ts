@@ -51,6 +51,7 @@ for (const [colorScheme, locale, label, bird] of [
     await openMenu();
     await toggle.focus();
     await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute(state, "false");
     await page.reload();
     await openMenu();
     await expect(toggle).toHaveAttribute(state, "false");
@@ -64,6 +65,30 @@ for (const [colorScheme, locale, label, bird] of [
     expect(await cues()).toBe(0);
   });
 }
+
+test("opening the phone menu does not refocus a later keyboard choice", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "the sound menu item is only on phones");
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/faq");
+  await expect(page.locator(".phone-sound")).toBeAttached();
+  const menu = page.getByRole("menu");
+  const sound = page.getByRole("menuitemcheckbox", { name: "Âm thanh" });
+  const initiallyFocused = await page.getByRole("button", { name: "Mở menu" }).evaluate(async (trigger: HTMLButtonElement) => {
+    const popup = trigger.popoverTargetElement!;
+    const opened = new Promise((resolve) => popup.addEventListener("toggle", resolve, { once: true }));
+    trigger.click();
+    const first = document.activeElement?.textContent;
+    // Navigate in the opening task, before the browser delivers its deferred toggle event.
+    popup.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await opened;
+    return first;
+  });
+  await expect(sound).toBeFocused();
+  expect(initiallyFocused).toBe(await menu.getByRole("menuitem", { name: "Xe đạp" }).textContent());
+  await page.keyboard.press("Space");
+  await expect(sound).toHaveAttribute("aria-checked", "true");
+});
 
 test("a refused cart edit stays silent and the confirmed add plays once", async ({ page, isMobile }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });

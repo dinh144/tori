@@ -117,10 +117,16 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 
 /* Lists */
 .list-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; padding-block: 1.1rem .4rem; }
-.list-filters-wide { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.6rem; }
-/* The sizes, stores, brands and colours arrive later and take a second row, for bikes and riding gear a third. */
-.list-filters-wide[data-loading] { min-height: 6.7rem; align-content: start; }
-.list-filters-wide[data-loading="3"] { min-height: 10.15rem; }
+.list-filters-wide { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+.catalogue-filter-primary { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.6rem; }
+/* Options from the API fill these rows without changing the space they take. */
+.catalogue-filter-choices { display: flex; align-items: start; gap: 1.6rem; height: 4rem; padding: .25rem; overflow-x: auto; white-space: nowrap; }
+.catalogue-filter-choices > * { flex-shrink: 0; }
+.catalogue-filter-choices .filter-sizes { flex-wrap: nowrap; }
+.catalogue-filter-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 15rem)); gap: .7rem 1.6rem; }
+.catalogue-filter-selects .catalogue-sort { flex-wrap: nowrap; }
+.catalogue-filter-selects .catalogue-sort:last-child { grid-column: 3; }
+.catalogue-filter-selects select { min-width: 0; }
 .list-filters-phone { display: none; }
 .filter-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .filter-sizes > span { margin-right: .4rem; font-weight: 600; }

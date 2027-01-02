@@ -43,7 +43,7 @@ export function ShopMenu({ locale }: { locale: Locale }) {
 /** The entries over the whole phone screen. The browser's own popover opens, closes on Escape and gives the focus back. */
 export function PhoneMenu({ locale, sound }: { locale: Locale; sound?: boolean }) {
   const showSound = useSyncExternalStore(watchPhoneSound, () => phoneSound().matches);
-  const { listRef, handleKeyDown, focusFirst } = useListFocus<HTMLDivElement>({ itemSelector: '[role="menuitem"], [role="menuitemcheckbox"]' });
+  const { listRef, handleKeyDown } = useListFocus<HTMLDivElement>({ itemSelector: '[role="menuitem"], [role="menuitemcheckbox"]' });
   const label = locale === "vi" ? "Mở menu" : "Open menu";
   const close = () => listRef.current?.hidePopover();
   const keys = (event: KeyboardEvent) => {
@@ -55,8 +55,10 @@ export function PhoneMenu({ locale, sound }: { locale: Locale; sound?: boolean }
       <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M3 8h18M3 16h18" /></svg>
     </button>
     {createPortal(<div ref={listRef} id="phone-menu" popover="auto" role="menu" aria-label={label} className="phone-menu-popup"
-      onKeyDown={keys} onToggle={(event) => { if (event.newState === "open") focusFirst(); }}>
-      {entries.map(([path, name]) => <Link key={path} role="menuitem" to={`/${path}`} onClick={close}>{name[locale]}</Link>)}
+      onKeyDown={keys}>
+      {/* Native autofocus runs as the popover opens, before any further keyboard input. */}
+      {entries.map(([path, name], index) => <Link key={path} role="menuitem" to={`/${path}`} onClick={close}
+        ref={index === 0 ? (link) => { link?.setAttribute("autofocus", ""); } : undefined}>{name[locale]}</Link>)}
       {showSound && <SoundToggle locale={locale} on={sound} menu />}
       <button type="button" role="menuitem" onClick={close}>{locale === "vi" ? "Đóng" : "Close"}</button>
     </div>, document.body)}

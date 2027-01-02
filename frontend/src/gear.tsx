@@ -48,7 +48,7 @@ export function GearCatalogue({ section, title, locale, currency }: Display & { 
     (await Promise.all((sections[section] as GearKind[]).filter((kind) => !group || kind === group).map((kind, index, { length }) =>
       // Among several kinds only the first one's cards already stand where the whole list has them.
       getGear(kind, locale, signal, filters, length === 1 || (!index && !filters.sort && !filters.q) ? first : undefined)))).flat(), [section, locale]);
-  return <ProductList title={title} groupBy="kind" filterRows={section === "riding-gear" ? 3 : 2} load={load} locale={locale} currency={currency}
+  return <ProductList title={title} groupBy="kind" load={load} locale={locale} currency={currency}
     groups={kinds.map((key) => ({ key, cutout: onWheel[key], name: names[key][locale] }))}
     stockLabel={text.filter} count={text.count} stock={text.stock} show={text.show}
     path={({ slug }) => `/gear/${encodeURIComponent(slug)}`} tag={({ kind }) => names[kind][locale]} />;
