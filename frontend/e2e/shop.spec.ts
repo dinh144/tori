@@ -485,7 +485,7 @@ const publicPageGroups = {
     ["/stores", "Cửa hàng"],
   ],
   "voting": [
-    ["/launch", "Bình chọn cùng Tori."],
+    ["/launch", "Bạn muốn Tori nhập gì?"],
   ],
 };
 

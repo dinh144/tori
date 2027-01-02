@@ -333,9 +333,16 @@ test("the English workshop shows the dollars that its checkout charges", async (
 });
 
 test("an unknown journal article has a heading, and /trade-in opens the account page", async ({ page }) => {
+  const response = page.waitForResponse(item => new URL(item.url()).pathname === "/api/journal/khong-co-bai");
   await page.goto("/journal/khong-co-bai");
-  await expect(page.getByText("Không tìm thấy bài viết.")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nhật ký");
+  expect((await response).status()).toBe(404);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText("Không tìm thấy bài viết");
+  await expect(main.getByRole("article")).toHaveCount(0);
+  await expect(main.locator(".discussion")).toHaveCount(0);
+  await expect(main.getByRole("link")).toHaveCount(1);
+  await main.getByRole("link", { name: "Xem nhật ký" }).press("Enter");
+  await expect(page).toHaveURL("/journal");
   await page.goto("/trade-in");
   await expect(page).toHaveURL("/account/trade-in");
 });

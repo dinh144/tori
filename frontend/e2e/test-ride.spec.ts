@@ -35,24 +35,22 @@ test("books, reschedules, and cancels a test ride on live stack without guest 40
   const dateInput = page.getByLabel(vi ? "Ngày hẹn" : "Date", { exact: true });
   await dateInput.fill(day);
 
-  const timeSelect = page.getByLabel(vi ? "Giờ Việt Nam" : "Time (Vietnam)");
-  await expect(timeSelect).toBeEnabled();
-  const slotValues = await timeSelect.locator("option").evaluateAll((options) =>
-    options.map((option) => (option as HTMLOptionElement).value).filter(Boolean),
-  );
+  const times = page.getByRole("group", { name: vi ? "Giờ Việt Nam" : "Vietnam time" }).getByRole("radio");
+  await expect(times.first()).toBeVisible();
+  const slotValues = await times.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
   expect(slotValues.length).toBeGreaterThanOrEqual(4);
   const firstSlot = slotValues[0];
   const secondSlot = slotValues[3];
 
   const storeId = await page.getByRole("combobox", { name: vi ? "Cửa hàng" : "Store", exact: true }).inputValue();
-  await timeSelect.selectOption(firstSlot);
+  await times.first().check();
   await page.getByLabel(vi ? /^Số điện thoại hoặc email/ : /^Phone number or email/).fill(
     isPhone ? "phone-rider@example.test" : "desktop-rider@example.test",
   );
   // Confirm zero 401s or console errors on the public /test-ride page before booking.
   expect(unauthorized).toEqual([]);
   expect(consoleErrors).toEqual([]);
-  await page.getByRole("button", { name: vi ? "Xác nhận giờ hẹn" : "Confirm time" }).click();
+  await page.getByRole("button", { name: vi ? "Xác nhận lịch thử xe" : "Confirm test ride" }).click();
 
   await expect(page).toHaveURL(/\/workshop\/bookings\/[0-9a-f-]+$/);
   await expect(page.getByText(vi ? "Miễn phí." : "Free.", { exact: true })).toBeVisible();
@@ -148,4 +146,86 @@ test("account page lists test rides with the localized handlebar and a booking l
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await ride.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("account-ride.png") });
+});
+
+test("corrects contact in place and reloads availability only for a taken time", async ({ page, baseURL }) => {
+  const slot = "2099-06-01T08:00:00+07:00";
+  let reads = 0;
+  let taken = false;
+  const contacts: string[] = [];
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
+  await page.route("**/api/**", (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/stores": return route.fulfill({ json: [{ id: 1, code: "hcmc", name_en: "Tori HCMC", name_vi: "Tori TP.HCM" }] });
+      case "/api/test-rides/bikes": return route.fulfill({ json: [{ variant_id: 7, sku: "DEFY-L", store_id: 1, name_en: "Giant Defy Advanced", name_vi: "Giant Defy Advanced", size: "L", finish: "Abyss Black with Gloss Finish" }] });
+      case "/api/workshop/availability":
+        reads++;
+        return route.fulfill({ json: { starts_at: taken ? [] : [slot], service_revision: 1 } });
+      case "/api/bookings/assessment-session": return route.fulfill({ status: 204 });
+      case "/api/bookings/test-rides":
+        contacts.push(route.request().postDataJSON().contact);
+        return route.fulfill(contacts.length === 1 ? { status: 422, json: { detail: [] } }
+          : { status: 409, json: { detail: { code: "workshop_unavailable" } } });
+      default: return route.fulfill({ status: 404 });
+    }
+  });
+  await page.goto("/test-ride?sku=DEFY-L");
+  await expect(page.locator("#test-ride-variant")).toHaveText("Giant Defy Advanced · Size L, Abyss Black with Gloss Finish");
+  const submit = page.getByRole("button", { name: "Confirm test ride" });
+  const time = page.getByRole("radio", { name: "8:00 AM" });
+  const contact = page.getByLabel(/^Phone number or email/);
+  await expect(submit).toBeEnabled();
+  const initialReads = reads;
+  await submit.click();
+  await expect(page.getByRole("alert")).toHaveText("Choose a test ride time");
+  await expect(time).toBeFocused();
+  await time.press("Space");
+  await submit.click();
+  await expect(page.getByRole("alert")).toHaveText("Enter a phone number or email");
+  await contact.fill("Tori fixture");
+  await submit.click();
+  await expect(page.getByRole("alert")).toHaveText("Check your phone number or email");
+  await expect(contact).toBeFocused();
+  await expect(time).toBeChecked();
+  expect(contacts).toEqual([]);
+  await contact.fill("rider@example.test");
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText("Check the phone number or email and the time");
+  await expect(page.getByRole("button", { name: "Refresh times" })).toHaveCount(0);
+  await expect(time).toBeChecked();
+  expect(reads).toBe(initialReads);
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText("This time is taken");
+  await expect(submit).toBeDisabled();
+  taken = true;
+  await page.getByRole("button", { name: "Refresh times" }).click();
+  await expect(time).toHaveCount(0);
+  await expect(contact).toHaveValue("rider@example.test");
+  expect(contacts).toEqual(["rider@example.test", "rider@example.test"]);
+  expect(reads).toBeGreaterThan(initialReads);
+});
+
+test("an inaccessible booking has the same safe exit as a missing booking", async ({ page, baseURL }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
+  await page.route("**/api/**", (route) => {
+    const name = new URL(route.request().url()).pathname.split("/").at(-1);
+    const status = name === "denied" ? 403 : name === "offline" ? 503 : 404;
+    return route.fulfill({ status, json: { detail: { code: "booking_not_found" } } });
+  });
+  for (const id of ["denied", "absent"]) {
+    await page.goto(`/workshop/bookings/${id}`);
+    await expect(page.getByRole("heading", { name: "Can’t open this booking" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Contact support" })).toHaveAttribute("href", "/support");
+    await expect(page.getByRole("link", { name: "Back to workshop" })).toHaveAttribute("href", "/workshop");
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  }
+  let recovered = false;
+  await page.route("**/api/bookings/offline", (route) => route.fulfill({ status: recovered ? 404 : 503 }));
+  await page.goto("/workshop/bookings/offline");
+  await expect(page.getByRole("alert")).toHaveText("Couldn’t load booking");
+  recovered = true;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Can’t open this booking" })).toBeVisible();
 });

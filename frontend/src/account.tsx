@@ -23,7 +23,7 @@ import { refundStatus } from "./refund-status";
 import { request, useAdminData } from "./staff-request";
 import { refreshShopSoundSession } from "./shop-sound";
 import { TradeIns } from "./trade-in";
-import { Loading, Nothing, WaitButton } from "./states";
+import { Loading, Nothing, PageHeader, WaitButton } from "./states";
 import { optionText } from "./variant-choices";
 import { day } from "./warranty";
 import "./account.css";
@@ -179,12 +179,20 @@ function SignupSent({ locale, email, change }: { locale: Locale; email: string; 
   </>;
 }
 
+function rideReturn(id: unknown) {
+  return typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+    ? `/rides?ride=${id}`
+    : undefined;
+}
+
 function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   const { invalidate } = useCart();
   const { forget } = useChat();
   const copy = labels[locale];
   const navigate = useNavigate();
   const location = useLocation();
+  const fromTradeIn = mode === "login" && location.state?.fromTradeIn === true;
+  const tradeInHeading = locale === "vi" ? "Đăng nhập để thu cũ đổi mới" : "Sign in to trade in your bike";
   const [token, setToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token"));
   const [notice, setNotice] = useState<"requested" | "changed" | "cleared" | null>(null);
   const [sentTo, setSentTo] = useState<string>();
@@ -246,15 +254,17 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
         refreshShopSoundSession();
         forget(false); // The tab may still show the talk of somebody before them.
         invalidate();
-        const { next, ...rest } = location.state ?? {};
+        const { next, rideId, ...rest } = location.state ?? {};
+        const toRide = rideReturn(rideId);
         // The way back to the staff chat keeps what the visitor wanted to send.
         if (next === "/support") navigate(next, { replace: true, state: rest });
+        else if (toRide && result.role === "customer") navigate(toRide, { replace: true });
         // And back to the product or list where a heart was pressed.
         else if (next === "/account/security" || next === "/checkout" || /^\/(bikes|gear|riding-gear|parts-tools|search|favourites)([/?]|$)/.test(next)) navigate(next, { replace: true });
         else {
           // Signed in already: the account page reports it if this request fails.
           const role = await api<{ role: string }>("/me").then((user) => user.role, () => "customer");
-          navigate(role === "customer" ? "/account" : "/admin", { replace: true });
+          navigate(role === "customer" ? fromTradeIn ? "/account/trade-in" : "/account" : "/admin", { replace: true });
         }
       } else if (mode === "reset") {
         await pendingTwoStepSignOut();
@@ -277,7 +287,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
       }
     } catch (error) {
       // The same words for an unknown address and a wrong password.
-      setFailed(mode !== "login" ? refused(error) : error === 401 ? "wrongLogin" : "failedLogin");
+      setFailed(mode !== "login" ? refused(error) : fromTradeIn && error === 429 ? "tooMany" : error === 401 ? "wrongLogin" : "failedLogin");
     } finally {
       setBusy(false);
     }
@@ -296,8 +306,12 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     }
   }
 
-  return <section className="account-panel" aria-labelledby="account-title">
-    <h1 id="account-title">{copy[mode]}</h1>
+  return <section className={fromTradeIn ? "trade-in-login" : "account-panel"} aria-label={fromTradeIn ? tradeInHeading : undefined} aria-labelledby={fromTradeIn ? undefined : "account-title"}>
+    {fromTradeIn ? <div className="trade-in-login-intro">
+      <PageHeader title={tradeInHeading} description={locale === "vi" ? "Gửi mô tả và 1–3 ảnh để cửa hàng xem xét." : "Send a description and 1–3 photos for review."} />
+      <p>{locale === "vi" ? "Dùng khoản thu cũ để trừ vào giá xe mới khi nhận tại cửa hàng." : "Use your trade-in credit toward a new bike you pick up at the store."}</p>
+    </div> : <h1 id="account-title">{copy[mode]}</h1>}
+    <div className={fromTradeIn ? "account-panel" : undefined} style={fromTradeIn ? undefined : { display: "contents" }}>
     {mode === "login" && location.state?.reason === "recent_sign_in_required" && <p role="status">{locale === "vi" ? "Để tải dữ liệu hoặc xóa tài khoản, bạn cần đăng nhập lại bằng mật khẩu. Sau đó bạn sẽ quay về trang bảo mật. Nếu bạn đăng nhập bằng Google hoặc Facebook, hãy đặt mật khẩu ở trang bảo mật trước." : "To download your data or delete your account, sign in again with your password. You will then return to the security page. If you sign in with Google or Facebook, set a password on the security page first."}</p>}
     {mode === "login" && location.state?.reason === "two_step_setup" && <p role="status">{locale === "vi" ? "Hãy đăng nhập lại bằng mật khẩu để thiết lập xác minh hai bước. Nếu chưa có mật khẩu, hãy đặt mật khẩu ở trang bảo mật trước." : "Sign in again with your password to set up two-step verification. If you do not have a password yet, set one on the security page first."}</p>}
     {mode === "claim" && claimSignedIn === false && <p>{token ? copy.claimHelp : copy.claimFirst} <Link target="_blank" rel="noreferrer" to="/account/login">{copy.login}</Link></p>}
@@ -315,7 +329,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
       {(passwordProof || mode === "login") && <label>{copy[passwordProof ? "newPassword" : "password"]}
         <Input type="password" name="password" autoComplete={passwordProof ? "new-password" : "current-password"} aria-describedby={passwordProof ? "password-rule" : undefined} required minLength={passwordProof ? 12 : 1} maxLength={256} />
       </label>}
-      <WaitButton type="submit" busy={busy}>{token && mode === "claim" ? copy.confirm : token && mode === "order-access" ? copy.open : mode === "login" ? copy.login : passwordProof ? copy.next : copy.send}</WaitButton>
+      <WaitButton type="submit" busy={busy}>{token && mode === "claim" ? copy.confirm : token && mode === "order-access" ? copy.open : mode === "login" ? fromTradeIn ? busy ? (locale === "vi" ? "Đang đăng nhập…" : "Signing in…") : (locale === "vi" ? "Đăng nhập và tiếp tục" : "Sign in and continue") : copy.login : passwordProof ? copy.next : copy.send}</WaitButton>
     </form>}
     {mode === "login" && providers.length > 0 && <div className="social-login">
       <p className="social-login-heading">{copy.socialHeading}</p>
@@ -330,8 +344,10 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     </div>}
     {mode === "order-access" && !token && <WaitButton type="button" variant="outline" busy={busy} onClick={() => void revoke()}>{copy.clear}</WaitButton>}
     <nav aria-label={copy.account}>
-      {(["login", "signup", "forgot", "order-access"] as const).filter((item) => item !== mode && !(mode === "claim" && item === "login")).map((item) => <Link key={item} to={`/account/${item}`}>{copy[item]}</Link>)}
+      {(["login", "signup", "forgot", "order-access"] as const).filter((item) => item !== mode && !(mode === "claim" && item === "login") && !(fromTradeIn && item === "order-access")).map((item) => <Link key={item} to={`/account/${item}`}>{copy[item]}</Link>)}
+      {fromTradeIn && <Link to="/terms">{locale === "vi" ? "Điều khoản" : "Terms"}</Link>}
     </nav>
+    </div>
   </section>;
 }
 
@@ -558,7 +574,7 @@ function AccountHome({ locale }: { locale: Locale }) {
         {orderName(order, locale) !== orderCode(order.order_id) && <span>{copy.order}: {orderCode(order.order_id)}</span>}
         <CardHold locale={locale} path={`/orders/${order.order_id}`} revision={order.revision} until={order.card_hold_until} reload={async () => setOrders(await api<AccountOrder[]>("/me/orders"))} />
       </li>)}
-    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><AccountTestRides locale={locale} /><StockAlertList locale={locale} /><RewardWallet offers={offers.offers} locale={locale} /><TradeIns locale={locale} /></>}
+    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><AccountTestRides locale={locale} /><StockAlertList locale={locale} /><RewardWallet offers={offers.offers} locale={locale} /><TradeIns locale={locale} focusHeading={pathname === "/account/trade-in"} /></>}
   </section>;
 }
 
@@ -621,12 +637,15 @@ function AccountTwoStep({ locale }: { locale: Locale }) {
   const { invalidate } = useCart();
   return <div className="account-panel"><TwoStepPrompt locale={locale}
     onBack={() => navigate("/account/login", { replace: true, state: location.state })}
-    onVerified={() => {
+    onVerified={(profile) => {
       refreshShopSoundSession();
       forget(false);
       invalidate();
-      const { next, ...rest } = location.state ?? {};
-      if (next === "/support") navigate(next, { replace: true, state: rest });
+      const { next, rideId, ...rest } = location.state ?? {};
+      const toRide = rideReturn(rideId);
+      if (rest.fromTradeIn === true) navigate(profile.role === "customer" ? "/account/trade-in" : "/admin", { replace: true });
+      else if (next === "/support") navigate(next, { replace: true, state: rest });
+      else if (toRide && profile.role === "customer") navigate(toRide, { replace: true });
       else if (next === "/account" || next === "/account/security" || next === "/checkout" || /^\/(bikes|gear|riding-gear|parts-tools|search|favourites)([/?]|$)/.test(next)) navigate(next, { replace: true });
       else navigate(new URLSearchParams(location.search).get("next") === "checkout" ? "/checkout" : "/admin", { replace: true });
     }} /></div>;

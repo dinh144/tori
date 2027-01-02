@@ -390,3 +390,36 @@ test("a signed-out claim request still requires sign-in", async ({ page }) => {
   await page.getByRole("button", { name: "Send email" }).click();
   expect((await refused).status()).toBe(401);
 });
+
+test("trade-in sign-in keeps its intent across a refused password", async ({ page, baseURL }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  let signedIn = false;
+  let attempts = 0;
+  await page.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
+  await page.route("**/api/**", (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/me": return signedIn ? route.fulfill({ json: { role: "customer", email: "rider@example.test" } }) : route.fulfill({ status: 401 });
+      case "/api/auth/login":
+        if (++attempts === 1) return route.fulfill({ status: 401 });
+        signedIn = true;
+        return route.fulfill({ json: { role: "customer", email: "rider@example.test" } });
+      case "/api/me/orders": case "/api/me/trade-ins": case "/api/auth/providers": return route.fulfill({ json: [] });
+      default: return route.fulfill({ status: 404 });
+    }
+  });
+  await page.goto("/account/trade-in");
+  const signIn = page.getByRole("heading", { name: "Sign in to trade in your bike" });
+  await expect(signIn).toBeVisible();
+  await expect(page.locator('a[href="/account/order-access"]')).toHaveCount(0);
+  await page.locator('input[name="email"]').fill("rider@example.test");
+  await page.locator('input[name="password"]').fill("incorrect");
+  const submit = page.getByRole("button", { name: "Sign in and continue" });
+  await submit.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(signIn).toBeVisible();
+  await expect(page).toHaveURL(/\/account\/login$/);
+  await page.locator('input[name="password"]').fill("correct");
+  await submit.click();
+  await expect(page).toHaveURL(/\/account\/trade-in$/);
+  await expect(page.getByRole("heading", { name: "Trade in your bike" })).toBeFocused();
+});

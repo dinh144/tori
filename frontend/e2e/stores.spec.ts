@@ -10,20 +10,38 @@ for (const colorScheme of ["light", "dark"] as const) for (const locale of ["vi"
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const vi = locale === "vi";
     await page.goto("/stores");
-    if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+    if (!vi) {
+      const menu = page.getByRole("button", { name: "Mở menu" });
+      if (await menu.isVisible()) await menu.click();
+      await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+      const englishMenu = page.getByRole("button", { name: "Open menu", expanded: true });
+      if (await englishMenu.isVisible()) await englishMenu.click();
+    }
     await expect(page.getByText(vi ? "Đây là cửa hàng mô phỏng cho đồ án môn học, các địa điểm chỉ mang tính gần đúng." : "This is a simulated shop for coursework, and the places are approximate.")).toBeVisible();
+    const cities = page.getByRole("group", { name: vi ? "Chọn cửa hàng" : "Choose a store" });
+    await expect(cities.getByRole("button")).toHaveCount(2);
+    await expect(page.locator("#store-details article")).toHaveCount(1);
+    expect(await page.getByRole("searchbox").evaluate((input) => !!(input.compareDocumentPosition(document.getElementById("store-details")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     for (const [name, code, area] of vi
       ? [["Thành phố Hồ Chí Minh", "hcmc", "Phường Bến Thành"], ["Hà Nội", "hanoi", "Phường Hoàn Kiếm"]]
       : [["Ho Chi Minh City", "hcmc", "Phường Bến Thành"], ["Hanoi", "hanoi", "Phường Hoàn Kiếm"]]) {
+      const city = cities.getByRole("button", { name: new RegExp(name) });
+      await city.press("Enter");
+      await expect(city).toHaveAttribute("aria-pressed", "true");
       const store = card(page, name);
       await expect(store).toContainText(area);
+      await expect(store.getByRole("definition")).toHaveCount(0);
+      await store.getByText(vi ? "Xem giờ cả tuần" : "View weekly hours", { exact: true }).press("Enter");
       await expect(store.getByRole("definition")).toHaveCount(7);
       await expect(store.getByRole("definition").nth(1)).toHaveText("08:00–17:00");
       for (const [link, href] of [
         [vi ? "Đặt lịch thử xe" : "Book a test ride", `/test-ride?store=${code}`], [vi ? "Đặt lịch xưởng" : "Workshop appointments", "/workshop"],
-        [vi ? /^Nhận đơn hàng/ : /^Collect an order/, "/checkout"], [vi ? /^Thu cũ đổi mới/ : /^Trade in your bike/, "/account"],
-        [vi ? "Xe đạp" : "Bikes", `/bikes?store=${code}`], [vi ? "Trò chuyện với nhân viên" : "Chat with staff", "/support"],
+        [vi ? "Xe đạp" : "Bikes", `/bikes?store=${code}`],
       ] as const) await expect(store.getByRole("link", { name: link })).toHaveAttribute("href", href);
+    }
+    const shared = page.getByRole("main");
+    for (const [name, href] of [[vi ? /^Nhận đơn hàng/ : /^Collect an order/, "/checkout"], [vi ? /^Thu cũ đổi mới/ : /^Trade in your bike/, "/account"], [vi ? "Trò chuyện với nhân viên" : "Chat with staff", "/support"]] as const) {
+      await expect(shared.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
     }
     // Nothing of the stock is listed before somebody asks.
     await expect(page.getByRole("table")).toHaveCount(0);
@@ -47,8 +65,9 @@ test("the home page opens the store that was chosen there first", async ({ page 
     await page.getByRole("link", { name: `${city} Thử xe và nhận xe` }).click();
     await expect(page.getByRole("article").first()).toHaveAccessibleName(store);
   }
+  await page.getByRole("button", { name: /^Hà Nội/ }).click();
   await card(page, "Hà Nội").getByRole("link", { name: "Đặt lịch xưởng" }).click();
-  await expect(page.getByRole("heading", { name: "Xưởng xe", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Đặt lịch xưởng", exact: true })).toBeVisible();
 });
 
 test("a store says that it is closed today and when it opens again", async ({ page }) => {
@@ -59,8 +78,12 @@ test("a store says that it is closed today and when it opens again", async ({ pa
     await route.fulfill({ json: stores });
   });
   await page.goto("/stores");
+  const city = page.getByRole("button", { name: /^Hà Nội/ });
+  await expect(city).toContainText(/Đang đóng cửa, mở lại 09:00/);
+  await city.click();
+  await card(page, "Hà Nội").getByText("Xem giờ cả tuần").click();
   await expect(card(page, "Hà Nội").getByRole("definition")).toHaveText(["Đóng cửa", "Chưa có lịch", "09:00–12:00"]);
-  await expect(card(page, "Hà Nội")).toContainText(/Đang đóng cửa, mở lại 09:00/);
+  await expect(card(page, "Hà Nội")).toContainText("Hôm nay Đóng cửa");
 });
 
 test("finds a bike by name and size, in words for each store", async ({ page }) => {
@@ -71,7 +94,7 @@ test("finds a bike by name and size, in words for each store", async ({ page }) 
   });
   await page.goto("/stores");
   await page.getByRole("searchbox", { name: "Tên xe hoặc phụ kiện" }).fill("talon 1");
-  await page.getByRole("button", { name: "Tìm", exact: true }).click();
+  await page.getByRole("button", { name: "Kiểm tra tồn kho", exact: true }).click();
   const rows = answers(page, "Giant Talon 1");
   await expect(rows.nth(2)).toBeVisible();
   await page.getByRole("combobox", { name: "Cỡ" }).selectOption({ index: 1 });
@@ -81,7 +104,7 @@ test("finds a bike by name and size, in words for each store", async ({ page }) 
   await expect(page).toHaveURL(/q=talon\+1&size=/);
   await page.getByRole("searchbox").fill("khong co mon nay");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Không có sản phẩm nào khớp.")).toBeVisible();
+  await expect(page.getByText("Không có sản phẩm phù hợp")).toBeVisible();
 });
 
 test("a product link asks for one version, drops an unconfirmed answer and recovers", async ({ page }) => {
@@ -91,14 +114,16 @@ test("a product link asks for one version, drops an unconfirmed answer and recov
   await expect(rows).toHaveCount(2);
   await expect(page.locator("main")).not.toContainText("TORI-");
   await page.route("**/api/stock/search?*", (route) => route.abort());
-  await expect(page.getByRole("status")).toContainText("Tồn kho chưa xác nhận", { timeout: 15_000 });
+  await expect(page.getByRole("alert")).toContainText("Chưa xác nhận được tồn kho", { timeout: 15_000 });
   await expect(rows).toHaveCount(0);
   await page.unroute("**/api/stock/search?*");
-  await expect(rows).toHaveCount(2, { timeout: 15_000 });
+  await page.getByRole("button", { name: "Thử lại", exact: true }).click();
+  await expect(rows).toHaveCount(2);
 });
 
 test("the map opens on request at the approximate place", async ({ page }, info) => {
   await page.goto("/stores");
+  await page.getByRole("button", { name: /^Hà Nội/ }).click();
   const store = card(page, "Hà Nội");
   await expect(store.locator(".trip-map")).toHaveCount(0);
   await store.getByRole("button", { name: "Xem bản đồ" }).click();

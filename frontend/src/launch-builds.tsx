@@ -251,7 +251,7 @@ export function LaunchBuilds({ locale }: { locale: Locale }) {
     {error ? <p role="alert" className="catalogue">{vi ? "Không tải được xe của khách." : "Could not load the customer builds."}</p>
       : !data ? <Loading locale={locale}><CardShapes count={3} /></Loading>
       : !data.length ? <EmptySection section="builds" locale={locale} />
-      : <ul className="catalogue cards" aria-label={vi ? "Xe của khách" : "Customer builds"}>{data.map((build) => <li className="card bike-card" key={build.id}><BuildBody build={build} locale={locale} /><BuildTalk build={build} locale={locale} /></li>)}</ul>}
+      : <ul className="catalogue cards launch-cards" aria-label={vi ? "Xe của khách" : "Customer builds"}>{data.map((build) => <li className="card bike-card" key={build.id}><BuildBody build={build} locale={locale} /><BuildTalk build={build} locale={locale} /></li>)}</ul>}
     <MyBuilds locale={locale} changed={() => setAsked((count) => count + 1)} />
   </>;
 }

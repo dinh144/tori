@@ -1,8 +1,7 @@
 .workshop-page { max-inline-size: 70rem; margin-inline: auto; display: grid; gap: 1.25rem; }
 .workshop-page h1, .workshop-page h2, .workshop-page h3, .workshop-page p { margin-block: 0; }
-.workshop-page h1 { font-size: clamp(2rem, 5vw, 4rem); letter-spacing: -.05em; }
+.workshop-page > h1 { font-size: clamp(2rem, 5vw, 4rem); letter-spacing: -.05em; }
 .workshop-page section { display: grid; gap: .75rem; }
-.workshop-services { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .875rem; }
 .workshop-panel { overflow-wrap: anywhere; display: grid; align-content: start; justify-items: start; gap: .85rem; padding: clamp(.85rem, 3vw, 1.5rem); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .workshop-kicker { font-size: .8rem; color: var(--muted); font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
 .workshop-fields, .workshop-actions { display: flex; flex-wrap: wrap; gap: .8rem; inline-size: 100%; }
@@ -11,10 +10,79 @@
 .workshop-page button { max-inline-size: 100%; white-space: normal; }
 .workshop-page table { inline-size: 100%; text-align: start; border-collapse: collapse; }
 .workshop-page td, .workshop-page th { padding: .4rem; border-bottom: 1px solid var(--line); text-align: start; }
-/* As tall as a service with its text and button. */
-.workshop-shape { min-height: 16.4rem; }
-@media (max-width: 700px) { .workshop-shape { min-height: 11.8rem; } }
-.workshop-shape > * { margin-block: 0; }
 /* The page has its own gutters. */
 .workshop-page > .product-facts { width: 100%; max-width: none; margin-inline: 0; padding-inline: 0; }
 .workshop-page > .product-facts p + p { margin-top: 1rem; }
+
+.workshop-catalogue { max-inline-size: 75rem; gap: 1.5rem; }
+.workshop-booking-layout, .workshop-service-column, .workshop-service-list { display: grid; gap: 1rem; align-content: start; min-inline-size: 0; }
+.workshop-catalogue h2 { font-size: clamp(1.375rem, 2vw, 1.5rem); line-height: 1.25; }
+.workshop-safety { max-inline-size: 68ch; padding-inline-start: 1rem; border-inline-start: .1875rem solid var(--inverse); }
+.workshop-service-list:has(.workshop-service) { gap: .5rem; }
+.workshop-service-choice {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem;
+  width: 100%; min-height: 3rem; padding: .75rem 1rem; text-align: start; font: inherit;
+  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  cursor: pointer; overflow-wrap: anywhere;
+}
+.workshop-service-copy { display: grid; gap: .25rem; }
+.workshop-service-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; }
+.workshop-service-choice:hover { border-color: var(--border); }
+.workshop-catalogue .workshop-service-choice:active,
+.workshop-catalogue .workshop-service-choice[aria-pressed="true"] { color: var(--on-inverse); background: var(--inverse); border-color: var(--inverse); }
+.workshop-service-choice:focus-visible { outline: 2px solid var(--inverse); outline-offset: 2px; }
+.workshop-service-choice:disabled { cursor: default; }
+.workshop-service-choice strong { font-size: 1.125rem; }
+.workshop-service-facts { color: var(--muted); font-variant-numeric: tabular-nums; }
+.workshop-service:first-of-type .workshop-service-facts { color: inherit; }
+.workshop-service-choice:is(:active, [aria-pressed="true"]) .workshop-service-facts { color: inherit; }
+.workshop-helper { padding-block: .25rem; }
+.workshop-helper summary { min-height: 3rem; padding-block: .75rem; cursor: pointer; font-weight: 650; }
+.workshop-helper .workshop-form { padding: 1rem; }
+.workshop-catalogue .workshop-appointment { align-content: start; padding: 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.workshop-appointment > .workshop-form { border: 0; padding: 0; border-radius: 0; }
+.workshop-appointment .workshop-fields label { flex: 1 1 10rem; }
+.workshop-appointment .workshop-fields label:has(input:not([type="date"])) { flex-basis: 100%; }
+@media (min-width: 64rem) {
+  .workshop-booking-layout { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 1.5rem; }
+  .workshop-change-service { display: none; }
+  .workshop-catalogue .workshop-appointment { padding: 1.5rem; }
+}
+@media (width < 64rem) {
+  .workshop-service-list[data-selected] .workshop-service { display: none; }
+}
+.workshop-catalogue .page-header { margin-block-end: 0; }
+.workshop-catalogue .workshop-appointment > h2 { justify-self: start; }
+
+.test-ride-page { max-inline-size: 75rem; }
+.test-ride-page .page-header { margin-block-end: 0; }
+.test-ride-layout, .test-ride-bike { display: grid; gap: 1rem; min-inline-size: 0; align-content: start; }
+.test-ride-bike select, .test-ride-bike [data-slot="native-select-wrapper"] { width: 100%; min-width: 0; }
+.test-ride-bike > label { display: grid; gap: .375rem; min-inline-size: 0; }
+#test-ride-variant { border-inline-start: .1875rem solid var(--inverse); padding-inline-start: .75rem; overflow-wrap: anywhere; font-weight: 650; }
+.test-ride-layout > .workshop-form { padding: 1rem; }
+.test-ride-layout .workshop-fields { display: grid; gap: 1rem; }
+.test-ride-layout .workshop-fields > label { justify-items: start; }
+.test-ride-layout fieldset { min-inline-size: 0; display: grid; gap: .5rem; }
+.test-ride-layout legend { margin-block-end: .375rem; }
+.test-ride-times { display: flex; flex-wrap: wrap; gap: .5rem; }
+.test-ride-times label { position: relative; cursor: pointer; }
+.test-ride-times input { opacity: 0; position: absolute; }
+.test-ride-times span { display: grid; place-items: center; min-block-size: 3rem; padding: .375rem .875rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.test-ride-times input:checked + span { background: var(--inverse); color: var(--on-inverse); }
+.test-ride-times input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 2px; }
+.test-ride-date, #test-ride-contact-help, .test-ride-routes p { color: var(--muted); font-size: .875rem; }
+.test-ride-routes { display: grid; gap: .375rem; }
+.workshop-contact { display: grid; gap: .375rem; min-inline-size: 0; }
+@media (min-width: 64rem) {
+  .test-ride-layout { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem; }
+  .test-ride-layout > .workshop-form { padding: 1.5rem; }
+  .test-ride-routes { grid-column: 2; }
+}
+
+.booking-recovery { max-inline-size: 32.5rem; }
+.booking-recovery .page-header { margin-block-end: 0; }
+.booking-recovery .workshop-actions { align-items: center; }
+.test-ride-layout fieldset { border: 0; padding: 0; margin: 0; }
+.test-ride-times input { inset: 0; inline-size: 100%; block-size: 100%; margin: 0; cursor: pointer; }
+.booking-recovery .workshop-actions { flex-direction: column; align-items: flex-start; }

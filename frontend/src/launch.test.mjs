@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { runnerImport } from "vite";
+import { MemoryRouter } from "react-router";
+import { EmptySection } from "./launch-empty";
 
-test("explains an empty section instead of leaving it blank", async () => {
-  // The same "@/" paths as in vite.config.ts, which this import does not read.
-  const { module } = await runnerImport("./src/launch-empty.tsx", { resolve: { tsconfigPaths: true } });
-  for (const [section, explanation] of [["products", /Chưa có sản phẩm nào/], ["builds", /Chưa có xe nào/]]) {
-    const html = renderToStaticMarkup(createElement(module.EmptySection, { section, locale: "vi" }));
+test("explains an empty section and offers the next step", () => {
+  for (const [section, explanation, destination] of [
+    ["products", /Chưa có sản phẩm để bình chọn/, "/launch?section=builds"],
+    ["builds", /Chưa có xe được duyệt/, "/bench"],
+  ]) {
+    const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(EmptySection, { section, locale: "vi" })));
     assert.match(html, explanation);
+    assert.ok(html.includes(`href="${destination}"`));
   }
 });

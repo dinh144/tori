@@ -10,7 +10,7 @@ import { FaultPhotos } from "./fault-photos";
 import type { PhotoPicker } from "./photo-picker";
 import { maxPhotos, PhotoFailed, photoReason, uploadAgain, uploadPhotos, usePhotos } from "./photo-upload";
 import { DraftButton } from "./staff-draft";
-import { Loading, Nothing, useNavCount, WaitButton } from "./states";
+import { ErrorState, Loading, Nothing, PageHeader, Rows, useNavCount, WaitButton } from "./states";
 import "./support.css";
 
 type Thread = { id: string; created_at: string; assigned: boolean; closed: boolean; position: number | null; customer_name?: string | null; order_id?: string | null; newest_order?: boolean; preview?: string | null };
@@ -29,8 +29,9 @@ async function request<T>(path: string, data?: unknown, signal?: AbortSignal): P
 }
 
 export function Support({ locale }: { locale: Locale }) {
-  const { state } = useLocation();
+  const { pathname, state } = useLocation();
   const vi = locale === "vi";
+  const desk = pathname === "/admin/support";
   const [inbox, setInbox] = useState<Inbox>();
   const [selected, select] = useState(() => typeof state?.threadId === "string" ? state.threadId : "");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -105,6 +106,7 @@ export function Support({ locale }: { locale: Locale }) {
         if (signal.aborted) return;
         if (error === 401 || error === 403) {
           setSignedOut(true);
+          setOffline(false);
           setInbox(undefined);
           choose("");
           return;
@@ -189,18 +191,25 @@ export function Support({ locale }: { locale: Locale }) {
   }
 
   return <section className="support">
-    <h1>{vi ? "Hỗ trợ trực tuyến" : "Live support"}</h1>
-    {signedOut && <div className="support-room"><div className="support-intro"><BirdMark />
-      <h2>{vi ? "Trò chuyện với nhân viên cần đăng nhập" : "Chatting with staff needs a sign-in"}</h2>
-      <p>{vi ? "Đăng nhập, hoặc mở đơn hàng bạn đã đặt không cần tài khoản rồi quay lại trang này." : "Sign in, or open an order you placed without an account and come back to this page."}</p>
-      <div className="support-ways">
-        <Button render={<Link to="/account/login" state={{ next: "/support", threadId: state?.threadId, shoppingChat: state?.shoppingChat }} />}>{vi ? "Đăng nhập để trò chuyện" : "Sign in to chat"}</Button>
-        <Button variant="outline" render={<Link to="/account/order-access" />}>{vi ? "Mở đơn hàng đã đặt" : "Open your guest order"}</Button>
+    {desk ? <h1>{vi ? "Hỗ trợ trực tuyến" : "Live support"}</h1> : <PageHeader title={vi ? "Trò chuyện với nhân viên" : "Chat with staff"} />}
+    {signedOut && <>
+      <div className="support-access">
+        <div className="support-member"><Button render={<Link to="/account/login" state={{ next: "/support", threadId: state?.threadId, shoppingChat: state?.shoppingChat }} />}>{vi ? "Đăng nhập để trò chuyện" : "Sign in to chat"}</Button></div>
+        <section className="support-guest" aria-labelledby="support-guest-heading">
+          <h2 id="support-guest-heading">{vi ? "Mua không cần tài khoản?" : "Checked out as a guest?"}</h2>
+          <p>{vi ? "Mở đơn hàng đã đặt rồi quay lại trang này để trò chuyện." : "Open the order you placed, then come back to this page to chat."}</p>
+          <Button variant="outline" render={<Link to="/account/order-access" />}>{vi ? "Mở đơn hàng" : "Open guest order"}</Button>
+        </section>
       </div>
-      <p>{vi ? "Không cần tài khoản: " : "No account needed: "}<Link className="link" to="/test-ride">{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Link> · <Link className="link" to="/workshop">{vi ? "Đánh giá sửa chữa miễn phí" : "Free repair assessment"}</Link></p>
-    </div></div>}
-    {offline && <p role="status" className="notice" data-tone="info">{vi ? "Đang kết nối lại…" : "Reconnecting…"}</p>}
-    {!inbox && !signedOut && !offline && <Loading locale={locale} />}
+      <section className="support-bookings" aria-labelledby="support-bookings-heading">
+        <h2 id="support-bookings-heading">{vi ? "Đặt lịch không cần tài khoản" : "Book without an account"}</h2>
+        <ul><li><Link className="link" to="/test-ride">{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Link></li>
+          <li><Link className="link" to="/workshop">{vi ? "Đánh giá sửa chữa miễn phí" : "Free repair assessment"}</Link></li></ul>
+      </section>
+    </>}
+    {offline && (desk ? <p role="status" className="notice" data-tone="info">{vi ? "Đang kết nối lại…" : "Reconnecting…"}</p>
+      : <ErrorState title={vi ? "Không tải được tin nhắn" : "Couldn’t load messages"} action={<Button variant="outline" onClick={() => update((value) => value + 1)}>{vi ? "Thử lại" : "Try again"}</Button>} />)}
+    {!inbox && !signedOut && !offline && <><p role="status">{vi ? "Đang tải cuộc trò chuyện…" : "Loading conversation…"}</p><Rows count={4} /></>}
     {inbox && <>
       <p className="support-hours" role="status">
         {inbox.open ? (vi ? "Trong giờ hỗ trợ" : "Within support hours") : inbox.next_open
@@ -227,7 +236,7 @@ export function Support({ locale }: { locale: Locale }) {
               : <WaitButton variant="outline" busy={busy} onClick={() => act("close")}>{vi ? "Kết thúc" : "End chat"}</WaitButton>)}
             {operator && thread.assigned && !thread.closed && <WaitButton variant="outline" busy={busy} onClick={() => act("release")}>{vi ? "Trả về hàng chờ" : "Return to queue"}</WaitButton>}
           </div> : <div className="support-intro"><BirdMark />
-            <h2>{operator ? (vi ? "Chọn yêu cầu để hỗ trợ" : "Choose a request") : vi ? "Bạn cần Tori giúp gì?" : "How can Tori help?"}</h2>
+            <h2>{operator ? (vi ? "Chọn yêu cầu để hỗ trợ" : "Choose a request") : vi ? "Bạn cần giúp gì?" : "How can we help?"}</h2>
             {inbox.order_id && <p>{vi ? "Đơn hàng " : "Order "}{orderCode(inbox.order_id)}</p>}
             {!operator && <p>{vi ? "Gửi câu hỏi để vào hàng chờ. Không gửi mật khẩu hay thông tin thẻ." : "Send a question to join the queue. Keep passwords and card details private."}</p>}
           </div>}

@@ -1,5 +1,13 @@
 .support { max-width: 66rem; margin: auto; overflow-wrap: anywhere; }
-.support h1 { font-size: clamp(2rem, 5vw, 3.75rem); margin-bottom: .5rem; }
+.support > h1 { font-size: clamp(2rem, 5vw, 3.75rem); margin-bottom: .5rem; }
+.support-access { display: grid; align-items: start; justify-items: start; gap: 1rem; }
+.support-guest { width: 100%; display: grid; justify-items: start; gap: .75rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.support-guest h2, .support-guest p, .support-bookings h2 { margin: 0; }
+.support-guest h2, .support-bookings h2 { font-size: clamp(1.25rem, 2vw, 1.5rem); line-height: 1.25; }
+.support-access [data-slot=button] { max-inline-size: 100%; white-space: normal; text-align: start; }
+.support-bookings { display: grid; gap: .75rem; margin-block-start: 1.5rem; padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
+.support-bookings ul { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; list-style: none; margin: 0; padding: 0; }
+.support-bookings a { display: inline-flex; align-items: center; min-block-size: 3rem; }
 .support-hours, .support-intro p, .support-shift span { color: var(--muted); }
 .support-layout { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.6fr); gap: 1rem; margin-top: 2rem; }
 .support-layout aside { display: flex; flex-direction: column; gap: .6rem; max-height: 62vh; overflow: auto; padding: .3rem; }
@@ -17,7 +25,6 @@
 .support-intro { margin: auto; text-align: center; max-width: 26rem; }
 .support-intro .bird-mark { color: var(--inverse); width: 4rem; height: 4rem; margin: 1rem auto; }
 .support-intro h2 { font-size: 1.45rem; margin-block: 1rem; }
-.support-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; margin-block: 1.25rem; }
 .support-log { flex: 1; overflow: auto; max-height: 45vh; }
 .support-log article { width: fit-content; max-width: 88%; background: var(--surface); padding: .7rem 1rem; border-radius: var(--radius); margin-bottom: .65rem; white-space: pre-wrap; }
 .support-log [data-own=true] { background: var(--inverse); color: var(--on-inverse); margin-left: auto; }
@@ -36,6 +43,10 @@
   .support-layout { grid-template-columns: minmax(0, 1fr); margin-top: 1rem; }
   .support-layout aside { max-height: 10rem; }
   .support-shift strong { min-width: 65%; }
+}
+@media (min-width: 64rem) {
+  .support-access { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; align-items: center; }
+  .support-member { width: 100%; min-width: 0; display: grid; place-items: center; align-self: stretch; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 }
 /* The small photos are their whole button. */
 .support-log button { padding: 0; }
