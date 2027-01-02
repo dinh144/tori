@@ -64,6 +64,31 @@ for (const [colorScheme, locale] of [["light", "vi"], ["dark", "en"]] as const) 
   });
 }
 
+test("a direct cart visit keeps an add-on photo inside its thumbnail", async ({ page }) => {
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "thumbnail-fixture", revision: 1, services: [], usd_rate: null,
+    lines: [{ sku: "TORI-WAHOO-RPM-CADENCE-SENSOR-1", product_slug: "wahoo-rpm-cadence-sensor",
+      name_en: "Wahoo RPM Cadence Sensor", quantity: 1, unit_vnd: 1100000, options: {},
+      stock: [{ store_id: 1, available: 1 }] }],
+  } }));
+  await page.route("**/api/cart/addons?*", (route) => route.fulfill({ json: mine.gear.slice(1) }));
+  await page.goto("/cart");
+
+  const thumbnail = page.locator(".cart-addons .cart-photo").first();
+  const photo = thumbnail.locator("img");
+  await photo.scrollIntoViewIfNeeded();
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(thumbnail).toHaveCSS("width", "80px");
+  await expect(thumbnail).toHaveCSS("height", "80px");
+  const frame = (await thumbnail.boundingBox())!;
+  const image = (await photo.boundingBox())!;
+  expect(image.x).toBeGreaterThanOrEqual(frame.x);
+  expect(image.y).toBeGreaterThanOrEqual(frame.y);
+  expect(image.x + image.width).toBeLessThanOrEqual(frame.x + frame.width);
+  expect(image.y + image.height).toBeLessThanOrEqual(frame.y + frame.height);
+});
+
 test("late add-ons do not move the total or the way to pay", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/gear/fizik-kudo-mips");

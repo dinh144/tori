@@ -29,6 +29,7 @@ import { OrderRepair, type RepairFacts } from "./order-repair";
 import { ReceivedBike, refusals, StaffCash } from "./staff-cash";
 import { BikePhotos } from "./trade-in";
 import { NoNamesHint } from "./no-names-hint";
+import "./bike-item.css";
 
 type Summary = { id: string; state: string; cancelled?: boolean; payment_reviews: string[]; demo?: boolean };
 type Row = Summary & { customer_name?: string | null; placed_at?: string | null; currency: Currency; total_minor?: number | null;

@@ -49,7 +49,7 @@ export function PreOwnedPage({ locale, currency }: Display) {
     <Link className="link" to="/account/trade-in">{vi ? "Thu cũ đổi mới" : "Trade in your bike"}</Link>
   </div>;
 
-  return <section className="pre-owned-page" aria-label={vi ? "Xe cũ đã kiểm tra" : "Inspected pre-owned bikes"}>
+  return <section className="pre-owned-page" data-empty={visible?.length === 0 || undefined} aria-label={vi ? "Xe cũ đã kiểm tra" : "Inspected pre-owned bikes"}>
     <PageHeader title={vi ? "Xe cũ đã kiểm tra" : "Inspected pre-owned bikes"}
       description={vi ? "Xưởng Tori kiểm tra 5 hạng mục và ghi rõ tình trạng từng xe." : "Tori checks five items and records each bike’s condition."}
       action={onward} />

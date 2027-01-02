@@ -11,6 +11,7 @@ import { day } from "./warranty";
 import { RequestList, WarrantyDates, warrantyStates } from "./warranty-requests";
 import type { Unit, WarrantyRequest } from "./warranty-requests";
 import { NoNamesHint } from "./no-names-hint";
+import "./bike-item.css";
 
 type Status = WarrantyRequest["status"];
 type StaffUnit = Unit & { can_record_serial: boolean; next_steps: Status[] };

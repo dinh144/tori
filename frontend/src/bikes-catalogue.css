@@ -60,7 +60,7 @@
 }
 .bike-list-card .shop-tile { grid-row: 2 / 7; }
 .bike-list-card .shop-tile .shop-photo { grid-row: 1; }
-.bike-list-card .shop-tile h2 { grid-area: 3 / 1 / 4 / 2; align-self: center; line-height: 1.25; }
+.bike-list-card .shop-tile h2 { grid-area: 3 / 1 / 4 / 2; align-self: start; line-height: 1.25; }
 .bike-list-card .shop-tile strong { grid-row: 2; white-space: normal; }
 .bike-list-card .bike-price-vnd { white-space: nowrap; }
 .bike-list-card .shop-tile small:not([data-in]) { grid-row: 4; }

@@ -194,3 +194,7 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
   .product-top:not([data-gear]) .near [role="status"] { flex-basis: auto; }
   .product-top:not([data-gear]) .product-deal { gap: var(--space-4); }
 }
+
+@media (max-width: 760px) {
+  .stock-link { display: inline-flex; align-items: center; min-height: var(--control-height); }
+}

@@ -39,8 +39,8 @@ export function FavouritesPage({ locale, currency }: Display) {
     }
   }
 
-  const removing = (slug: string, name: string) => <>
-    <Button variant="outline" aria-label={vi ? `Bỏ lưu: ${name}` : `Remove: ${name}`} onClick={() => void remove(slug)}>{vi ? "Bỏ lưu" : "Remove"}</Button>
+  const removing = (slug: string, name: string, icon = false) => <>
+    <Button variant="outline" size={icon ? "icon" : "default"} aria-label={vi ? `Bỏ lưu: ${name}` : `Remove: ${name}`} onClick={() => void remove(slug)}>{icon ? <Heart aria-hidden="true" fill="currentColor" /> : vi ? "Bỏ lưu" : "Remove"}</Button>
     {failed === slug && <small role="alert">{vi ? "Chưa bỏ được. Hãy thử lại." : "Could not remove it. Try again."}</small>}
   </>;
 
@@ -60,14 +60,13 @@ export function FavouritesPage({ locale, currency }: Display) {
         {!!data.cards.length && <ul className="shop-list" aria-label={title}>
           {data.cards.map((card) => <li key={card.slug}>
             <ProductTile card={card} locale={locale} currency={currency} path={card.kind === "bike" ? `/bikes/${encodeURIComponent(card.slug)}` : `/gear/${encodeURIComponent(card.slug)}`}
-              tag={card.kind === "bike" ? card.category_name ?? card.category : names[card.kind][locale]}
+              favourite={removing(card.slug, card.name, true)} tag={card.kind === "bike" ? card.category_name ?? card.category : names[card.kind][locale]}
               stock={!card.available ? (vi ? "Hết hàng" : "Out of stock") : card.kind === "bike" ? (vi ? `Còn ${card.available} xe` : `${card.available} in stock`) : vi ? `Còn ${card.available} sản phẩm` : `${card.available} in stock`} />
-            {removing(card.slug, card.name)}
           </li>)}
         </ul>}
         {!!data.gone.length && <>
           <h2>{vi ? "Không còn bán" : "No longer sold"}</h2>
-          <ul className="account-orders list-none pl-0">{data.gone.map(({ slug, name }) => <li key={slug}><span>{name}</span><span>{removing(slug, name)}</span></li>)}</ul>
+          <ul className="favourites-gone list-none pl-0">{data.gone.map(({ slug, name }) => <li key={slug}><span>{name}</span><span>{removing(slug, name)}</span></li>)}</ul>
         </>}
         {currency === "USD" && <RateCredit locale={locale} rate={data.cards[0]?.usd_rate} />}
       </>}

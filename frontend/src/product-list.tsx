@@ -82,9 +82,9 @@ const tilesAtOnce = 100;
 let written = "";
 
 /** The catalogue card keeps its detail link and favourite control independent. */
-export function ProductTile({ card, path, tag, stock, transition, eager = false, favourite, locale, currency, typeFirst, showVnd, gear, bikeCatalogue }: Display & {
+export function ProductTile({ card, path, tag, stock, transition, eager = false, favourite, locale, currency, showVnd, gear, bikeCatalogue }: Display & {
   card: ProductCard; path: string; tag: string; stock: string; transition?: string; eager?: boolean; favourite?: ReactNode;
-  typeFirst?: boolean; showVnd?: boolean; gear?: boolean; bikeCatalogue?: boolean;
+  showVnd?: boolean; gear?: boolean; bikeCatalogue?: boolean;
 }) {
   const fallback = (showVnd || bikeCatalogue) && card.from_price_vnd !== null && card.from_price_usd_minor === null && currency === "USD";
   const price = fallback
@@ -100,14 +100,12 @@ export function ProductTile({ card, path, tag, stock, transition, eager = false,
       <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transition }}>
         <ProductPhoto slug={cardPhoto(card)} path={card.poster_path} name="" locale={locale} upload loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} sizes="(max-width: 760px) 45vw, 25vw" />
       </span>
-      {!gear && <strong>{fallback && bikeCatalogue ? <span className="bike-price-vnd">{price}</span> : price}</strong>}
-      {(typeFirst || gear) && <small className={gear ? "gear-card-kind" : undefined}>{tag}</small>}
+      <strong>{fallback && bikeCatalogue ? <span className="bike-price-vnd">{price}</span> : price}</strong>
       {gear && <span className="sr-only">{locale === "vi" ? "Xem sản phẩm:" : "View product:"} </span>}
       {!bikeCatalogue && <h2>{name}</h2>}
-      {gear && <strong>{price}</strong>}
-      {!!card.sizes.length && <small>{sizeRange(card.sizes, locale)}</small>}
+      {!!card.sizes.length && <small className="card-sizes">{sizeRange(card.sizes, locale)}</small>}
       {card.from_price_vnd !== null && <small data-in={card.available > 0}>{stock}</small>}
-      {!typeFirst && !gear && !bikeCatalogue && <small>{tag}</small>}
+      {!bikeCatalogue && <small className="card-kind">{tag}</small>}
       {!gear && !bikeCatalogue && <BrandLogo brand={card.brand} name={card.name} />}
     </Link>
     {favourite && <div className="card-favourite">{favourite}</div>}
@@ -427,7 +425,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const cards = !!listed?.length && <ul className="shop-list" aria-label={title} aria-busy={items === undefined || undefined} ref={list}>
     {tiles!.map((card, index) => <li key={card.slug}>
       <ProductTile card={card} path={path(card)} tag={tag(card)} stock={`${card.available > 0 ? stock(card.available, card) : copy.soldOut}${place ? ` ${copy.where} ${storeName(place, locale)}` : ""}`}
-        transition={transitionName?.(card.slug)} eager={index < 2} locale={locale} currency={currency} typeFirst={!!search} showVnd={!!(search || gear)} gear={!!gear} bikeCatalogue={!!bikes}
+        transition={transitionName?.(card.slug)} eager={index < 2} locale={locale} currency={currency} showVnd={!!(search || gear)} gear={!!gear} bikeCatalogue={!!bikes}
         favourite={<HeartButton slug={card.slug} name={card.name} locale={locale} />} />
       {actions?.(card)}
     </li>)}

@@ -1,3 +1,7 @@
+.cutout { display: block; max-width: 100%; height: auto; }
+.photo-disc { display: block; position: relative; }
+.photo-disc > :is(.poster, .no-photo) { position: absolute; left: 50%; translate: -50% 0; box-sizing: border-box; display: grid; place-content: center; text-align: center; width: auto; height: 100%; aspect-ratio: 1; padding: 11%; border-radius: 50%; background: #fff; color: #20282d; font-size: var(--small); }
+
 .viewer:not([data-free]) .product-stage:has(.photo-enlarge) {
   border: 1px solid var(--line);
   border-radius: var(--radius);
