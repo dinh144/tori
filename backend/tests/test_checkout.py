@@ -36,6 +36,7 @@ from tori.account_mail import (
     MailMessage,
     deliver_mail,
     deliver_push,
+    mails_per_recipient,
     visit_reminder_message,
     workshop_reminder_mail_kind,
 )
@@ -77,6 +78,7 @@ from tori.models import (
     HoldLine,
     Inventory,
     LoginLimit,
+    MailProof,
     Order,
     OrderAccessGrant,
     OrderClaim,
@@ -3596,7 +3598,7 @@ def test_sign_out_ends_guest_rights_and_new_link_ends_old_grants(
     def mailed_link(client: TestClient) -> dict[str, str]:
         with Session(engine) as db, db.begin():
             # The limit of mails per inbox is not under test here.
-            db.execute(delete(LoginLimit).where(LoginLimit.client.like("mail:%")))
+            db.execute(delete(LoginLimit).where(LoginLimit.client.like("access:%")))
         request = {"email": email, "order_id": order_id}
         sent = client.post("/api/order-access", headers=headers, json=request)
         assert sent.status_code == 202
@@ -3740,7 +3742,7 @@ def guest_order_by_mail(
     def open_link() -> None:
         with Session(database_engine()) as db, db.begin():
             # The limit of mails per inbox is not under test here.
-            db.execute(delete(LoginLimit).where(LoginLimit.client.like("mail:%")))
+            db.execute(delete(LoginLimit).where(LoginLimit.client.like("access:%")))
         request = {"email": email, "order_id": order_id}
         sent = client.post("/api/order-access", headers=headers, json=request)
         assert sent.status_code == 202
@@ -3759,6 +3761,33 @@ def guest_order_by_mail(
         assert opened.json() == {"order_id": order_id}
 
     return f"/api/orders/{order_id}", open_link
+
+
+def test_sign_up_mails_to_an_inbox_leave_its_order_link(
+    checkout_data: tuple[TestClient, str, list[int]], full_cap: None
+) -> None:
+    buyer, sku, stores = checkout_data
+    path, _ = guest_order_by_mail(buyer, sku, stores[0])
+    order_id = path.rsplit("/", 1)[1]
+    with Session(database_engine()) as db:
+        email = db.get_one(Order, UUID(order_id)).snapshot["contact"]["email"]
+    with TestClient(app, base_url=origin, client=(f"other-{sku}", 5000)) as other:
+        for _ in range(mails_per_recipient + 1):
+            other.post("/api/auth/email/signup", headers=headers, json={"email": email})
+    answers = []
+    # Asking for an order that is not there spends nothing and looks the same.
+    for asked in [str(uuid4())] * mails_per_recipient + [order_id]:
+        request = {"email": email, "order_id": asked}
+        answer = buyer.post("/api/order-access", headers=headers, json=request)
+        answers.append((answer.status_code, answer.content))
+    assert set(answers) == {(202, b"")}
+    with Session(database_engine()) as db:
+        sent = db.scalars(
+            select(MailProof.order_id).where(
+                MailProof.email == email, MailProof.purpose == "access"
+            )
+        )
+        assert sent.all() == [UUID(order_id)]
 
 
 def member_login() -> dict[str, str]:

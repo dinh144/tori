@@ -117,7 +117,7 @@ def request_access(data: OrderMailbox, request: Request, db: Database) -> Respon
     rate_limit(db, request, account=data.email)
     with db.begin():
         order = guest_order(db, db.get(Order, data.order_id), data.email)
-        if order is not None and recipient_allowed(db, data.email):
+        if order is not None and recipient_allowed(db, data.email, "access"):
             queue_proof(db, "access", data.email, order_id=order.id)
     return Response(status_code=202)
 
@@ -234,7 +234,7 @@ def request_claim(data: OrderMailbox, request: Request, db: Database) -> Respons
         if (
             order is not None
             and order.state == "kept"
-            and recipient_allowed(db, data.email)
+            and recipient_allowed(db, data.email, "access")
         ):
             queue_proof(db, "claim", data.email, order_id=order.id, user_id=user.id)
     return Response(status_code=202)
