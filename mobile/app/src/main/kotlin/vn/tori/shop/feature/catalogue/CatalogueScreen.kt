@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -267,7 +268,8 @@ private fun CatalogueGrid(
             item(span = { GridItemSpan(maxLineSpan) }) { Small(stringResource(R.string.price_vnd_notice)) }
         }
         itemsIndexed(products, key = { _, bike -> bike.slug }) { index, bike ->
-            val focus = if (index == 0) Modifier.focusRequester(firstResult) else Modifier
+            // A tile takes no focus in touch mode by itself.
+            val focus = if (index == 0) Modifier.focusRequester(firstResult).focusProperties { canFocus = true } else Modifier
             BikeTile(bike, state.gear, filters.category == null, store, focus) { onOpen(bike) }
             if (index == 0 && focusResult) {
                 LaunchedEffect(bike.slug) {

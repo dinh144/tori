@@ -98,7 +98,7 @@ class WorkshopScreenTest {
 
     @Test
     fun `two open repair assessments are not called test rides`() {
-        show(workshopFixture().copy(problem = Load.Failed(LoadError.SERVER, "assessment_open_limit", 409)))
+        show(workshopFixture().copy(selectedService = workshopServices.first(), problem = Load.Failed(LoadError.SERVER, "assessment_open_limit", 409)))
         rule.onNodeWithText("You already have two repair assessments to come. Move or cancel one first.").performScrollTo().assertIsDisplayed()
     }
 

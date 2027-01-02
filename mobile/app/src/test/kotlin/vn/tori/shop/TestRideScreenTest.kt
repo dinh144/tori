@@ -48,6 +48,7 @@ class TestRideScreenTest {
                     onRetryTimes = { retries++ },
                     onBook = { sent.add(it) },
                     identity = identity.value,
+                    onContact = { state.value = state.value.copy(contact = it) },
                 )
             }
         }
@@ -102,8 +103,8 @@ class TestRideScreenTest {
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
         rule.onNodeWithText("Confirm test ride").assertDoesNotExist()
         rule.runOnIdle { identity.value = Load.Ready(Unit) }
-        rule.onNodeWithText("customer@example.test").assertDoesNotExist()
-        rule.onNodeWithText("Confirm test ride").assertIsNotEnabled()
+        // The typed contact is kept: it was only hidden.
+        rule.onNodeWithText("customer@example.test").performScrollTo().assertIsDisplayed()
         rule.runOnIdle { assertEquals(emptyList<String>(), sent) }
     }
 
@@ -111,9 +112,9 @@ class TestRideScreenTest {
     fun `the contact draft survives refreshing the offered bikes`() {
         show()
         rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("customer@example.test")
-        rule.runOnIdle { state.value = rideLong.copy(bikes = Load.Loading) }
+        rule.runOnIdle { state.value = state.value.copy(bikes = Load.Loading) }
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
-        rule.runOnIdle { state.value = rideLong }
+        rule.runOnIdle { state.value = state.value.copy(bikes = rideLong.bikes) }
         rule.onNodeWithText("customer@example.test").performScrollTo().assertIsDisplayed()
     }
 }

@@ -577,6 +577,7 @@ class AccountTest {
         shop.answers["GET /api/workshop/availability"] = { shop.reply("""{"service_revision":1,"starts_at":["2099-01-02T03:00:00Z"]}""") }
         shop.answers["POST /api/bookings/assessment-session"] = { shop.refuse("session_required", 401) }
         val workshop = WorkshopViewModel(api, visits) { LocalDate.of(2099, 1, 1) }
+        workshop.chooseService(workshop.state.await { it.catalogue is Load.Ready }.catalogue.data!!.services.single())
         workshop.state.await { !it.busy && it.times is Load.Ready }
         workshop.chooseTime("2099-01-02T03:00:00Z")
         workshop.updateContact("0901234567")

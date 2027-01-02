@@ -120,11 +120,11 @@ class RouteTest {
         shop.answers["GET /api/me"] = broken
         val before = calls("/api/cart")
         move(Lifecycle.State.RESUMED)
-        appears("Refresh cart")
+        appears("Reload cart")
         rule.onNodeWithText(empty).assertDoesNotExist()
         assertEquals(before, calls("/api/cart"))
         shop.answers["GET /api/me"] = customer
-        rule.onNodeWithText("Refresh cart").performClick()
+        rule.onNodeWithText("Reload cart").performClick()
         appears(empty)
         rule.waitUntil(5_000) { calls("/api/cart") == before + 1 }
     }

@@ -38,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
@@ -204,6 +205,7 @@ class CatalogueScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-mdpi")
     fun `English gear shows supplied prices on one baseline and leaves an unknown price unverified`() {
         val state = gearCatalogue()
         show(state.copy(bikes = Load.Ready(listOf(state.all[0], state.all[2]))))
@@ -360,19 +362,20 @@ class CatalogueScreenTest {
     @Test
     @Config(qualifiers = "en-rUS-w390dp-h844dp-mdpi")
     fun `reversed prices stack at large scale and the results action focuses the maximum without closing`() {
+        // The sheet is a window of its own, which takes the scale of the phone.
+        RuntimeEnvironment.setFontScale(2f)
         rule.setContent {
             ToriTheme {
-                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
-                    FilterSheet(
-                        CatalogueState(filters = Filters(minPrice = 5_000_000, maxPrice = 1_000_000)),
-                        { filtered += it }, {}, { closed = true },
-                    )
-                }
+                FilterSheet(
+                    CatalogueState(filters = Filters(minPrice = 5_000_000, maxPrice = 1_000_000)),
+                    { filtered += it }, {}, { closed = true },
+                )
             }
         }
-        val min = rule.onNodeWithText("Min").fetchSemanticsNode().boundsInRoot
+        val min = rule.onNodeWithText("Min").fetchSemanticsNode()
         val max = rule.onNodeWithText("Max")
-        assertTrue(min.bottom <= max.fetchSemanticsNode().boundsInRoot.top)
+        // Not boundsInRoot, which the scrolling sheet cuts off.
+        assertTrue(min.positionInRoot.y + min.size.height <= max.fetchSemanticsNode().positionInRoot.y)
         rule.onAllNodesWithText("Maximum must equal or exceed minimum.").assertCountEquals(1)
         rule.onNodeWithText("Filtering…").assertDoesNotExist()
         rule.onNodeWithText("Show results").performClick()
