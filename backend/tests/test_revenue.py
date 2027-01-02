@@ -19,6 +19,7 @@ from tori.account_mail import demo_activity_domain
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    BankTransfer,
     Booking,
     CaptureDecision,
     Checkout,
@@ -38,6 +39,7 @@ from tori.models import (
     WorkshopDay,
 )
 from tori.rates import local_time
+from tori.reconciliation import reconciliation_report
 from tori.revenue import CurrencyReport, Period, money, revenue_report
 from tori.staff_operations import all_time_revenue
 
@@ -507,6 +509,246 @@ def test_only_administrators_read_the_report(
         assert shown.headers["cache-control"] == "no-store"
         assert shown.json()["step_days"] == 7
         assert admin.get(f"{path}/report?period=1y").status_code == 422
+
+
+def test_reconciliation_requires_an_administrator(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    guest, _, stores = checkout_data
+    url = "/api/admin/reconciliation"
+    with (
+        TestClient(app, base_url=origin) as staff,
+        TestClient(app, base_url=origin) as admin,
+    ):
+        assert guest.get(url).status_code == 403
+        assert (
+            guest.post(
+                "/api/auth/login",
+                headers=test_checkout.headers,
+                json=test_checkout.member_login(),
+            ).status_code
+            == 200
+        )
+        staff_login(staff, stores[0])
+        staff_login(admin, None)
+        assert guest.get(url).status_code == 403
+        assert staff.get(url).status_code == 403
+        shown = admin.get(url)
+        assert shown.status_code == 200
+        assert shown.headers["cache-control"] == "no-store"
+        assert admin.post(url).status_code == 405
+        assert admin.get(url, params={"store_id": 0}).status_code == 422
+
+
+def test_reconciliation_sums_each_currency_and_filters_by_shop_day_store_and_demo(
+    till: Till,
+) -> None:
+    first, second = till.stores
+    card, units = till.sell(at(29, "00:00"), [(first, 1_000)], fee=50)
+    till.pay_back(card, units, at(2))
+    cash, _ = till.sell(at(33), [(first, 700)], collected=at(1))
+    handover = till.db.scalars(
+        select(OrderHistory).where(OrderHistory.order_id == cash.id)
+    ).one()
+    handover.details = {"amount_minor": 700}
+    bank, _ = till.sell(at(2), [(first, 200)])
+    bank_payment = till.db.get(Payment, bank.id)
+    bank_capture = till.db.get(CaptureDecision, str(bank.id))
+    assert bank_payment is not None and bank_capture is not None
+    bank_payment.method = "bank_transfer"
+    bank_capture.source, bank_capture.settlement_key = "bank", "bank:api:paid"
+    till.db.add(
+        BankTransfer(
+            id="api:paid",
+            order_id=bank.id,
+            reference="",
+            amount_minor=200,
+            transferred_at=at(2),
+            outcome="paid",
+        )
+    )
+    till.sell(at(1), [(first, 400)], currency="USD")
+    till.sell(at(1), [(second, 123)])
+    till.sell(at(30, "23:59"), [(first, 123)])
+    till.sell(at(-1, "00:00"), [(first, 123)])
+    till.sell(at(2), [(first, 300)], email=f"sales@{demo_activity_domain}")
+
+    report = reconciliation_report(till.db, today, "30d", False, first)
+    assert report.has_demo
+    vnd, usd = report.currencies
+    assert (
+        vnd.currency,
+        vnd.card_minor,
+        vnd.cash_minor,
+        vnd.bank_minor,
+        vnd.refunded_minor,
+        vnd.net_minor,
+    ) == ("VND", 1050, 700, 200, 1000, 950)
+    assert (usd.currency, usd.card_minor, usd.net_minor) == ("USD", 400, 400)
+    assert not vnd.differences and not usd.differences
+    included = reconciliation_report(till.db, today, "30d", True, first)
+    assert included.currencies[0].card_minor == 1350
+
+
+def test_reconciliation_lists_card_cash_and_payment_differences(till: Till) -> None:
+    store = till.stores[0]
+    card, _ = till.sell(at(3), [(store, 1_000)])
+    capture = till.db.get_one(CaptureDecision, str(card.id))
+    capture.amount_minor = 975
+    payment = till.db.get_one(Payment, card.id)
+    payment.expected_minor, payment.review_reason, payment.currency = (
+        990,
+        "settlement_mismatch",
+        "USD",
+    )
+    absent, _ = till.sell(at(3), [(store, 400)])
+    till.db.delete(till.db.get_one(Payment, absent.id))
+    missing, _ = till.sell(at(3), [(store, 300)])
+    till.db.delete(till.db.get_one(CaptureDecision, str(missing.id)))
+    cash, _ = till.sell(at(3), [(store, 800)], collected=at(2))
+    till.db.get_one(CaptureDecision, f"cash:{cash.id}").amount_minor = 750
+    handover = till.db.scalars(
+        select(OrderHistory).where(OrderHistory.order_id == cash.id)
+    ).one()
+    handover.details = {"amount_minor": 700}
+    legacy, _ = till.sell(at(3), [(store, 600)], collected=at(2))
+    reversed_order, _ = till.sell(at(3), [(store, 500)], outcome="reversal")
+    reversed_order.state = "closed"
+    till.db.get_one(Payment, reversed_order.id).state = "reversal_due"
+
+    vnd, usd = reconciliation_report(till.db, today, "30d", False, store).currencies
+    assert (vnd.card_minor, vnd.cash_minor, usd.card_minor) == (900, 1300, 975)
+    assert {
+        (row.order_id, row.reason, row.amount_minor) for row in vnd.differences
+    } == {
+        (card.id, "order_stripe", -25),
+        (card.id, "payment_amount", -10),
+        (card.id, "payment_currency", 1000),
+        (card.id, "card_review", 990),
+        (absent.id, "payment_missing", 400),
+        (missing.id, "order_stripe", -300),
+        (cash.id, "cash_amount", -50),
+        (cash.id, "order_cash", -50),
+        (legacy.id, "cash_record_missing", 600),
+        (reversed_order.id, "card_reversal", 500),
+        (reversed_order.id, "refund_missing", -500),
+    }
+
+
+def test_reconciliation_lists_bank_differences_without_exposing_transfer_text(
+    till: Till,
+) -> None:
+    store = till.stores[0]
+    expected = set()
+    for outcome in ("paid", "wrong_amount", "late", "second", "not_kept"):
+        order, _ = till.sell(at(3), [(store, 100)])
+        payment = till.db.get_one(Payment, order.id)
+        payment.method = "bank_transfer"
+        payment.state = "captured" if outcome == "paid" else "reversal_due"
+        capture = till.db.get_one(CaptureDecision, str(order.id))
+        transfer_id = f"api:{outcome}"
+        capture.source, capture.settlement_key = "bank", f"bank:{transfer_id}"
+        capture.outcome = "sale" if outcome in ("paid", "not_kept") else "reversal"
+        if outcome == "late":
+            till.db.delete(capture)
+            expected.add((order.id, "bank_capture_missing", 100))
+        elif capture.outcome == "reversal":
+            expected.add((order.id, "refund_missing", -100))
+        amount = 90 if outcome == "wrong_amount" else 100
+        if outcome != "paid":
+            expected.add((order.id, f"bank_{outcome}", amount))
+        if outcome == "wrong_amount":
+            expected.add((order.id, "bank_amount", -10))
+        if outcome == "not_kept":
+            expected.update(
+                {(order.id, "bank_status", 100), (order.id, "order_bank", 100)}
+            )
+        till.db.add(
+            BankTransfer(
+                id=transfer_id,
+                order_id=order.id,
+                reference="private-bank-reference",
+                amount_minor=amount,
+                transferred_at=at(1),
+                outcome=outcome,
+            )
+        )
+    missing, _ = till.sell(at(2), [(store, 100)])
+    till.db.get_one(Payment, missing.id).method = "bank_transfer"
+    capture = till.db.get_one(CaptureDecision, str(missing.id))
+    capture.source, capture.settlement_key = "bank", "bank:api:absent"
+    expected.add((missing.id, "bank_record_missing", -100))
+    till.db.add(
+        BankTransfer(
+            id="api:unmatched",
+            reference="private-bank-reference",
+            content="private-payer-message",
+            amount_minor=70,
+            transferred_at=at(1),
+            outcome="unmatched",
+        )
+    )
+
+    [scoped] = reconciliation_report(till.db, today, "30d", True, store).currencies
+    assert scoped.bank_minor == 490
+    assert {
+        (row.order_id, row.reason, row.amount_minor) for row in scoped.differences
+    } == expected
+    report = reconciliation_report(till.db, today, "30d", True, None)
+    [all_stores] = report.currencies
+    assert all_stores.bank_minor == 560
+    assert {
+        (row.order_id, row.reason, row.amount_minor) for row in all_stores.differences
+    } == expected | {(None, "bank_unmatched", 70)}
+    assert "private-" not in report.model_dump_json()
+
+
+def test_reconciliation_lists_refund_differences_and_keeps_older_related_captures(
+    till: Till,
+) -> None:
+    store = till.stores[0]
+    old, units = till.sell(at(35), [(store, 100)])
+    till.pay_back(old, units, at(2), fee=0, extra=10)
+    order, units = till.sell(at(3), [(store, 500)])
+    missing_evidence = till.pay_back(order, units, at(12))
+    attempt = till.db.scalars(
+        select(RefundAttempt).where(RefundAttempt.refund_id == missing_evidence.id)
+    ).one()
+    till.db.delete(attempt)
+    pending = till.pay_back(order, [], at(2), extra=30, status="needs_review")
+    assert pending.status == "needs_review"
+    manual, units = till.sell(at(3), [(store, 600)], collected=at(2))
+    handover = till.db.scalars(
+        select(OrderHistory).where(OrderHistory.order_id == manual.id)
+    ).one()
+    handover.details = {"amount_minor": 600}
+    paid = till.pay_back(manual, units, at(1), cash=True)
+    note = till.db.scalars(
+        select(OrderHistory).where(OrderHistory.operation == f"cash:refund:{paid.id}")
+    ).one()
+    note.details = {"amount_minor": 590}
+    wrong, units = till.sell(at(4), [(store, 200)])
+    wrong_refund = till.pay_back(wrong, units, at(2))
+    wrong_refund.settlement_key = str(order.id)
+
+    [vnd] = reconciliation_report(till.db, today, "30d", True, store).currencies
+    assert (vnd.card_minor, vnd.cash_minor, vnd.refunded_minor, vnd.net_minor) == (
+        700,
+        600,
+        1400,
+        -100,
+    )
+    assert {
+        (row.order_id, row.reason, row.amount_minor) for row in vnd.differences
+    } == {
+        (old.id, "refund_allocation", 10),
+        (old.id, "refund_over_capture", 10),
+        (order.id, "refund_evidence_missing", 500),
+        (order.id, "refund_outstanding", -30),
+        (order.id, "refund_over_capture", 200),
+        (manual.id, "refund_amount", -10),
+        (wrong.id, "refund_wrong_order", 200),
+    }
 
 
 def split(admin: TestClient) -> Counter[tuple[str, str | int, str]]:
