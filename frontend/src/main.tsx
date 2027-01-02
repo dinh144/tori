@@ -188,6 +188,8 @@ function BikePage({ locale, currency }: Display) {
 
 function App() {
   const admin = useMatch("/admin/*");
+  const support = useMatch("/support");
+  const embeddedSupport = support && /\bAndroid\b[^)]*;\s*wv\)/.test(navigator.userAgent);
 
   const [locale, setLocale] = useState<Locale>(
     () => localStorage.getItem("tori-locale") === "en" ? "en" : "vi",
@@ -236,7 +238,7 @@ function App() {
   return (
     <Look locale={locale} dark={dark}>
       <a className="skip-link" href="#main">{locale === "vi" ? "Tới nội dung" : "Skip to content"}</a>
-      <header className="site-header">
+      {!embeddedSupport && <header className="site-header">
         <BrandLink to="/" />
         <ShopMenu locale={locale} />
         <div className="settings">
@@ -258,7 +260,7 @@ function App() {
           <CartTray locale={locale} currency={currency} />
           <PhoneMenu locale={locale} sound={sound} />
         </div>
-      </header>
+      </header>}
       <main id="main" tabIndex={-1}>
         <PageBoundary locale={locale} path={pathname}><Routes>
           <Route index element={<Home locale={locale} currency={currency} />} />
@@ -301,7 +303,7 @@ function App() {
           <Route path="*" element={<Missing locale={locale}>{copy.unknown}</Missing>} />
         </Routes></PageBoundary>
       </main>
-      <SiteFooter locale={locale} />
+      {!embeddedSupport && <SiteFooter locale={locale} />}
       <ChatDock locale={locale} />
     </Look>
   );
