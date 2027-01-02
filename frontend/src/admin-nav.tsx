@@ -1,5 +1,5 @@
 import { Boxes, ChevronDown, ClipboardList, LayoutDashboard, LifeBuoy, Menu, Package, PanelLeft, RotateCcw, Search, Settings, ShoppingBag, Store, Truck, Wrench, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { orderCode, type Locale } from "./api";
 import { BrandLink } from "./bird-mark";
@@ -73,7 +73,7 @@ export function pageName(address: string, locale: Locale) {
   return groups.flatMap(({ items }) => items).find(([item]) => item === path)?.[locale === "vi" ? 1 : 2];
 }
 
-type Props = { locale: Locale; role: string | undefined; counts: Record<string, number | undefined>; account: ReactNode };
+type Props = { locale: Locale; role: string | undefined; counts: Record<string, number | undefined>; account: ReactNode; accountSettings: ReactNode };
 
 const dailyIcons = [LayoutDashboard, ClipboardList, Store, ShoppingBag, Package, Boxes, RotateCcw, LifeBuoy];
 const groupIcons = [ShoppingBag, Wrench, Truck, Package, Settings];
@@ -81,7 +81,7 @@ const address = (path: string) => path ? "/admin/" + path : "/admin";
 
 export function pagesFor(role?: string) {
   if (role !== "admin" && role !== "staff") return [];
-  return groups.map(group => ({ ...group, items: group.items.filter(item => role === "admin" || !item[3]) }));
+  return groups.map(group => ({ ...group, items: group.items.filter(item => role === "admin" || (!!item[0] && !item[3])) }));
 }
 
 function PageSearch({ pages, locale }: { pages: Item[]; locale: Locale }) {
@@ -143,10 +143,19 @@ function PageSearch({ pages, locale }: { pages: Item[]; locale: Locale }) {
   </>;
 }
 
-export function AdminNav({ locale, role, counts, account }: Props) {
+export function AdminNav({ locale, role, counts, account, accountSettings }: Props) {
   const vi = locale === "vi";
   const { pathname } = useLocation();
-  const { isMobile, open, setOpenMobile, toggleSidebar } = useSidebar();
+  const { isMobile, open, openMobile, setOpenMobile, toggleSidebar } = useSidebar();
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (openMobile) {
+      const current = document.querySelector('[data-mobile="true"] [aria-current="page"]');
+      current?.scrollIntoView({ block: "nearest" });
+    } else if (wasOpen.current) menuButton.current?.focus();
+    wasOpen.current = openMobile;
+  }, [openMobile]);
   const compact = !isMobile && !open;
   const visible = pagesFor(role);
   const pages = visible.flatMap(group => group.items);
@@ -157,17 +166,17 @@ export function AdminNav({ locale, role, counts, account }: Props) {
   const current = pages.find(([path]) => pathname === address(path) || (path && pathname.startsWith(address(path) + "/")));
   const label = vi ? "Quản trị" : "Administration";
   return <>
-    <Sidebar collapsible="icon" aria-label={label}>
+    <Sidebar collapsible="icon" aria-label={isMobile ? (vi ? "Menu nhân viên" : "Staff menu") : label}>
       <SidebarHeader className="desk-brand">
-        <BrandLink to="/admin" />
+        {isMobile ? <strong className="desk-menu-title">{vi ? "Menu nhân viên" : "Staff menu"}</strong> : <BrandLink to="/admin" />}
         {isMobile && <button onClick={() => setOpenMobile(false)} aria-label={vi ? "Đóng" : "Close"}><X /></button>}
       </SidebarHeader>
-      <SidebarContent role="complementary">
+      <SidebarContent>
         <nav className="admin-nav" aria-label={label}>
           {visible.map((group, index) => {
             const GroupIcon = groupIcons[index - 1];
             const active = !!current && group.items.includes(current);
-            const expanded = !index || (!compact && (folds[group.en] ?? active));
+            const expanded = !index || (!compact && (active && openMobile ? true : (folds[group.en] ?? active)));
             return <div key={group.en}>
               {!!index && <button className="desk-fold" aria-expanded={expanded} title={group[locale]} aria-label={group[locale]} onClick={() => {
                 if (compact) toggleSidebar();
@@ -175,7 +184,7 @@ export function AdminNav({ locale, role, counts, account }: Props) {
                 localStorage.setItem("tori-admin-" + group.en, expanded ? "closed" : "open");
               }}><GroupIcon aria-hidden="true" />{!compact && <>{group[locale]}<ChevronDown aria-hidden="true" /></>}</button>}
               {expanded && <SidebarMenu aria-label={group[locale]}>{group.items.map(([path, vn, en], i) => {
-                const Icon = dailyIcons[i];
+                const Icon = dailyIcons[i + (role === "staff" ? 1 : 0)];
                 const name = vi ? vn : en;
                 return <SidebarMenuItem key={path}>
                   <SidebarMenuButton render={<NavLink to={address(path)} end={!path} />} onClick={() => setOpenMobile(false)} title={name} aria-label={compact ? name : undefined}>
@@ -187,16 +196,18 @@ export function AdminNav({ locale, role, counts, account }: Props) {
           })}
           <Link to="/" title={vi ? "Cửa hàng" : "View shop"}><Store aria-hidden="true" />{!compact && (vi ? "Cửa hàng ↗" : "View shop ↗")}</Link>
         </nav>
+        {isMobile && <div className="desk-admin-menu-settings">{accountSettings}</div>}
       </SidebarContent>
     </Sidebar>
     <header className="desk-bar">
-      <button aria-label={isMobile ? vi ? "Mở menu" : "Open menu" : vi ? "Thu gọn hoặc mở rộng menu" : "Toggle sidebar"} aria-expanded={isMobile ? undefined : open} onClick={toggleSidebar}>{isMobile ? <Menu /> : <PanelLeft />}</button>
+      <button ref={menuButton} aria-label={isMobile ? vi ? "Mở menu" : "Open menu" : vi ? "Thu gọn hoặc mở rộng menu" : "Toggle sidebar"} aria-expanded={isMobile ? openMobile : open} onClick={toggleSidebar}>{isMobile ? <Menu /> : <PanelLeft />}</button>
+      {isMobile && <div className="desk-mobile-brand"><BrandLink to="/admin" /></div>}
       <Breadcrumb aria-label={vi ? "Đường dẫn" : "Breadcrumb"}><BreadcrumbList>
         <BreadcrumbItem><BreadcrumbLink render={<Link to="/admin" />}>{label}</BreadcrumbLink></BreadcrumbItem>
         {current && <><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage role={undefined}>{current[vi ? 1 : 2]}</BreadcrumbPage></BreadcrumbItem></>}
       </BreadcrumbList></Breadcrumb>
       {role && <PageSearch locale={locale} pages={pages} />}
-      {account}
+      {!isMobile && account}
     </header>
   </>;
 }

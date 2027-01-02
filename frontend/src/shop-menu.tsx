@@ -7,6 +7,7 @@ import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { SoundToggle } from "./sound-toggle";
+import "./shop-menu.css";
 
 export const gearEntries = [
   ["riding-gear", { vi: "Đồ đi xe", en: "Riding gear" }],
@@ -16,6 +17,8 @@ export const gearEntries = [
 export const entries = [
   ["bikes", { vi: "Xe đạp", en: "Bikes" }],
   ...gearEntries,
+  ["pre-owned", { vi: "Xe cũ đã kiểm tra", en: "Inspected pre-owned bikes" }],
+  ["compare", { vi: "So sánh xe", en: "Compare bikes" }],
   ["workshop", { vi: "Xưởng", en: "Workshop" }],
   ["stores", { vi: "Cửa hàng", en: "Stores" }],
   ["assistant", { vi: "Trợ lý AI", en: "AI assistant" }],
@@ -25,7 +28,18 @@ export const entries = [
 
 // The pages whose filters and sort order a search takes along.
 const lists = new Set(["/search", "/bikes", "/riding-gear", "/parts-tools"]);
-const menuOnly = new Set<string>(["assistant", "launch", "account"]);
+const menuOnly = new Set<string>(["pre-owned", "compare", "assistant", "launch", "account"]);
+
+export function searchAddress(q: string) {
+  const next = new URLSearchParams(lists.has(window.location.pathname) ? window.location.search : "");
+  next.delete("category");
+  next.delete("shown");
+  if (!next.has("kind")) next.delete("size");
+  if (q) next.set("q", q);
+  else next.delete("q");
+  return next.size ? `/search?${next}` : "/search";
+}
+
 export function ShopMenu({ locale }: { locale: Locale }) {
   return <nav aria-label={locale === "vi" ? "Danh mục cửa hàng" : "Shop navigation"}>
     {entries.filter(([path]) => !menuOnly.has(path)).map(([path, name]) => <NavLink key={path} to={`/${path}`}>{name[locale]}</NavLink>)}
@@ -70,12 +84,15 @@ export function PhoneMenu({ locale, sound, preferences, notices }: {
       onKeyDown={keys} onClick={(event) => {
         if ((event.target as Element).closest("[aria-controls=notices]")) close(false);
       }}>
-      {entries.map(([path, name], index) => <NavLink key={path} role="menuitem" to={`/${path}`} onClick={() => close()}
-        ref={index === 0 ? first : undefined}>{name[locale]}</NavLink>)}
+      <span className="menu-title" aria-hidden="true">{locale === "vi" ? "Danh mục" : "Menu"}</span>
+      {[entries.slice(0, 5), entries.slice(5)].map((part, at) => <div className={at ? "menu-more" : "menu-shop"} role="none" key={at}>
+        {part.map(([path, name], index) => <NavLink key={path} role="menuitem" to={`/${path}`} onClick={() => close()}
+          ref={!at && !index ? first : undefined}>{name[locale]}</NavLink>)}
+      </div>)}
       <div className="menu-preferences" role="none">{preferences}</div>
       <SoundToggle locale={locale} on={sound} menu />
       {notices}
-      <button type="button" role="menuitem" onClick={() => close()}>{locale === "vi" ? "Đóng" : "Close"}</button>
+      <button className="menu-close" type="button" role="menuitem" onClick={() => close()}>{locale === "vi" ? "Đóng" : "Close"}</button>
     </div>
   </div>;
 }
@@ -87,20 +104,16 @@ export function SearchBar({ locale, scanLabel }: { locale: Locale; scanLabel: st
   const field = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const [blank, setBlank] = useState(false);
   const label = vi ? "Tìm sản phẩm" : "Find products";
   function search(typed: FormDataEntryValue | null) {
     const q = String(typed ?? "").trim();
-    if (!q) return field.current?.focus();
+    if (!q) {
+      setBlank(true);
+      return field.current?.focus();
+    }
     bar.current?.hidePopover();
-    // The router's own parameters can be a render behind the filters.
-    const next = new URLSearchParams(lists.has(window.location.pathname) ? window.location.search : "");
-    // A bike type means nothing among all products, and a size only within a kind.
-    next.delete("category");
-    // Another list starts at its top again (src/product-list.tsx).
-    next.delete("shown");
-    if (!next.has("kind")) next.delete("size");
-    next.set("q", q);
-    void navigate(`/search?${next}`);
+    void navigate(searchAddress(q));
   }
   return <>
     <button type="button" popoverTarget="search-bar" aria-label={label}>
@@ -108,15 +121,21 @@ export function SearchBar({ locale, scanLabel }: { locale: Locale; scanLabel: st
     </button>
     {createPortal(<form ref={bar} id="search-bar" popover="auto" role="search" aria-label={label} className="search-bar"
       // The words of the page that is open now, also after a removed filter or the back button.
-      onBeforeToggle={(event) => { if (event.newState === "open" && field.current) field.current.value = params.get("q") ?? ""; }}
+      onBeforeToggle={(event) => { if (event.newState === "open" && field.current) { setBlank(false); field.current.value = params.get("q") ?? ""; } }}
       onToggle={(event) => { if (event.newState === "open") field.current?.select(); }}
       onSubmit={(event) => { event.preventDefault(); search(new FormData(event.currentTarget).get("q")); }}>
-      {/* The browser moves the focus to a field with this attribute as it opens the bar, so a phone shows its keyboard. */}
-      <Input ref={(input: HTMLInputElement | null) => { field.current = input; input?.setAttribute("autofocus", ""); }} name="q" maxLength={80} autoComplete="off" enterKeyHint="search"
-        aria-label={vi ? "Tên, hãng hoặc mã hàng (SKU)" : "Name, brand or SKU"} placeholder={vi ? "Tên, hãng, mã hàng" : "Name, brand, SKU"} />
+      <span className="search-title" aria-hidden="true">{label}</span>
+      <div className="search-field">
+        {/* The browser moves the focus to a field with this attribute as it opens the bar, so a phone shows its keyboard. */}
+        <Input ref={(input: HTMLInputElement | null) => { field.current = input; input?.setAttribute("autofocus", ""); }} name="q" maxLength={80} autoComplete="off" enterKeyHint="search"
+          onInput={() => setBlank(false)} aria-invalid={blank || undefined} aria-describedby={blank ? "search-blank" : undefined}
+          aria-label={vi ? "Tên, hãng hoặc mã hàng (SKU)" : "Name, brand or SKU"} placeholder={vi ? "Tên, hãng hoặc mã hàng" : "Name, brand or SKU"} />
+        <Button variant="ghost" className="search-clear" onClick={() => { if (field.current) { field.current.value = ""; field.current.focus(); } }}>{vi ? "Xóa" : "Clear"}</Button>
+      </div>
       <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
-      <Button variant="outline" onClick={() => bar.current?.hidePopover()}>{vi ? "Đóng" : "Close"}</Button>
-      <Link to="/scan" className="search-scan-link" onClick={() => bar.current?.hidePopover()}>{scanLabel}</Link>
+      <Link to="/scan" className="link search-scan-link" onClick={() => bar.current?.hidePopover()}>{scanLabel}</Link>
+      <Button variant="outline" className="search-close" onClick={() => bar.current?.hidePopover()}>{vi ? "Đóng" : "Close"}</Button>
+      {blank && <p id="search-blank" role="alert">{vi ? "Nhập tên, hãng hoặc mã hàng." : "Enter a name, brand or SKU."}</p>}
     </form>, document.body)}
   </>;
 }

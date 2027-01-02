@@ -158,9 +158,9 @@ class VisitScreenTest {
         show(Load.Ready(booking))
         rule.onNodeWithText("Test ride: Sample City 3").assertIsDisplayed()
         rule.onNodeWithText("Size M, Grey").assertIsDisplayed()
-        rule.onNodeWithText("Mon 28/12, 10:00, Vietnam time").assertIsDisplayed()
+        rule.onNodeWithText("Mon 28/12, 10:00").assertIsDisplayed()
         rule.onNodeWithText("a reminder").assertIsDisplayed()
-        rule.onNodeWithText("Move or cancel on the shop's page").performClick()
+        rule.onNodeWithText("Reschedule or cancel").performClick()
         assertEquals(listOf("page"), done)
     }
 
@@ -169,7 +169,7 @@ class VisitScreenTest {
         show(Load.Ready(booking.copy(state = "cancelled_by_shop")))
         rule.onNodeWithText("Cancelled by the shop").assertIsDisplayed()
         rule.onNodeWithText("a reminder").assertDoesNotExist()
-        rule.onNodeWithText("Move or cancel on the shop's page").assertDoesNotExist()
+        rule.onNodeWithText("Reschedule or cancel").assertDoesNotExist()
     }
 
     @Test

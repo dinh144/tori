@@ -3,20 +3,22 @@ import { Link, useParams } from "react-router";
 
 import { getGear, getGearDetail } from "./api";
 import type { GearCard, Display, GearDetail, GearKind } from "./api";
+import { Button } from "./components/ui/button";
 import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
 import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { DetailShape, firstVariant, ProductFacts, ProductStage } from "./product-stage";
-import { Button } from "./components/ui/button";
 import { gearEntries } from "./shop-menu";
 import { ProductQuestions } from "./chat";
 import { ProductWarranty } from "./warranty";
 import { ProductReviews } from "./reviews";
-import { ErrorState, PageHeader } from "./states";
+import { PageFailed } from "./lazy-page";
+import { PageHeader } from "./states";
 import "./gear-detail.css";
 import { Discussion } from "./discussion";
 import { usePageTitle } from "./page-title";
+import "./gear.css";
 
 const sections = {
   "riding-gear": ["accessory", "helmet", "wear", "electronics"],
@@ -37,21 +39,26 @@ export const copy = {
   en: { missing: "Product not found.", filter: "In stock only", stock: (count: number) => `${count} in stock`, count: (count: number) => `${count} ${count === 1 ? "product" : "products"}`, show: "Show products" },
 };
 
-export const onWheel: Record<GearKind, string> = {
-  accessory: "camelbak-podium-620", helmet: "fizik-kudo-mips", wear: "giant-podium-gel-gloves",
-  electronics: "wahoo-elemnt-bolt-3", part: "fizik-tempo-argo-r3", tool: "giant-control-tower-1",
-};
-
 export function GearCatalogue({ section, title, locale, currency }: Display & { section: keyof typeof sections; title: string }) {
   const text = copy[locale];
+  const vi = locale === "vi";
+  const parts = section === "parts-tools";
+  const [otherPath, otherName] = gearEntries[parts ? 0 : 1];
   const kinds: GearKind[] = sections[section];
   const load = useCallback(async (group: string | undefined, filters: Record<string, string>, signal: AbortSignal, first?: (cards: GearCard[]) => void) =>
     (await Promise.all((sections[section] as GearKind[]).filter((kind) => !group || kind === group).map((kind, index, { length }) =>
       // Among several kinds only the first one's cards already stand where the whole list has them.
       getGear(kind, locale, signal, filters, length === 1 || (!index && !filters.sort && !filters.q) ? first : undefined)))).flat(), [section, locale]);
-  return <ProductList title={title} groupBy="kind" load={load} locale={locale} currency={currency}
-    groups={kinds.map((key) => ({ key, cutout: onWheel[key], name: names[key][locale] }))}
+  return <ProductList title={title} groupBy="kind" sizesPerGroup load={load} locale={locale} currency={currency}
+    groups={kinds.map((key) => ({ key, cutout: "", name: names[key][locale] }))}
     stockLabel={text.filter} count={text.count} stock={text.stock} show={text.show}
+    gear={{
+      parts,
+      loading: parts ? (vi ? "Đang tải sản phẩm…" : "Loading products…") : (vi ? "Đang tải đồ đi xe…" : "Loading riding gear…"),
+      error: parts ? (vi ? "Không tải được sản phẩm." : "Couldn’t load products.") : (vi ? "Không tải được đồ đi xe." : "Couldn’t load riding gear."),
+      empty: parts ? (vi ? "Chưa có phụ tùng hoặc dụng cụ." : "No parts or tools listed yet.") : (vi ? "Chưa có đồ đi xe." : "No riding gear listed yet."),
+      otherDepartment: <Button render={<Link to={`/${otherPath}`} />}>{otherName[locale]}</Button>,
+    }}
     path={({ slug }) => `/gear/${encodeURIComponent(slug)}`} tag={({ kind }) => names[kind][locale]} />;
 }
 
@@ -59,8 +66,7 @@ export function GearPage({ locale, currency }: Display) {
   const { slug = "" } = useParams();
   const [result, setResult] = useState<{ key: string; product: GearDetail | "missing" | "error" }>();
   const [selection, setSelection] = useState<{ slug: string; sku: string }>();
-  const [attempt, setAttempt] = useState(0);
-  const key = `${slug}:${locale}:${attempt}`;
+  const key = `${slug}:${locale}`;
   const text = copy[locale];
 
   useEffect(() => {
@@ -84,8 +90,7 @@ export function GearPage({ locale, currency }: Display) {
   usePageTitle(typeof product === "object" ? product.name : product === "missing" ? text.missing : undefined);
   const vi = locale === "vi";
   if (product === undefined) return <DetailShape locale={locale} />;
-  if (product === "error") return <ErrorState title={vi ? "Không tải được sản phẩm." : "Couldn’t load product."}
-    action={<Button onClick={() => setAttempt((value) => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />;
+  if (product === "error") return <PageFailed locale={locale} />;
   if (product === "missing" || product.kind === "bike") return <div className="gear-missing">
     <PageHeader title={text.missing} />
     <Button popoverTarget="search-bar">{vi ? "Tìm sản phẩm khác" : "Find another product"}</Button>

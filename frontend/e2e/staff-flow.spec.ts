@@ -7,7 +7,7 @@ const stores = [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }, { id: 2, name
 
 async function desk(page: Page, locale: string, answers: Record<string, unknown>) {
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
-  const all: Record<string, unknown> = { "/api/me": { email: "admin@example.test", role: "admin" }, "/api/admin/desk-stores": stores, "/api/admin/warranty-requests": [], [`/api/admin/orders/${orderId}`]: order, [`/api/admin/orders/${orderId}/warranty`]: [], ...answers };
+  const all: Record<string, unknown> = { "/api/me": { email: "admin@example.test", role: "admin" }, "/api/admin/desk-stores": stores, "/api/admin/warranty-requests": [], "/api/admin/payment-reviews": { count: 0 }, [`/api/admin/orders/${orderId}`]: order, [`/api/admin/orders/${orderId}/warranty`]: [], ...answers };
   await page.route((url) => url.pathname in all, (route) => route.fulfill({ json: all[new URL(route.request().url()).pathname] }));
 }
 
@@ -24,6 +24,7 @@ for (const locale of ["vi", "en"]) {
       [`/api/admin/orders/${orderId}`]: {
         ...order, total_minor: 6500125, payment_method: "card", payment_status: "paid", amount_due_minor: 0,
         customer_phone: "0901234567", customer_email: "buyer@example.test",
+        units: [{ id: "unit", last_event_id: 0, owned_bike: null, name: "Bell", sku: "BELL-LONG-SKU", size: null, finish: null, disposition: "active", shipment_id: null }],
         pickup: { store_id: 2, state: "collected", starts_at: scheduled, collected_at: collected },
       },
     });
@@ -40,7 +41,124 @@ for (const locale of ["vi", "en"]) {
     await expect(main.getByText("0901234567", { exact: true })).toBeVisible();
     await expect(main.locator(`time[datetime="${scheduled}"]`)).toBeVisible();
     await expect(main.locator(`time[datetime="${collected}"]`)).toBeVisible();
+    const payment = main.getByRole("heading", { name: vi ? "Thanh toán" : "Payment", exact: true });
+    const items = main.getByRole("heading", { name: vi ? "Sản phẩm" : "Items", exact: true });
+    const handoff = main.locator(`time[datetime="${collected}"]`);
+    const due = main.getByText(vi ? "Còn phải trả" : "Amount due", { exact: true });
+    const total = main.getByText(vi ? "Tổng đơn hàng" : "Order total", { exact: true });
+    expect((await due.boundingBox())!.y).toBeLessThan((await total.boundingBox())!.y);
+    if (vi) expect((await handoff.boundingBox())!.y).toBeLessThan((await items.boundingBox())!.y);
+    else expect((await items.boundingBox())!.x).toBeLessThan((await payment.boundingBox())!.x);
+    await expect(main.getByRole("button", { name: vi ? "Xác nhận đã nhận hàng" : "Mark collected" })).toHaveCount(0);
+    await expect(main.getByRole("link", { name: vi ? "Về danh sách đơn" : "Back to orders" })).toHaveAttribute("href", "/admin/orders");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vi ? 390 : 1440);
+  });
+
+  for (const status of [403, 404]) test(`order ${status} protects the order identity and focuses search in ${locale}`, async ({ page }) => {
+    const path = `/api/admin/orders/${orderId}`;
+    await desk(page, locale, { "/api/me": { role: "staff", email: "staff@example.test" }, "/api/admin/orders": [] });
+    let privateReads = 0;
+    page.on("request", (request) => { if (new URL(request.url()).pathname.startsWith(`${path}/`)) privateReads++; });
+    await page.route(`**${path}`, (route) => route.fulfill({ status, json: { detail: { customer_email: "hidden@example.test" } } }));
+    await page.goto(`/admin/orders/${orderId}`);
+    await expect(page.getByRole("heading", { name: vi ? "Không mở được đơn hàng" : "Order unavailable" })).toBeVisible();
+    await expect(page.getByText(vi ? "Kiểm tra mã đơn hoặc quyền truy cập" : "Check the order number or your access")).toBeVisible();
+    await expect(page.getByRole("main").getByText(/FC9AA5B0|hidden@example.test/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: vi ? "Thử lại" : "Retry" })).toHaveCount(0);
+    expect(privateReads).toBe(0);
+    await page.getByRole("link", { name: vi ? "Tìm đơn hàng" : "Find an order" }).press("Enter");
+    await expect(page.getByRole("searchbox")).toBeFocused();
+  });
+
+  test(`order retry reads the same order without repeating an uncertain write in ${locale}`, async ({ page }) => {
+    const path = `/api/admin/orders/${orderId}`;
+    await desk(page, locale, {});
+    const pickup = { store_id: 1, starts_at: "2030-01-03T01:00:00Z", state: "booked" };
+    const reads = new Set<string>();
+    let writes = 0;
+    await page.route((url) => url.pathname === path, (route) => {
+      const query = new URL(route.request().url()).search;
+      reads.add(query);
+      if (!query) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({ json: { ...order, pickup: writes ? { ...pickup, state: "collected" } : pickup } });
+    });
+    await page.route(`**${path}/collect`, (route) => {
+      writes++;
+      return route.abort();
+    });
+    await page.goto(`/admin/orders/${orderId}`);
+    await expect(page.getByRole("alert")).toHaveText(vi ? "Không tải được đơn hàng" : "Could not load order");
+    await page.getByRole("button", { name: vi ? "Thử lại" : "Retry", exact: true }).press("Enter");
+    const collect = vi ? "Xác nhận đã nhận hàng" : "Mark collected";
+    await page.getByRole("button", { name: collect }).press("Enter");
+    await page.getByRole("alertdialog").getByRole("button", { name: collect }).click();
+    await expect(page.getByRole("alert")).toHaveText(vi ? "Chưa xác nhận được thay đổi." : "Could not confirm the change.");
+    await page.getByRole("button", { name: vi ? "Tải lại đơn để kiểm tra" : "Reload order to verify" }).press("Enter");
+    await expect(page.getByRole("link", { name: vi ? "Về danh sách đơn" : "Back to orders" })).toBeVisible();
+    await expect(page.getByRole("button", { name: collect })).toHaveCount(0);
+    expect([...reads]).toEqual(["", "?v=1", "?v=2"]);
+    expect(writes).toBe(1);
+  });
+
+  test(`receipt has a print action beside the document and prints only the slip in ${locale}`, async ({ page }) => {
+    const data = { order_id: orderId, store_name_vi: "Hà Nội", store_name_en: "Hanoi", sold_at: "2030-01-03T01:00:00Z",
+      total_minor: 315000, received_minor: 400000, change_minor: 85000, repair_visit: null,
+      discount_minor: 0, discount_codes: [], lines: [{ name: "Bell", sku: "BELL-1", options: {}, quantity: 1, unit_minor: 315000 }] };
+    await page.addInitScript(() => { window.print = () => document.body.setAttribute("data-printed", "yes"); });
+    await desk(page, locale, { [`/api/admin/orders/${orderId}/receipt`]: data });
+    await page.goto(`/admin/orders/${orderId}/receipt`);
+    const heading = page.getByRole("heading", { name: vi ? "Phiếu bán hàng" : "Sales receipt" });
+    const print = page.getByRole("button", { name: vi ? "In hoặc lưu PDF" : "Print or save PDF" });
+    const openOrder = page.getByRole("link", { name: vi ? "Mở đơn hàng" : "Open the order" });
+    await expect(openOrder).toHaveAttribute("href", `/admin/orders/${orderId}`);
+    await expect(heading).toBeVisible();
+    await expect(print).toBeInViewport();
+    const slip = page.getByText(vi ? "Mã đơn hàng" : "Order ID", { exact: false }).last();
+    expect((await heading.boundingBox())!.y).toBeLessThanOrEqual((await print.boundingBox())!.y);
+    if ((await page.viewportSize())!.width < 768) expect((await slip.boundingBox())!.y).toBeLessThan((await openOrder.boundingBox())!.y);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual((await page.viewportSize())!.width);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+    await print.press("Enter");
+    await expect(page.locator("body")).toHaveAttribute("data-printed", "yes");
+    await page.emulateMedia({ media: "print" });
+    await expect(heading).toBeVisible();
+    await expect(print).toBeHidden();
+    await expect(openOrder).toBeHidden();
+    await expect(page.getByRole("banner")).toBeHidden();
+    await expect(page.getByRole("complementary")).toBeHidden();
+    await expect(page.getByText(vi ? "Thối lại" : "Change", { exact: true })).toBeVisible();
+    await expect(page.getByText(vi ? /không phải là hóa đơn giá trị gia tăng/ : /not a VAT invoice/)).toBeVisible();
+    expect((await page.getByRole("article").boundingBox())!.width).toBeLessThanOrEqual(303);
+  });
+
+  test(`receipt refuses printing while loading, after a failure, and for an unavailable receipt in ${locale}`, async ({ page }) => {
+    const path = `/api/admin/orders/${orderId}/receipt`;
+    await desk(page, locale, {});
+    const reads = new Set<string>();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route((url) => url.pathname === path, async (route) => {
+      const query = new URL(route.request().url()).search;
+      reads.add(query);
+      if (!query) {
+        await held;
+        return route.fulfill({ status: 503, json: {} });
+      }
+      return route.fulfill({ status: 404, json: { detail: { code: "receipt_not_found", customer_email: "hidden@example.test" } } });
+    });
+    await page.goto(`/admin/orders/${orderId}/receipt`);
+    const print = page.getByRole("button", { name: vi ? "In hoặc lưu PDF" : "Print or save PDF" });
+    await expect(page.getByRole("status").filter({ hasText: vi ? "Đang tải phiếu…" : "Loading receipt…" })).toBeVisible();
+    await expect(print).toHaveCount(0);
+    release();
+    await expect(page.getByRole("alert")).toHaveText(vi ? "Không tải được phiếu" : "Could not load receipt");
+    await expect(print).toHaveCount(0);
+    await page.getByRole("button", { name: vi ? "Thử lại" : "Retry" }).press("Enter");
+    await expect(page.getByText(vi ? "Không có phiếu cho đơn này" : "No receipt for this order")).toBeVisible();
+    await expect(print).toHaveCount(0);
+    await expect(page.getByText("hidden@example.test")).toHaveCount(0);
+    expect([...reads]).toEqual(["", "?v=1"]);
   });
 
   for (const answer of ["slow", "failed"]) test(`a ${answer} warranty request leaves the order search and list in ${locale}`, async ({ page }) => {
@@ -55,8 +173,9 @@ for (const locale of ["vi", "en"]) {
     await page.goto("/admin/orders");
     const row = page.getByRole("link", { name: code });
     await expect(row).toBeInViewport();
-    const note = page.getByRole("main").getByRole("status");
-    await expect(note).toHaveText(answer === "failed" ? vi ? "Không tải được yêu cầu bảo hành." : "Could not load the warranty requests." : vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…");
+    const note = page.locator(".desk-orders-warranty-link");
+    if (answer === "failed") await expect(page.getByRole("alert")).toContainText(vi ? "Không tải được yêu cầu bảo hành" : "Could not load the warranty requests");
+    else await expect(note).toHaveText(vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…");
     const search = page.getByRole("searchbox");
     await search.fill("0901");
     if (answer === "failed") return;
@@ -65,7 +184,7 @@ for (const locale of ["vi", "en"]) {
     release();
     await expect(page.getByRole("link", { name: "Escape" })).toBeVisible();
     expect(await row.boundingBox()).toEqual(place);
-    const requests = note.getByRole("link", { name: vi ? "Bảo hành đang mở · 1" : "Open warranty requests · 1" });
+    const requests = note.getByRole("link", { name: vi ? "Bảo hành đang mở · 1" : "Open warranties · 1" });
     await expect(requests).toHaveAttribute("href", "#open-warranty");
     await expect(search).toHaveValue("0901");
     await requests.press("Enter");
@@ -84,17 +203,11 @@ for (const locale of ["vi", "en"]) {
     const status = page.getByLabel(vi ? "Trạng thái" : "Status");
     await search.fill("0901");
     await search.press("Enter");
-    const toggle = page.getByRole("button", { name: vi ? /^Bộ lọc/ : /^Filters/ });
-    if (await toggle.isVisible()) {
-      await expect(status).toBeHidden();
-      await toggle.press("Enter");
-      await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    }
     await status.selectOption("kept");
     await page.getByRole("button", { name: vi ? "Trang sau" : "Next page" }).click();
     await expect.poll(() => asked.at(-1)).toBe("?offset=25&q=0901&state=kept");
     await page.getByRole("link", { name: code }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${vi ? "Chi tiết đơn hàng" : "Order details"} ${code}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${vi ? "Đơn hàng" : "Order"} ${code}`);
     await page.getByRole("link", { name: vi ? "← Đơn hàng" : "← Orders" }).click();
     await expect(status).toHaveValue("kept");
     await expect(search).toHaveValue("0901");
@@ -103,7 +216,6 @@ for (const locale of ["vi", "en"]) {
     await page.getByRole("link", { name: code }).click();
     await expect(status).toHaveCount(0);
     await page.goBack();
-    if (await toggle.isVisible() && await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
     await expect(status).toHaveValue("kept");
     // A new filter starts at the first page again.
     await status.selectOption("closed");
@@ -168,7 +280,7 @@ for (const locale of ["vi", "en"]) {
       ["goods_needed_by_booking", vi ? "Lịch hẹn xưởng còn cần món hàng trong đơn này. Hãy hoàn tất lịch hẹn trước." : "A workshop booking still needs an item of this order. Finish the booking first."],
       ["order_changed", vi ? "Bước này đã được ghi nhận hoặc không còn làm được. Hãy tải lại đơn để xem trạng thái mới." : "This step was already recorded or is no longer possible. Reload the order to see its new state."],
       ["order_refunded", vi ? "Đơn này đã được hoàn tiền. Đừng giao hàng." : "This order was refunded. Do not hand over the items."],
-      ["something_new", vi ? "Không thể xác nhận thay đổi. Hãy tải lại đơn." : "Could not confirm the change. Reload the order."],
+      ["something_new", vi ? "Chưa xác nhận được thay đổi." : "Could not confirm the change."],
     ]) {
       code = next;
       await collect.click();
@@ -243,5 +355,64 @@ for (const locale of ["vi", "en"]) {
     await page.getByRole("link", { name }).click();
     await page.getByRole("link", { name: vi ? "← Lịch nhận hàng" : "← Pickup calendar" }).click();
     await expect(page.getByLabel(vi ? "Ngày (giờ Việt Nam)" : "Date (Vietnam time)")).toHaveValue("2030-01-03");
+  });
+}
+
+for (const locale of ["vi", "en"] as const) {
+  const vi = locale === "vi";
+  test(`the order list retries the submitted search and offset after a refusal in ${locale}`, async ({ page }) => {
+    await desk(page, locale, {});
+    const asked: string[] = [];
+    let fail = true;
+    await page.route((url) => url.pathname === "/api/admin/orders", (route) => {
+      expect(route.request().method()).toBe("GET");
+      const query = new URL(route.request().url()).search;
+      asked.push(query);
+      if (query.includes("offset=25") && fail) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({ json: query.includes("offset=25") ? [] : Array.from({ length: 25 }, (_, index) => ({
+        ...order, id: `${index + 10}${orderId.slice(2)}`, payment_status: "unpaid",
+      })) });
+    });
+    await page.goto("/admin/orders");
+    const search = page.getByRole("searchbox");
+    await search.fill("0901");
+    await search.press("Enter");
+    const status = page.getByRole("combobox", { name: vi ? "Trạng thái" : "Status" });
+    await status.selectOption("kept");
+    const next = page.getByRole("button", { name: vi ? "Trang sau" : "Next page" });
+    await next.click();
+    await expect(page.getByRole("alert")).toHaveText(vi ? "Không tải được danh sách đơn hàng" : "Could not load the order list");
+    await expect(next).toHaveCount(0);
+    await expect(page.getByRole("table")).toHaveCount(0);
+    await search.fill("0902");
+    fail = false;
+    await page.getByRole("button", { name: vi ? "Thử lại" : "Retry" }).press("Enter");
+    await expect(page.getByText(vi ? "Không có đơn phù hợp" : "No matching orders")).toBeVisible();
+    expect(asked.slice(-2)).toEqual(Array(2).fill("?offset=25&q=0901&state=kept"));
+    await expect(search).toHaveValue("0902");
+    await expect(status).toHaveValue("kept");
+    expect(new URL(page.url()).search).toBe("");
+    await page.getByRole("button", { name: vi ? "Trang trước" : "Previous page" }).click();
+    await expect(page.getByRole("table")).toBeVisible();
+  });
+
+  test(`an empty order list refreshes and reports an unavailable payment review count in ${locale}`, async ({ page }) => {
+    await desk(page, locale, {});
+    let refreshed = false;
+    await page.route((url) => url.pathname === "/api/admin/orders", (route) => {
+      expect(new URL(route.request().url()).search).toBe("?offset=0");
+      return route.fulfill({ json: refreshed ? [{ ...order, payment_status: "unpaid" }] : [] });
+    });
+    await page.route((url) => url.pathname === "/api/admin/payment-reviews", (route) =>
+      route.fulfill({ status: 403, json: {} }));
+    await page.goto("/admin/orders");
+    await expect(page.getByRole("alert")).toHaveText(vi ? "Không đếm được các đơn cần kiểm tra thanh toán" : "Could not count orders needing payment review");
+    await expect(page.getByRole("button", { name: vi ? "Xem các đơn này" : "Show these orders" })).toHaveCount(0);
+    await expect(page.getByText(vi ? "Chưa có đơn hàng" : "No orders yet")).toBeVisible();
+    await expect(page.getByRole("button", { name: vi ? "Trang sau" : "Next page" })).toHaveCount(0);
+    refreshed = true;
+    await page.getByRole("button", { name: vi ? "Tải lại" : "Refresh" }).press("Enter");
+    await expect(page.locator(".desk-orders-payment strong")).toHaveText(vi ? "Chưa thanh toán" : "Unpaid");
+    await expect(page.getByRole("columnheader", { name: vi ? "Tổng tiền" : "Total" })).toHaveCount(0);
   });
 }

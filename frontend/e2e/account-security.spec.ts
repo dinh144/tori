@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { painted } from "./painted";
@@ -11,6 +11,52 @@ const devices = [
 
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
+async function shopTheme(page: Page, locale: "vi" | "en", theme: string) {
+  const root = page.locator("html");
+  if (await root.getAttribute("data-theme") !== theme) {
+    const menu = page.getByRole("button", { name: locale === "vi" ? "Mở menu" : "Open menu" });
+    const compact = await menu.isVisible();
+    if (compact && await menu.getAttribute("aria-expanded") !== "true") await menu.click();
+    await page.getByRole("switch", { name: locale === "vi" ? "Giao diện tối" : "Dark theme" }).click();
+    if (compact) await page.keyboard.press("Escape");
+  }
+  await expect(root).toHaveAttribute("data-theme", theme);
+}
+
+async function captureSecurity(page: Page, screen: string, trigger?: Locator) {
+  const directory = process.env.TORI_SECURITY_AFTER;
+  if (!directory) return;
+  const viewport = page.viewportSize()!;
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    for (const theme of ["light", "dark"]) {
+      await shopTheme(page, "vi", theme);
+      await page.mouse.move(0, 0);
+      if (trigger) {
+        await trigger.press("Enter");
+        await expect(page.getByRole("alertdialog")).toBeVisible();
+      }
+      await page.evaluate(() => document.documentElement.style.fontSize = "200%");
+      await noOverflow(page);
+      if (trigger) {
+        const dialog = page.getByRole("alertdialog");
+        expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      }
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "";
+        window.scrollTo(0, 0);
+      });
+      await painted(page);
+      await page.screenshot({ path: join(directory, `account__${screen}__${width}__${theme}__vi.jpg`), fullPage: !trigger });
+      if (trigger) {
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("alertdialog")).toBeHidden();
+      }
+    }
+  }
+  await page.setViewportSize(viewport);
 }
 
 async function open(page: Page, locale: "vi" | "en", hasPassword = true, role = "customer") {
@@ -39,6 +85,7 @@ test("the current password is asked before a new one is saved", async ({ page })
   await page.getByLabel(/^New password/).fill("a brand new password");
   await page.getByLabel(/^New password/).press("Enter");
   await expect(page.getByRole("alert")).toHaveText("The current password is not right.");
+  await expect(page.getByLabel("Current password")).toHaveAccessibleDescription("The current password is not right.");
   await page.getByLabel("Current password").fill("the old password");
   await page.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByRole("region", { name: "Password" }).getByRole("status")).toContainText("Password changed.");
@@ -63,7 +110,7 @@ test("one device or all others are signed out, never this one", async ({ page })
     ended.push(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/account/security");
+  await page.goto("/account/security?section=devices");
   const rows = page.getByRole("region", { name: "Signed-in devices" }).getByRole("listitem");
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText("Edge on WindowsThis device");
@@ -73,6 +120,7 @@ test("one device or all others are signed out, never this one", async ({ page })
   await expect(rows).toHaveCount(2);
   await page.getByRole("button", { name: "Sign out all other devices" }).click();
   await expect(rows).toHaveCount(1);
+  await expect(page.getByText("No other devices.")).toBeVisible();
   expect(ended).toEqual([`/api/me/sessions/${devices[1].id}`, "/api/me/sessions"]);
 });
 
@@ -84,7 +132,7 @@ test("data is downloaded as a file and the limit is explained", async ({ page })
     asked += 1;
     return route.fulfill(asked === 1 ? { json: { profile: { email: "test@example.test" } } } : { status: 429 });
   });
-  await page.goto("/account/security");
+  await page.goto("/account/security?section=data");
   const file = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download data" }).click();
   expect((await file).suggestedFilename()).toBe("tori-data.json");
@@ -98,10 +146,93 @@ test("staff manage their password and devices but have no customer data here", a
   await open(page, "en", true, "staff");
   await page.goto("/account/security");
   await expect(page.getByLabel("Current password")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download data" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Signed-in devices" }).click();
   await expect(page.getByText("This device")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Download data" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Request deletion" })).toHaveCount(0);
 });
+
+for (const locale of ["vi", "en"] as const) {
+  const vi = locale === "vi";
+  test(`password settings retry a read and keep both fields when the change is refused in ${locale}`, async ({ page }) => {
+    await open(page, locale);
+    let retried = false;
+    let allowRead = false;
+    let changes = 0;
+    await page.route(/\/api\/me\/password(?:\?|$)/, (route) => {
+      if (route.request().method() === "POST") {
+        changes++;
+        return route.fulfill({ status: 409 });
+      }
+      if (new URL(route.request().url()).searchParams.has("v")) retried = true;
+      return route.fulfill(allowRead ? { json: { set: true } } : { status: 503 });
+    });
+    await page.goto("/account/security");
+    const password = page.getByRole("region", { name: vi ? "Mật khẩu" : "Password" });
+    const current = password.getByLabel(vi ? "Mật khẩu hiện tại" : "Current password");
+    await expect(password.getByRole("alert")).toHaveText(vi ? "Không tải được cài đặt mật khẩu." : "Could not load password settings.");
+    await expect(current).toHaveCount(0);
+    allowRead = true;
+    await password.getByRole("button", { name: vi ? "Thử lại" : "Try again" }).press("Enter");
+    const next = password.getByLabel(vi ? /^Mật khẩu mới/ : /^New password/);
+    await current.fill("current-test-password");
+    await next.fill("replacement-test-password");
+    await password.getByRole("button", { name: vi ? "Đổi mật khẩu" : "Change password" }).press("Enter");
+    await expect(password.getByRole("alert")).toHaveText(vi ? "Chưa đổi được mật khẩu." : "Could not change password.");
+    await expect(current).toHaveValue("current-test-password");
+    await expect(next).toHaveValue("replacement-test-password");
+    await expect(current).toHaveAttribute("type", "password");
+    await expect(next).toHaveAttribute("type", "password");
+    expect(retried).toBe(true);
+    expect(changes).toBe(1);
+    if (vi) await captureSecurity(page, "security-error");
+  });
+
+  test(`security checks access before requesting private sections in ${locale}`, async ({ page }) => {
+    await open(page, locale);
+    let status = 503;
+    const requested: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/api\/me\/(password|sessions|export|deletion|rewards|trade-ins|two-step)$/.test(path)) requested.push(path);
+    });
+    await page.route(/\/api\/me(?:\?|$)/, (route) => route.fulfill({ status }));
+    await page.goto("/account/security?section=deletion");
+    await expect(page.getByRole("alert")).toHaveText(vi ? "Không tải được cài đặt bảo mật." : "Could not load security settings.");
+    expect(requested).toEqual([]);
+    status = 401;
+    await page.getByRole("button", { name: vi ? "Thử lại" : "Try again" }).press("Enter");
+    await expect(page.getByText(vi ? "Đăng nhập để xem cài đặt bảo mật." : "Sign in to view security settings.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: vi ? "Bảo mật và dữ liệu" : "Security and data" })).toHaveCount(0);
+    expect(requested).toEqual([]);
+    if (vi) await captureSecurity(page, "privacy-refused");
+    await page.locator(".security-gate").getByRole("link", { name: vi ? "Đăng nhập" : "Sign in", exact: true }).press("Enter");
+    await expect(page).toHaveURL(/\/account\/login$/);
+  });
+
+  test(`a refused export offers a deliberate retry and never downloads the error in ${locale}`, async ({ page }) => {
+    await open(page, locale);
+    let exports = 0;
+    let downloads = 0;
+    page.on("download", () => downloads++);
+    await page.route("**/api/me/export", (route) => route.fulfill(++exports === 1 ? { status: 503 } : { json: {} }));
+    await page.goto("/account/security?section=data");
+    const pane = page.getByRole("region", { name: vi ? "Tải dữ liệu của tôi" : "Download my data" });
+    const inventory = pane.getByText(vi ? /^Hồ sơ, địa chỉ/ : /^Your profile, addresses/);
+    await expect(inventory).toBeHidden();
+    await pane.locator("summary").press("Enter");
+    await expect(inventory).toBeVisible();
+    await pane.locator("summary").press("Enter");
+    await pane.getByRole("button", { name: vi ? "Tải dữ liệu" : "Download data" }).press("Enter");
+    await expect(pane.getByRole("alert")).toHaveText(vi ? "Không tải được tệp JSON." : "Could not download the JSON file.");
+    expect([exports, downloads]).toEqual([1, 0]);
+    if (vi) await captureSecurity(page, "data-export-refused");
+    const file = page.waitForEvent("download");
+    await pane.getByRole("button", { name: vi ? "Tải lại dữ liệu" : "Retry download" }).press("Enter");
+    expect((await file).suggestedFilename()).toBe("tori-data.json");
+    expect(exports).toBe(2);
+  });
+}
 
 for (const locale of ["vi", "en"] as const) {
   test(`staff enroll and sign in with a second step in ${locale}`, async ({ page }) => {
@@ -128,8 +259,7 @@ for (const locale of ["vi", "en"] as const) {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(viewport);
       for (const theme of ["light", "dark"]) {
-        const dark = page.getByRole("switch", { name: vi ? "Giao diện tối" : "Dark theme" });
-        if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+        await shopTheme(page, locale, theme);
         await noOverflow(page);
       }
     }
@@ -157,8 +287,7 @@ for (const locale of ["vi", "en"] as const) {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(viewport);
       for (const theme of ["light", "dark"]) {
-        const dark = page.getByRole("switch", { name: vi ? "Giao diện tối" : "Dark theme" });
-        if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+        await shopTheme(page, locale, theme);
         await expect(status).toBeVisible();
         await noOverflow(page);
       }
@@ -215,11 +344,18 @@ test("deletion is asked for twice and can be withdrawn", async ({ page }) => {
     if (method === "DELETE") return route.fulfill({ status: 204 });
     return route.fulfill(sent.length > 1 ? { status: 429 } : { json: { requested_at: "2026-12-23T03:10:00Z" } });
   });
-  await page.goto("/account/security");
+  await page.goto("/account/security?section=deletion");
   const section = page.getByRole("region", { name: "Delete my account" });
   const ask = section.getByRole("button", { name: "Request deletion" });
   await ask.click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Request account deletion?" });
+  const keep = dialog.getByRole("button", { name: "Keep account" });
+  await expect(keep).toBeFocused();
+  await expect(dialog).toContainText("Orders and payments stay without your name.");
+  await expect(dialog).toContainText("You can withdraw before an administrator confirms.");
+  await expect(page.getByRole("main")).toHaveCount(0);
+  await keep.press("Enter");
+  await expect(ask).toBeFocused();
   expect(sent).toEqual([]);
   await ask.press("Enter");
   await page.getByRole("alertdialog").getByRole("button", { name: "Request deletion" }).press("Enter");
@@ -233,9 +369,11 @@ test("deletion is asked for twice and can be withdrawn", async ({ page }) => {
   expect(sent).toEqual(["POST", "DELETE", "POST"]);
 });
 
+const deletionCredit = { id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c4444", store_id: 1, bike: "Old city bike", condition: "Rides well", status: "quoted", credit_vnd: 2_000_000, note: null, order_id: null, requested_at: "2026-12-20T02:00:00Z", expires_at: "2027-01-20T02:00:00Z", revision: 2, photo_ids: [], usable: true, received_order_id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c5555" };
+
 test("a credit the page had not shown is shown before deletion is asked for again", async ({ page }) => {
   await open(page, "en");
-  const credit = { id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c4444", store_id: 1, bike: "Old city bike", condition: "Rides well", status: "quoted", credit_vnd: 2_000_000, note: null, order_id: null, requested_at: "2026-12-20T02:00:00Z", expires_at: "2027-01-20T02:00:00Z", revision: 2, photo_ids: [], usable: true, received_order_id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c5555" };
+  const credit = deletionCredit;
   const sent: unknown[] = [];
   await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: sent.length ? [credit] : [] }));
   await page.route("**/api/me/deletion", (route) => {
@@ -243,7 +381,7 @@ test("a credit the page had not shown is shown before deletion is asked for agai
     sent.push(route.request().postDataJSON());
     return route.fulfill(sent.length === 1 ? { status: 409, json: { detail: { code: "trade_in_credit_unseen" } } } : { json: { requested_at: "2026-12-23T03:10:00Z" } });
   });
-  await page.goto("/account/security");
+  await page.goto("/account/security?section=deletion");
   const section = page.getByRole("region", { name: "Delete my account" });
   const ask = section.getByRole("button", { name: "Request deletion" });
   const dialog = page.getByRole("alertdialog");
@@ -251,13 +389,43 @@ test("a credit the page had not shown is shown before deletion is asked for agai
   await expect(section).not.toContainText("Trade-in credit you will lose");
   await ask.click();
   await dialog.getByRole("button", { name: "Request deletion" }).click();
-  await expect(section.getByRole("alert")).toContainText("Request not sent: you have a new trade-in credit, or the amount of one has changed.");
+  await expect(section.getByRole("alert")).toContainText("Your trade-in credit changed.");
   await expect(section).toContainText("Trade-in credit you will lose");
-  await ask.click();
+  await section.getByRole("button", { name: "Review request" }).click();
   await expect(dialog).toContainText("Old city bike");
   await dialog.getByRole("button", { name: "Request deletion" }).click();
   await expect(section.getByRole("status")).toHaveText("Request sent.");
   expect(sent).toEqual([{ seen_credits: {} }, { seen_credits: { [credit.id]: 2_000_000 } }]);
+});
+
+test("a failed deletion credit check can only retry the read", async ({ page }) => {
+  await open(page, "vi");
+  let posted = 0;
+  let allowRead = false;
+  await page.route("**/api/me/trade-ins", (route) => route.fulfill(posted && !allowRead
+    ? { status: 503 }
+    : { json: allowRead ? [{ ...deletionCredit, bike: "Xe đạp phố" }] : [] }));
+  await page.route("**/api/me/deletion", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    posted++;
+    return route.fulfill({ status: 409 });
+  });
+  await page.goto("/account/security?section=deletion");
+  const pane = page.getByRole("region", { name: "Xóa tài khoản" });
+  await pane.getByRole("button", { name: "Yêu cầu xóa tài khoản" }).press("Enter");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Gửi yêu cầu xóa" }).press("Enter");
+  await expect(pane.getByText("Không kiểm tra được khoản thu cũ.")).toBeVisible();
+  const review = pane.getByRole("button", { name: "Xem lại yêu cầu" });
+  await expect(review).toHaveCount(0);
+  allowRead = true;
+  await pane.getByRole("button", { name: "Thử lại" }).press("Enter");
+  await expect(review).toBeVisible();
+  await expect(pane).toContainText(/2\.000\.000\s₫/);
+  expect(posted).toBe(1);
+  await captureSecurity(page, "deletion-refused");
+  await review.press("Enter");
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  expect(posted).toBe(1);
 });
 
 test("an old sign-in is sent to sign in again and comes back here", async ({ page }) => {
@@ -266,21 +434,21 @@ test("an old sign-in is sent to sign in again and comes back here", async ({ pag
     await open(page, locale);
     await page.route("**/api/me/deletion", (route) => route.request().method() === "POST" ? route.fulfill({ status: 401, json: { detail: { code: "recent_sign_in_required" } } }) : route.fallback());
     await page.route("**/api/auth/login", (route) => route.fulfill({ json: { signed_in: true } }));
-    await page.goto("/account/security");
+    await page.goto("/account/security?section=deletion");
     const ask = page.getByRole("region", { name: vi ? "Xóa tài khoản" : "Delete my account" }).getByRole("button", { name: vi ? "Yêu cầu xóa tài khoản" : "Request deletion" });
     await ask.click();
-    await page.getByRole("alertdialog").getByRole("button", { name: vi ? "Yêu cầu xóa tài khoản" : "Request deletion" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: vi ? "Gửi yêu cầu xóa" : "Request deletion" }).click();
     await expect(page).toHaveURL(/\/account\/login$/);
     await expect(page.getByRole("status")).toHaveText(vi ? "Để tải dữ liệu hoặc xóa tài khoản, bạn cần đăng nhập lại bằng mật khẩu. Sau đó bạn sẽ quay về trang bảo mật. Nếu bạn đăng nhập bằng Google hoặc Facebook, hãy đặt mật khẩu ở trang bảo mật trước." : "To download your data or delete your account, sign in again with your password. You will then return to the security page. If you sign in with Google or Facebook, set a password on the security page first.");
     for (const theme of ["light", "dark"]) {
-      const dark = page.getByRole("switch", { name: vi ? "Giao diện tối" : "Dark theme" });
-      if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+      await shopTheme(page, locale, theme);
       await noOverflow(page);
     }
     await page.locator("input[type=email]").fill("test@example.test");
     await page.locator("input[type=password]").fill("local-test-password");
     await page.locator("input[type=password]").press("Enter");
     await expect(page).toHaveURL(/\/account\/security$/);
+    await page.getByRole("link", { name: vi ? "Xóa tài khoản" : "Delete my account" }).click();
     await expect(ask).toBeVisible();
   }
 });
@@ -291,7 +459,7 @@ test("an old sign-in asking for data is sent to sign in again too", async ({ pag
     await open(page, locale);
     await page.route("**/api/me/export", (route) => route.fulfill({ status: 401, json: { detail: { code: "recent_sign_in_required" } } }));
     await page.route("**/api/auth/login", (route) => route.fulfill({ json: { signed_in: true } }));
-    await page.goto("/account/security");
+    await page.goto("/account/security?section=data");
     const download = page.getByRole("button", { name: vi ? "Tải dữ liệu" : "Download data" });
     await download.click();
     await expect(page).toHaveURL(/\/account\/login$/);
@@ -300,6 +468,7 @@ test("an old sign-in asking for data is sent to sign in again too", async ({ pag
     await page.locator("input[type=password]").fill("local-test-password");
     await page.locator("input[type=password]").press("Enter");
     await expect(page).toHaveURL(/\/account\/security$/);
+    await page.getByRole("link", { name: vi ? "Tải dữ liệu" : "Download data" }).click();
     await expect(download).toBeVisible();
   }
 });
@@ -317,24 +486,28 @@ test("the points a deletion takes are counted before the request is sent", async
       [20000, [12000, 990], locale === "vi" ? "Số điểm thưởng bạn sẽ mất: 32.990 (gồm 12.990 điểm đang chờ)." : "Reward points you will lose: 32,990 (including 12,990 still waiting)."],
     ] as [number, number[], string][]) {
       Object.assign(wallet, { balance, waiting: points.map((count) => ({ points: count, usable_at: null })) });
-      await page.goto("/account/security");
+      await page.goto("/account/security?section=deletion");
       await expect(section.getByText(text, { exact: true })).toBeVisible();
       await ask.click();
       await expect(page.getByRole("alertdialog")).toContainText(text);
       await noOverflow(page);
+      if (locale === "vi" && !points.length && process.env.TORI_SECURITY_AFTER) {
+        await page.getByRole("alertdialog").getByRole("button", { name: "Giữ tài khoản" }).click();
+        await captureSecurity(page, "deletion-confirm", ask);
+      }
     }
     const file = `deletion-points-${info.project.name}-${locale}.png`;
     await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file) });
     // Nothing to lose, nothing to say.
     Object.assign(wallet, { balance: 0, waiting: [] });
-    await page.goto("/account/security");
+    await page.goto("/account/security?section=deletion");
     await ask.click();
     await expect(page.getByRole("alertdialog")).toBeVisible();
     await expect(page.getByText(/điểm thưởng bạn sẽ mất|points you will lose/)).toHaveCount(0);
   }
   // Without the count there is no button to press.
   await page.route("**/api/me/rewards", (route) => route.fulfill({ status: 503 }));
-  await page.goto("/account/security");
+  await page.goto("/account/security?section=deletion");
   await expect(page.getByRole("region", { name: "Delete my account" }).getByRole("alert")).toBeVisible();
   await expect(page.getByRole("button", { name: "Request deletion" })).toHaveCount(0);
 });
@@ -347,7 +520,7 @@ test("a credit for an old bike the shop has is named before the deletion is aske
     await open(page, locale);
     let rows = [credit, { ...credit, id: "t2", bike: "Still at home", received_order_id: null }, { ...credit, id: "t3", bike: "Over", usable: false }];
     await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: rows }));
-    await page.goto("/account/security");
+    await page.goto("/account/security?section=deletion");
     const section = page.getByRole("region", { name: vi ? "Xóa tài khoản" : "Delete my account" });
     await expect(section.getByText(text)).toBeVisible();
     await section.getByRole("button", { name: vi ? "Yêu cầu xóa tài khoản" : "Request deletion" }).click();
@@ -357,14 +530,14 @@ test("a credit for an old bike the shop has is named before the deletion is aske
     await expect(page.getByText(/Still at home|Over/)).toHaveCount(0);
     await noOverflow(page);
     rows = [];
-    await page.goto("/account/security");
+    await page.goto("/account/security?section=deletion");
     await section.getByRole("button", { name: vi ? "Yêu cầu xóa tài khoản" : "Request deletion" }).click();
     await expect(question).toBeVisible();
     await expect(page.getByText(/Khoản thu cũ bạn sẽ mất|credit you will lose/)).toHaveCount(0);
   }
   // A failed list must not hide the loss.
   await page.route("**/api/me/trade-ins", (route) => route.fulfill({ status: 503 }));
-  await page.goto("/account/security");
+  await page.goto("/account/security?section=deletion");
   await expect(page.getByRole("region", { name: "Delete my account" }).getByRole("alert")).toBeVisible();
   await expect(page.getByRole("button", { name: "Request deletion" })).toHaveCount(0);
 });
@@ -466,8 +639,7 @@ test("the privacy page is reached from every page and fits", async ({ page }, in
     await expect(page.getByText(locale === "vi" ? "vốn không kèm tên" : "never showed a name")).toHaveCount(0);
     await expect(page.getByText(locale === "vi" ? "Mô tả việc sửa xe và vị trí lắp phụ tùng cũng được giữ nguyên; nhân viên được nhắc không ghi tên hay số điện thoại vào đó." : "Descriptions of repair work and of where a part was fitted stay as they are too; staff are reminded not to write a name or phone number there.")).toBeVisible();
     for (const theme of ["light", "dark"]) {
-      const dark = page.getByRole("switch", { name: locale === "vi" ? "Giao diện tối" : "Dark theme" });
-      if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+      await shopTheme(page, locale, theme);
       await noOverflow(page);
       const file = `privacy-${info.project.name}-${locale}-${theme}.png`;
       await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
@@ -481,16 +653,26 @@ test("the security page fits in both languages and themes", async ({ page }, inf
     await open(page, locale);
     await page.goto("/account/security");
     for (const theme of ["light", "dark"]) {
-      const dark = page.getByRole("switch", { name: locale === "vi" ? "Giao diện tối" : "Dark theme" });
-      if (await dark.isChecked() !== (theme === "dark")) await dark.click();
-      await expect(page.getByLabel(locale === "vi" ? "Mật khẩu hiện tại" : "Current password")).toBeVisible();
+      await shopTheme(page, locale, theme);
+      const vi = locale === "vi";
+      const password = page.getByLabel(vi ? "Mật khẩu hiện tại" : "Current password");
+      const nav = page.getByRole("navigation", { name: vi ? "Bảo mật và dữ liệu" : "Security and data" });
+      await expect(nav.getByRole("link", { name: vi ? "Mật khẩu" : "Password" })).toHaveAttribute("aria-current", "page");
+      await expect(password).toBeVisible();
+      await expect(page.getByRole("region", { name: vi ? "Thiết bị đang đăng nhập" : "Signed-in devices" })).toHaveCount(0);
+      const devices = nav.getByRole("link", { name: vi ? "Thiết bị đăng nhập" : "Signed-in devices" });
+      await devices.press("Enter");
+      await expect(devices).toHaveAttribute("aria-current", "page");
       await expect(page.getByText(/^Edge (trên|on) Windows$/)).toBeVisible();
-      await expect(page.getByRole("button", { name: /^(Tải dữ liệu|Download data)$/ })).toBeVisible();
-      await expect(page.getByRole("button", { name: /^(Yêu cầu xóa tài khoản|Request deletion)$/ })).toBeVisible();
+      await expect(password).toBeHidden();
+      await noOverflow(page);
+      await page.goBack();
+      await expect(password).toBeVisible();
       await noOverflow(page);
       const file = `security-${info.project.name}-${locale}-${theme}.png`;
       await painted(page);
       await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
     }
+    if (locale === "vi") await captureSecurity(page, "security");
   }
 });

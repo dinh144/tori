@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ShopApiError, shopRequest, type Locale } from "./api";
-import { Loading, Nothing } from "./states";
+import { Button } from "./components/ui/button";
+import { ErrorState, Loading, Nothing, PageHeader } from "./states";
+import "./account-service-history.css";
 
 type Job = {
   id: string;
@@ -23,6 +25,7 @@ const copy = {
     unlinked: "Jobs without a linked bike",
     signIn: "Sign in to see your service history",
     error: "Could not load your service history.",
+    retry: "Try again",
     parts: "Parts used",
   },
   vi: {
@@ -31,6 +34,7 @@ const copy = {
     unlinked: "Dịch vụ chưa gắn với xe",
     signIn: "Đăng nhập để xem lịch sử dịch vụ",
     error: "Không thể tải lịch sử dịch vụ của bạn.",
+    retry: "Thử lại",
     parts: "Phụ tùng đã dùng",
   },
 };
@@ -39,6 +43,8 @@ export function AccountServiceHistory({ locale }: { locale: Locale }) {
   const words = copy[locale];
   const [history, setHistory] = useState<History[]>();
   const [failure, setFailure] = useState<"signIn" | "error">();
+  const [attempt, setAttempt] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     let active = true;
     void shopRequest<History[]>("/me/service-history").then((groups) => {
@@ -47,24 +53,28 @@ export function AccountServiceHistory({ locale }: { locale: Locale }) {
       if (active) setFailure(error instanceof ShopApiError && error.status === 401 ? "signIn" : "error");
     });
     return () => { active = false; };
-  }, []);
+  }, [attempt]);
   const date = new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en", {
     dateStyle: "long", timeZone: "UTC",
   });
 
-  return <section className="account-panel" aria-labelledby="service-history-title">
-    <h1 id="service-history-title">{historyTitle[locale]}</h1>
-    <Link to="/account">{words.back}</Link>
-    {failure === "signIn" && <Link to="/account/login">{words.signIn}</Link>}
-    {failure === "error" && <p role="alert">{words.error}</p>}
-    {!history && !failure && <Loading locale={locale} />}
+  return <section className="service-history" aria-label={historyTitle[locale]}>
+    <Link className="service-history-back" to="/account">{words.back}</Link>
+    <PageHeader title={historyTitle[locale]} headingRef={heading} />
+    {failure === "signIn" && <Button render={<Link to="/account/login" />}>{words.signIn}</Button>}
+    {failure === "error" && <ErrorState title={words.error} action={<Button variant="outline" onClick={() => {
+      heading.current?.focus();
+      setFailure(undefined);
+      setAttempt((value) => value + 1);
+    }}>{words.retry}</Button>} />}
+    {!history && !failure && <Loading locale={locale} rows={2} />}
     {history?.length === 0 && <Nothing>{words.empty}</Nothing>}
-    {history?.map((group) => <section key={group.bike_id ?? "unlinked"}>
+    {history?.map((group) => <section className="service-history-group" key={group.bike_id ?? "unlinked"} aria-label={group.bike_name ?? words.unlinked}>
       <h2>{group.bike_name ?? words.unlinked}</h2>
-      <ul className="account-addresses w-full">
-        {group.jobs.map((job) => <li key={job.id} className="address-card">
-          <h3 className="m-0">{job.service[locale]}</h3>
-          <p><time dateTime={job.completed_on}>{date.format(new Date(job.completed_on))}</time> · {job.store[locale]}</p>
+      <ul className="service-history-jobs" role="list">
+        {group.jobs.map((job) => <li key={job.id}>
+          <h3>{job.service[locale]}</h3>
+          <p className="service-history-when"><time dateTime={job.completed_on}>{date.format(new Date(job.completed_on))}</time> · {job.store[locale]}</p>
           {job.work.length > 0 && <ul className="list-disc ps-5">
             {job.work.map((work, index) => <li key={index}>{work}</li>)}
           </ul>}

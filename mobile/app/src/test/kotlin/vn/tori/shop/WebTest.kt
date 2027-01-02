@@ -62,6 +62,7 @@ class WebTest {
         val page = entryPage("/orders/</script><script>alert(\"x\")", "en")
         assertEquals(1, Regex("</script>").findAll(page).count())
         assertTrue("localStorage.setItem('tori-locale',\"en\")" in page)
+        assertTrue("sessionStorage.setItem('tori-embedded','android')" in page)
         assertTrue("\\\"x\\\"" in page)
     }
 

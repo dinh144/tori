@@ -1,4 +1,6 @@
+import { embedded } from "./embedded";
 import { Suspense, useEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { formatPrice, type Locale } from "./api";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
@@ -7,6 +9,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { DeskPicker, PageButtons } from "./staff-desk-controls";
 import { ErrorState, Loading, Nothing, PageHeader, Rows, useNavCount, WaitButton } from "./states";
+import { useAdminData } from "./staff-request";
 import { ViewTabs } from "./view-tabs";
 import { saved } from "./staff-saved";
 import { NoNamesHint } from "./no-names-hint";
@@ -15,6 +18,7 @@ import { GuestDone } from "./guest-done";
 import { lazyPage } from "./lazy-page";
 import { usePageTitle } from "./page-title";
 import "./workshop.css";
+import "./staff-assessments.css";
 import { optionText } from "./variant-choices";
 
 type Text = (english: string, vietnamese: string) => string;
@@ -169,7 +173,7 @@ export function SlotPicker({ locale, service, stores, storeId, bookingId, from, 
       </div> : <label>{contactLabel}<Input value={contact} onChange={(event) => setContact(event.target.value)} maxLength={254} required /></label>)}
     </div>
     {!newRide && slots?.starts_at.length === 0 && <p role="status">{text("No available times on this date.", "Không còn khung giờ trống trong ngày này.")}</p>}
-    {error != null && <p role="alert">{newRide && loadError ? text("Couldn’t load times", "Không tải được giờ trống") : newRide && lostSlot ? text("This time is taken", "Giờ này đã kín") : errorCopy(error, text)}
+    {error != null && <p role="alert">{bookingId && slots ? <>{text("Could not update booking.", "Không cập nhật được lịch hẹn.")} </> : null}{newRide && loadError ? text("Couldn’t load times", "Không tải được giờ trống") : newRide && lostSlot ? text("This time is taken", "Giờ này đã kín") : errorCopy(error, text)}
       {(!newRide || loadError || lostSlot) && <> <button type="button" onClick={() => setAttempt(attempt + 1)}>{loadError && newRide ? text("Reload times", "Tải lại giờ") : text("Refresh times", "Cập nhật giờ")}</button></>}
     </p>}
     <WaitButton type="submit" busy={busy} disabled={newRide ? !slots?.starts_at.length || lostSlot : !chosen}>{busy && newRide ? text("Booking…", "Đang đặt lịch…") : action ?? text("Confirm time", "Xác nhận giờ hẹn")}</WaitButton>
@@ -219,7 +223,7 @@ function QuoteSummary({ locale, quote, staff = false }: { locale: Locale; quote:
 }
 
 /** Null while the visit has no quote. */
-const readQuote = <View extends Quote = Quote>(path: string) => read<View | null>(`${path}/quote`);
+const readQuote = <View extends Quote = Quote>(path: string, signal?: AbortSignal) => read<View | null>(`${path}/quote`, { signal });
 
 export function WorkshopBooking({ locale }: { locale: Locale }) {
   const text = language(locale);
@@ -267,49 +271,56 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
     try { await callback(); } catch (cause) { setError(cause); }
     finally { setBusy(false); }
   };
-  const workshop = <Link to="/workshop">{text("Back to workshop", "Quay lại xưởng")}</Link>;
+  const backTo = testRide ? `/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}` : "/workshop";
+  const backLabel = testRide ? text("Back to test rides", "Quay lại đặt lịch thử xe") : text("Back to workshop", "Quay lại xưởng");
+  const completed = booking?.state === "completed";
+  const heading = embedded ? <h1 className="sr-only">{title}</h1> : <PageHeader title={title} />;
   if (!booking) return <section className="workshop-page booking-recovery">
-    {ownerRequired ? <><PageHeader title={title} /><NeedsAccount text={text} /></>
+    {ownerRequired ? <>{heading}<NeedsAccount text={text} /></>
       : refused ? <>
         <PageHeader title={refusedTitle} description={text("Check the link or contact the store.", "Kiểm tra lại liên kết hoặc liên hệ cửa hàng.")} />
-        <div className="workshop-actions"><Button render={<Link to="/support" />}>{text("Contact support", "Liên hệ hỗ trợ")}</Button>{workshop}</div>
+        <div className="workshop-actions"><Button render={<Link to="/support" />}>{text("Contact support", "Liên hệ hỗ trợ")}</Button>{!embedded && <Link to={backTo}>{backLabel}</Link>}</div>
       </> : loadError != null ? <>
-        <PageHeader title={title} />
+        {heading}
         <ErrorState title={text("Couldn’t load booking", "Chưa tải được lịch hẹn")} action={<Button variant="outline" onClick={() => setAttempt(attempt + 1)}>{text("Try again", "Thử lại")}</Button>} />
       </> : <>
-        <PageHeader title={title} />
+        {heading}
         <p role="status">{text("Loading booking…", "Đang tải lịch hẹn…")}</p><Rows count={3} />
       </>}
   </section>;
-  return <section className="workshop-page">
-    {testRide ? <Link to={`/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}`}>
-      {text("Back to test rides", "Quay lại đặt lịch thử xe")}
-    </Link> : workshop}
-    <h1>{title}</h1>
+  return <section className="workshop-page workshop-booking" aria-label={title}>
+    {!completed && !embedded && <Link className="workshop-booking-back" to={backTo}>{backLabel}</Link>}
+    {heading}
     {error instanceof ApiError && error.code === "order_owner_sign_in_required" ? <NeedsAccount text={text} />
-      : error != null && <p role="alert">{errorCopy(error, text)}</p>}
-    {booking && <article className="workshop-panel">
-      <h2>{booking[`name_${locale}`] || booking.name}</h2>
+      : error != null && <><p role="alert">{errorCopy(error, text)}</p>
+        <WaitButton variant="outline" busy={busy} onClick={() => act(refresh)}>{text("Reload appointment", "Tải lại lịch hẹn")}</WaitButton></>}
+    <article className="workshop-panel workshop-booking-record">
+      <div className="workshop-booking-heading">
+        <h2>{booking[`name_${locale}`] || booking.name}</h2>
+        <p role="status">{bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")}</p>
+      </div>
+      <div className="workshop-booking-when">
+        <p>{clock(locale, "medium").formatRange(new Date(booking.starts_at), new Date(booking.ends_at))}</p>
+        <p>{text("Vietnam time", "Giờ Việt Nam")}</p>
+        <p>{booking[`store_name_${locale}`]}</p>
+      </div>
       {booking.visit && <p>{[booking.visit[`name_${locale}`] ?? booking.visit.name, options(booking.visit, locale)].filter(Boolean).join(" · ")}</p>}
       {booking.service_code === "test-ride" && <p>{text("Free.", "Miễn phí.")}</p>}
       {booking.service_code === "test-ride" && booking.state === "booked" && booking.reminder_at && <p>{text("A reminder email is scheduled for", "Thư nhắc lịch hẹn sẽ gửi vào")} {when(locale, booking.reminder_at, "medium")} ({text("Vietnam time", "giờ Việt Nam")}).</p>}
       {booking.service_code === "test-ride" && (booking.state === "cancelled_by_customer" || booking.state === "cancelled_by_shop") && <p>{text("No reminder email will be sent for this cancelled ride.", "Thư nhắc cho lịch thử xe đã hủy này sẽ không được gửi.")}</p>}
       {booking.service_code === "first-year-service" && <p>{text("Free first-year service. A missed visit uses it unless the store corrects it.", "Bảo dưỡng năm đầu miễn phí. Nếu vắng mặt, lượt này được tính là đã dùng trừ khi cửa hàng điều chỉnh.")}</p>}
-      <p>{booking[`store_name_${locale}`]}</p>
-      <p>{clock(locale, "medium").formatRange(new Date(booking.starts_at), new Date(booking.ends_at))} · {text("Vietnam time", "Giờ Việt Nam")}</p>
-      <p role="status">{bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")}</p>
       {booking.state === "booked" && <div className="workshop-actions">
-        <Button variant="outline" type="button" disabled={busy} aria-expanded={move} onClick={() => setMove(!move)}>{text("Reschedule", "Đổi lịch")}</Button>
+        <Button variant={quote?.complete && !quote.decision ? "outline" : "default"} type="button" disabled={busy} aria-expanded={move} onClick={() => setMove(!move)}>{text("Reschedule", "Đổi lịch")}</Button>
         <ConfirmButton locale={locale} disabled={busy} label={text("Cancel booking", "Hủy lịch hẹn")} keep={text("Keep booking", "Giữ lịch hẹn")}
           title={text("Cancel this booking?", "Hủy lịch hẹn này?")}
           text={text("This time opens up for others. To come after all, you need a new booking.", "Khung giờ này sẽ mở lại cho người khác. Nếu vẫn muốn đến, bạn cần đặt lịch mới.")}
           onConfirm={() => void act(async () => setBooking(await post<Booking>(`${path}/cancel`, { revision: booking.revision })))} />
       </div>}
-      {move && booking.state === "booked" && <SlotPicker locale={locale} service={booking.service_code} stores={[]} storeId={booking.store_id} bookingId={booking.id} from={booking.starts_at} busy={busy} onPick={async (_, starts_at) => {
+    </article>
+    {move && booking.state === "booked" && <SlotPicker locale={locale} service={booking.service_code} stores={[]} storeId={booking.store_id} bookingId={booking.id} from={booking.starts_at} busy={busy} onPick={async (_, starts_at) => {
         setBusy(true); try { setBooking(await post<Booking>(`${path}/reschedule`, { revision: booking.revision, starts_at })); setMove(false); } finally { setBusy(false); }
-      }} />}
-    </article>}
-    {booking?.service_code === "repair-assessment" && <article className="workshop-panel">
+    }} />}
+    {booking.service_code === "repair-assessment" && <article className="workshop-panel">
       <h2>{text("Repair quote", "Báo giá sửa chữa")}</h2>
       {quote ? <><QuoteSummary locale={locale} quote={quote} />
       {quote.payment && quote.payment !== "none" && <Suspense fallback={null}><RepairDue locale={locale} payment={quote.payment} total={quote.total_vnd} order={quote.order_id} /></Suspense>}
@@ -325,55 +336,122 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
       </div>}</> : <p>{text("No quote yet. The workshop will inspect the bike first.", "Chưa có báo giá. Xưởng sẽ kiểm tra xe trước.")}</p>}
       <WaitButton variant="outline" busy={busy} onClick={() => act(refresh)}>{text("Refresh booking", "Cập nhật lịch hẹn")}</WaitButton>
     </article>}
-    {booking && <GuestDone locale={locale} />}
+    {completed && !embedded && <Link className="button button-line workshop-booking-back" to={backTo}>{backLabel}</Link>}
+    <GuestDone locale={locale} />
   </section>;
 }
 
 /** `refused` comes from the staff pages, so customers do not load its texts. */
 export function AssessmentDesk({ locale, admin, refused }: { locale: Locale; admin: boolean; refused: Refused }) {
-  const text = language(locale);
-  const [bookings, setBookings] = useState<StaffBooking[]>();
-  const [selected, setSelected] = useState<StaffBooking>();
-  const [error, setError] = useState<unknown>();
-  // A link from the order of a finished repair names its visit.
   const [params] = useSearchParams();
   const linked = params.get("visit");
+  return <AssessmentWorkspace key={linked ?? ""} locale={locale} admin={admin} refused={refused} linked={linked} />;
+}
+
+const assessmentsPath = "/admin/workshop/assessments";
+const assessmentPageSize = 50;
+
+function AssessmentWorkspace({ locale, admin, refused, linked }: { locale: Locale; admin: boolean; refused: Refused; linked: string | null }) {
+  const text = language(locale);
+  // A link from a finished repair names its visit, even when it is outside the current page.
+  const [opened, setOpened] = useState<StaffBooking | null>();
   const [view, setView] = useState(linked ? "completed" : "active");
   const [offset, setOffset] = useState(0);
-  const latest = useRef("");
-  // A full page of 50 may have more behind it, so it gives no number.
-  useNavCount("workshop/assessments", view === "active" && !offset && bookings && bookings.length < 50 ? bookings.length : undefined);
-  const refresh = () => {
-    const path = `/admin/workshop/assessments?view=${view}&offset=${offset}`;
-    latest.current = path;
-    return read<StaffBooking[]>(path).then((rows) => { if (latest.current === path) { setBookings(rows); setError(undefined); } }).catch(setError);
-  };
-  useEffect(() => { setBookings(undefined); setError(undefined); refresh(); }, [view, offset]);
+  const [revision, setRevision] = useState(0);
+  const [linkRevision, setLinkRevision] = useState(0);
+  const list = useAdminData<StaffBooking[]>(`${assessmentsPath}?view=${view}&offset=${offset}&v=${revision}`);
+  const direct = useAdminData<StaffBooking[]>(linked && opened === undefined
+    ? `${assessmentsPath}?view=completed&visit=${encodeURIComponent(linked)}&v=${linkRevision}` : null);
+  const selected = opened === undefined ? direct.data?.[0] : opened;
+  const showDirect = !!linked && opened === undefined && !selected;
+  const detail = useRef<HTMLHeadingElement>(null);
+  const origin = useRef<HTMLButtonElement>(null);
+  const visits = useRef<HTMLDivElement>(null);
+  const restore = useRef(false);
+  const grouped = new Map<string, StaffBooking[]>();
+  for (const booking of list.data ?? []) {
+    const day = localDay(new Date(booking.starts_at));
+    const group = grouped.get(day);
+    if (group) group.push(booking);
+    else grouped.set(day, [booking]);
+  }
+  const date = new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", {
+    timeZone: "Asia/Ho_Chi_Minh", weekday: "long", day: "numeric", month: "short", year: "numeric",
+  });
+  useNavCount("workshop/assessments", view === "active" && !offset && list.data && list.data.length < assessmentPageSize ? list.data.length : undefined);
+
   useEffect(() => {
-    if (linked) read<StaffBooking[]>(`/admin/workshop/assessments?view=completed&visit=${encodeURIComponent(linked)}`).then(([found]) => { if (found) setSelected(found); }).catch(setError);
-  }, [linked]);
-  return <section className="workshop-page">
-    <h1>{text("Free visits", "Lịch hẹn miễn phí")}</h1>
-    <p>{text("Repair assessments, test rides and first-year services.", "Đánh giá sửa chữa, đạp thử xe và bảo dưỡng năm đầu.")}</p>
-    {error != null && <p role="alert">{errorCopy(error, text)}</p>}
-    <article className="workshop-panel">
-      <h2>{text("Bookings", "Lịch hẹn")}</h2>
+    if (selected || showDirect) {
+      detail.current?.focus();
+    } else if (restore.current) {
+      restore.current = false;
+      (origin.current?.isConnected ? origin.current : visits.current)?.focus();
+    }
+  }, [selected?.id, showDirect]);
+
+  const back = () => { restore.current = true; setOpened(null); };
+  const retry = text("Retry", "Thử lại");
+  const loading = <><p role="status">{text("Loading visits…", "Đang tải lịch hẹn…")}</p><Rows count={3} /></>;
+  const problem = text("Could not load visits", "Không tải được lịch hẹn");
+  const reload = () => setRevision((value) => value + 1);
+  const listWaiting = list.refreshing && list.error;
+  const linkWaiting = direct.refreshing || (!direct.data && !direct.error);
+  const backButton = <Button variant="link" onClick={back}>{text("Back to visits", "Về danh sách lịch hẹn")}</Button>;
+
+  return <section className="workshop-page staff-assessments" data-visit-open={!!selected || showDirect}>
+    <PageHeader title={text("Free visits", "Lịch hẹn miễn phí")} />
+    <div className="staff-assessment-tabs">
       <ViewTabs label={text("Which bookings", "Nhóm lịch hẹn")} value={view} choose={(value) => { setView(value); setOffset(0); }}
         views={[["active", text("To do", "Cần làm")], ["completed", text("Inspected", "Đã kiểm tra")], ["closed", text("Cancelled or missed", "Đã hủy hoặc vắng")]]}>
-      {!bookings ? error == null && <Loading locale={locale} /> : !bookings.length && <Nothing next={text("Choose another list above.", "Chọn danh sách khác ở trên.")}>{text("Nothing here.", "Không có lịch nào.")}</Nothing>}
-      {bookings?.map((booking) => <Button key={booking.id} variant="outline" aria-pressed={booking.id === selected?.id} onClick={() => setSelected(booking)}>
-        <span>{when(locale, booking.starts_at, "medium")} · {booking[`name_${locale}`] || booking.name} · {bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")} · {booking.contact ?? booking.id.slice(0, 8)}{booking.payment && paymentStates[booking.payment] && <> · <strong className="whitespace-nowrap">{text(...paymentStates[booking.payment])}</strong></>}</span>
-      </Button>)}
-      <PageButtons locale={locale} offset={offset} go={setOffset} size={50} more={bookings?.length === 50} />
+        <div className="staff-assessment-list" ref={visits} tabIndex={-1}>
+          {list.error && !listWaiting ? <ErrorState title={problem}
+            detail={list.status === 401 || list.status === 403 ? errorCopy(new ApiError(list.status), text) : undefined}
+            action={<Button variant="outline" onClick={reload}>{retry}</Button>} />
+            : !list.data ? loading : !list.data.length && <Nothing next={text("Choose another list above.", "Chọn nhóm lịch hẹn khác ở trên.")}>
+              {text("No visits in this view", "Không có lịch hẹn trong nhóm này")}
+            </Nothing>}
+          {[...grouped].map(([day, bookings]) => <div key={day} className="staff-assessment-day">
+            <h2><time dateTime={day}>{date.format(new Date(bookings[0].starts_at))}</time></h2>
+            <ul className="record-list">{bookings.map((booking) => <li key={booking.id}>
+              <button className="staff-assessment-row" type="button" aria-pressed={selected?.id === booking.id} onClick={(event) => {
+                origin.current = event.currentTarget;
+                setOpened(booking);
+                if (selected?.id === booking.id) detail.current?.focus();
+              }}>
+                <span className="sr-only">{text("Open booking", "Mở lịch hẹn")}</span>
+                <time dateTime={booking.starts_at}>{when(locale, booking.starts_at)}</time>
+                <span className="staff-assessment-row-copy">
+                  <strong>{booking[`name_${locale}`] || booking.name || text("Visit", "Lịch hẹn")}</strong>
+                  <span>{booking.contact ?? booking.id.slice(0, 8)}</span>
+                  <span>{bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")}
+                    {booking.payment && paymentStates[booking.payment] && <> · <strong>{text(...paymentStates[booking.payment])}</strong></>}
+                  </span>
+                </span>
+                <ChevronRight aria-hidden="true" />
+              </button>
+            </li>)}</ul>
+          </div>)}
+          {list.data && (offset > 0 || list.data.length === assessmentPageSize) && <PageButtons locale={locale} offset={offset} go={setOffset} size={assessmentPageSize} more={list.data.length === assessmentPageSize} />}
+        </div>
       </ViewTabs>
-    </article>
-    {selected && <AssessmentEditor key={selected.id} locale={locale} admin={admin} refused={refused} initial={selected} onChange={refresh} />}
+      <div className="staff-assessment-detail" data-idle={!selected && !showDirect}>
+        {selected ? <AssessmentEditor key={selected.id} locale={locale} admin={admin} refused={refused} initial={selected} onChange={reload} title={detail} back={backButton} />
+          : showDirect ? <article className="workshop-panel">
+            {backButton}
+            <h2 ref={detail} tabIndex={-1}>{text("Booking", "Lịch hẹn")}</h2>
+            {linkWaiting ? loading : direct.error ? <ErrorState title={problem}
+              detail={direct.status === 401 || direct.status === 403 ? errorCopy(new ApiError(direct.status), text) : undefined}
+              action={<Button variant="outline" onClick={() => setLinkRevision((value) => value + 1)}>{retry}</Button>} />
+              : <Nothing>{text("Booking unavailable", "Không tìm thấy lịch hẹn")}</Nothing>}
+          </article> : !!list.data?.length && <Nothing>{text("Select a visit", "Chọn một lịch hẹn")}</Nothing>}
+      </div>
+    </div>
   </section>;
 }
 
 type Refused = (cause: unknown, locale: Locale) => string | undefined;
 
-function AssessmentEditor({ locale, admin, refused, initial, onChange }: { locale: Locale; admin: boolean; refused: Refused; initial: StaffBooking; onChange: () => void }) {
+function AssessmentEditor({ locale, admin, refused, initial, onChange, title, back }: { locale: Locale; admin: boolean; refused: Refused; initial: StaffBooking; onChange: () => void; title: React.Ref<HTMLHeadingElement>; back: React.ReactNode }) {
   const text = language(locale);
   const path = `/admin/bookings/${initial.id}`;
   const [booking, setBooking] = useState<Booking>(initial);
@@ -384,13 +462,18 @@ function AssessmentEditor({ locale, admin, refused, initial, onChange }: { local
   const [start, setStart] = useState("");
   const [quoteProblem, setQuoteProblem] = useState("");
   const repair = initial.service_code === "repair-assessment";
-  const title = useRef<HTMLHeadingElement>(null);
-  // The list above can be fifty rows long, so the chosen booking would open out of view.
+  const [quoteRead, setQuoteRead] = useState<{ error: unknown }>();
+  const [quoteAttempt, setQuoteAttempt] = useState(0);
   useEffect(() => {
-    title.current?.focus({ preventScroll: true });
-    title.current?.scrollIntoView({ block: "center", behavior: "instant" });
-  }, []);
-  useEffect(() => { if (repair) readQuote<StaffQuote>(path).then(setQuote).catch(setError); else setQuote(null); }, [path, repair]);
+    const controller = new AbortController();
+    if (repair) void readQuote<StaffQuote>(path, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setQuote(value);
+    }, (cause: unknown) => {
+      if (!controller.signal.aborted) setQuoteRead({ error: cause });
+    });
+    else setQuote(null);
+    return () => controller.abort();
+  }, [path, repair, quoteAttempt]);
   const act = async (callback: () => Promise<void>) => {
     setBusy(true); setError(undefined); setQuoteProblem("");
     try { await callback(); saved(text("Saved.", "Đã lưu.")); } catch (cause) { setError(cause); }
@@ -406,7 +489,13 @@ function AssessmentEditor({ locale, admin, refused, initial, onChange }: { local
   const finished = quote?.work_state === "finished";
   const editable = repair && booking.state === "completed" && quote !== undefined && !finished;
   return <article className="workshop-panel">
+    {back}
     <h2 ref={title} tabIndex={-1}>{repair ? text("Repair assessment", "Đánh giá sửa chữa") : initial[`name_${locale}`] || initial.name} {booking.id.slice(0, 8)}</h2>
+    <p className="staff-assessment-identity">
+      <time dateTime={booking.starts_at}>{when(locale, booking.starts_at, "medium")}</time>
+      <span>{bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")}</span>
+      {initial[`store_name_${locale}`] && <span>{initial[`store_name_${locale}`]}</span>}
+    </p>
     {initial.visit && <p>{[initial.visit[`name_${locale}`] ?? initial.visit.name, options(initial.visit, locale), initial.visit.sku].filter(Boolean).join(" · ")}</p>}
     <Link to={`/workshop/bookings/${booking.id}`}>{text("Customer booking link", "Liên kết lịch hẹn cho khách")}</Link>
     <p>{text("Contact", "Liên hệ")}: {initial.contact ?? text("Not recorded", "Chưa có")}</p>
@@ -418,7 +507,10 @@ function AssessmentEditor({ locale, admin, refused, initial, onChange }: { local
     {booking.state === "booked" && Date.now() > Date.parse(booking.starts_at) + 15 * 60_000 && <WaitButton variant="outline" busy={busy} onClick={() => act(async () => {
       setBooking(await post<Booking>(`${path}/no-show`, { revision: booking.revision, reason: text("The customer did not arrive.", "Khách không đến.") })); onChange();
     })}>{text("Customer did not arrive", "Khách không đến")}</WaitButton>}
-    {quote === undefined && error == null && <Loading locale={locale} rows={2} />}
+    {repair && quote === undefined && (quoteRead ? <ErrorState title={text("Could not load the quote", "Không tải được báo giá")}
+      detail={errorCopy(quoteRead.error, text)}
+      action={<Button variant="outline" onClick={() => { setQuoteRead(undefined); setQuoteAttempt((value) => value + 1); }}>{text("Retry", "Thử lại")}</Button>} />
+      : <Loading locale={locale} rows={2} />)}
     {quote && <QuoteSummary locale={locale} quote={quote} staff />}
     {!!quote?.consumed_parts.length && <>
       <h3>{text("Parts already consumed", "Phụ tùng đã sử dụng")}</h3>

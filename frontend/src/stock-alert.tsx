@@ -4,7 +4,7 @@ import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { WaitButton } from "./states";
+import { PageHeader, WaitButton } from "./states";
 
 type Alert = { id: string; sku: string; name_vi: string; name_en: string; options: Record<string, string>; path: string | null };
 
@@ -107,13 +107,15 @@ export function StockAlertConfirm({ locale }: { locale: Locale }) {
   const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token"));
   const [alert, setAlert] = useState<Alert>();
   const [cancelled, setCancelled] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"confirm" | "cancel">();
   const [error, setError] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
+  const heading = vi ? "Báo khi có hàng lại" : "Back-in-stock email";
   useEffect(() => { window.history.replaceState(window.history.state, "", location.pathname); }, [location.pathname]);
 
   async function send(cancel: boolean) {
-    if (busy) return;
-    setBusy(true);
+    if (!token || busy || invalid) return;
+    setBusy(cancel ? "cancel" : "confirm");
     setError(undefined);
     try {
       if (cancel) {
@@ -121,23 +123,27 @@ export function StockAlertConfirm({ locale }: { locale: Locale }) {
         setCancelled(true);
       } else setAlert(await request<Alert>("/stock-alerts/confirm", { method: "POST", body: JSON.stringify({ token, locale }) }));
     } catch (caught) {
-      setError(failure(caught, locale));
+      if (caught instanceof RequestError && (caught.code === "invalid_mail_proof" || caught.status === 422)) setInvalid(true);
+      else setError(failure(caught, locale));
     } finally {
-      setBusy(false);
+      setBusy(undefined);
     }
   }
 
-  return <section className="account-panel" aria-labelledby="account-title">
-    <h1 id="account-title">{vi ? "Báo khi có hàng lại" : "Back-in-stock email"}</h1>
+  return <section className="account-panel account-mail" aria-label={heading}>
+    <PageHeader title={heading} />
     {cancelled ? <p role="status" className="notice" data-tone="success">{vi ? "Đã hủy. Chúng tôi đã xóa email của bạn khỏi yêu cầu này và sẽ không báo tin." : "Cancelled. We deleted your email address from this request and will not write about it."}</p> : alert ? <>
       <p role="status" className="notice" data-tone="success">{vi ? "Đã xác nhận. Chúng tôi sẽ gửi một email khi có hàng lại: " : "Confirmed. We will send one email when it is back: "}{alertName(alert, locale)}</p>
       <p>{vi ? "Muốn hủy, hãy mở lại liên kết trong email xác nhận." : "To cancel, open the link in the confirmation email again."}</p>
       {alert.path && <Link to={alert.path}>{vi ? "Về trang sản phẩm" : "Back to the product"}</Link>}
-    </> : token ? <form onSubmit={(event) => { event.preventDefault(); void send(false); }}>
+    </> : !token || invalid ? <>
+      <p role={invalid ? "alert" : undefined}>{vi ? "Hãy tìm sản phẩm và đăng ký lại." : "Find the product and sign up again."}</p>
+      <Button className="account-mail-action" render={<Link to="/search" />}>{vi ? "Tìm sản phẩm" : "Find a product"}</Button>
+    </> : <form onSubmit={(event) => { event.preventDefault(); void send(false); }}>
       <p>{vi ? "Xác nhận để nhận một email khi sản phẩm bạn chọn có hàng lại. Đã xác nhận rồi mà không muốn nhận nữa thì bấm Hủy yêu cầu." : "Confirm to get one email when the product you chose is back. Already confirmed and changed your mind? Cancel the request."}</p>
       {error && <p role="alert">{error}</p>}
-      <WaitButton type="submit" busy={busy}>{vi ? "Xác nhận email" : "Confirm my email"}</WaitButton>
-      <Button type="button" variant="outline" disabled={busy} onClick={() => void send(true)}>{vi ? "Hủy yêu cầu" : "Cancel the request"}</Button>
-    </form> : <p role="alert">{failure(new RequestError(400, "invalid_mail_proof"), locale)}</p>}
+      <WaitButton type="submit" busy={busy === "confirm"} disabled={busy === "cancel"}>{busy === "confirm" ? vi ? "Đang xác nhận…" : "Confirming…" : vi ? "Xác nhận đăng ký" : "Confirm alert"}</WaitButton>
+      <WaitButton type="button" variant="outline" busy={busy === "cancel"} disabled={busy === "confirm"} onClick={() => void send(true)}>{busy === "cancel" ? vi ? "Đang hủy…" : "Cancelling…" : vi ? "Hủy yêu cầu" : "Cancel the request"}</WaitButton>
+    </form>}
   </section>;
 }

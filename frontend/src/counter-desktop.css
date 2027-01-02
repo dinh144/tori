@@ -11,11 +11,8 @@
 }
 .counter-desktop-signin h1 { margin-block: 0 .75rem; }
 .counter-desktop-signin label { margin: 0; }
-.counter-desktop :is(.counter-receipt-actions, .counter-receipt) {
+.counter-desktop .counter-receipt-state {
   width: 100%;
   max-width: 26rem;
   margin-inline: auto;
-}
-@media print {
-  .counter-desktop .counter-receipt { width: auto; max-width: 80mm; margin-inline: 0; }
 }

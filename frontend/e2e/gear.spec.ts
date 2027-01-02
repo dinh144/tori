@@ -1,5 +1,53 @@
 import { expect, test } from "@playwright/test";
 
+test("riding gear shows all four categories and toggles them from the catalogue", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/riding-gear");
+  const kinds = page.getByRole("group", { name: "Loại sản phẩm" });
+  await expect(kinds.getByRole("button")).toHaveText(["Phụ kiện", "Mũ bảo hiểm", "Trang phục", "Thiết bị điện tử"]);
+  const helmets = kinds.getByRole("button", { name: "Mũ bảo hiểm" });
+  await helmets.press("Enter");
+  await expect(helmets).toBeFocused();
+  await expect(helmets).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/kind=helmet/);
+  await expect(page.getByRole("link", { name: "Xem sản phẩm: Fizik Kudo MIPS" })).toBeVisible();
+  await helmets.press("Enter");
+  await expect(page).toHaveURL(/\/riding-gear$/);
+  await expect(page.getByRole("link", { name: /^Xem sản phẩm: CamelBak Podium/ })).toBeVisible();
+});
+
+test("riding gear retries the same failed request and never presents failure as no stock", async ({ page }) => {
+  let fail = true;
+  await page.route(/\/api\/products\?.*kind=helmet/, (route) => fail ? route.fulfill({ status: 503 }) : route.continue());
+  await page.goto("/riding-gear?kind=helmet");
+  await expect(page.getByRole("alert")).toHaveText("Không tải được đồ đi xe.");
+  await expect(page.getByText("Không có sản phẩm phù hợp.")).toHaveCount(0);
+  fail = false;
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByRole("link", { name: "Xem sản phẩm: Fizik Kudo MIPS" })).toBeVisible();
+  await expect(page).toHaveURL(/kind=helmet$/);
+});
+
+test("gear prices fall back to explicit VND and never invent an unverified price", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.goto("/riding-gear?kind=accessory");
+  await expect(page.getByText("USD unavailable. Prices shown in VND.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^View product: CamelBak Podium/ })).toContainText(/275,000\s+VND/);
+  await expect(page.getByRole("link", { name: "View product: Topeak CAGEMOUNT" })).toContainText("Price unverified");
+});
+
+test("a signed-out favourite opens sign-in and makes no save request", async ({ page }) => {
+  let saves = 0;
+  await page.route("**/api/me/favourites/**", (route) => {
+    if (route.request().method() !== "GET") saves++;
+    return route.continue();
+  });
+  await page.goto("/riding-gear?kind=helmet");
+  await page.getByRole("button", { name: "Yêu thích: Fizik Kudo MIPS" }).press("Enter");
+  await expect(page).toHaveURL(/\/account\/login$/);
+  expect(saves).toBe(0);
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`filters gear and opens a persisted SKU in ${colorScheme} mode`, async ({ page, isMobile }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
@@ -352,4 +400,17 @@ test("missing gear opens the shared product search from the keyboard", async ({ 
   await search.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("searchbox").or(page.getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" }))).toBeFocused();
+});
+
+test("sizes are offered only after a category is chosen", async ({ page, isMobile }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/riding-gear");
+  if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+  const filters = isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page;
+  const sizes = filters.getByRole("group", { name: "Cỡ", exact: true });
+  await expect(filters.getByText("Chọn loại để lọc theo cỡ.")).toBeVisible();
+  await expect(sizes).toHaveCount(0);
+  await filters.getByRole("button", { name: "Trang phục", exact: true }).click();
+  await expect(sizes.getByRole("button", { name: "M", exact: true })).toBeVisible();
+  await expect(filters.getByText("Chọn loại để lọc theo cỡ.")).toHaveCount(0);
 });

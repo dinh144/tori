@@ -85,6 +85,7 @@ fun showReminder(context: Context, visit: Visit) {
     val open = Intent(context, MainActivity::class.java).putExtra(EXTRA_VISIT, visit.id)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     val number = visit.id.hashCode()
+    val tap = PendingIntent.getActivity(context, number, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val notifications = NotificationManagerCompat.from(context)
     notifications.createNotificationChannel(
         NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_DEFAULT).setName(words.getString(R.string.visits)).build(),
@@ -95,7 +96,8 @@ fun showReminder(context: Context, visit: Visit) {
             .setSmallIcon(R.drawable.ic_bike)
             .setContentTitle(if (visit.pickup) words.getString(R.string.pickup) else if (vi) visit.title.vi else visit.title.en)
             .setContentText(listOf(shopTime(visit.startsAt, vi), if (vi) visit.store.vi else visit.store.en).filter(String::isNotEmpty).joinToString(" · "))
-            .setContentIntent(PendingIntent.getActivity(context, number, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(tap)
+            .addAction(0, words.getString(if (visit.pickup) R.string.order else R.string.order_visit), tap)
             .setAutoCancel(true)
             .build(),
     )

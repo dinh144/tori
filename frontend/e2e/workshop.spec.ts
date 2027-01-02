@@ -46,7 +46,8 @@ for (const dark of [false, true]) {
     await page.getByLabel(/^Phone number or email/).fill("0901234567");
     await page.getByRole("button", { name: "Book free assessment" }).click();
     await expect(page).toHaveURL(/\/workshop\/bookings\/assessment$/);
-    await expect(page.getByText(/^Jun 1, 2099, 8:00\s?[–-]\s?8:30\sAM · Vietnam time$/)).toBeVisible();
+    await expect(page.getByText(/^Jun 1, 2099, 8:00\s?[–-]\s?8:30\sAM$/)).toBeVisible();
+    await expect(page.getByText("Vietnam time", { exact: true })).toBeVisible();
     await expect(page.getByText("Pay at the store")).toBeVisible();
     await expect(page.getByText(/Price change:.*0/)).toBeVisible();
     await expect(page.getByText("Supplier substitution")).toBeVisible();
@@ -498,3 +499,159 @@ test("a paid visit leaves the cart unchanged when the server refuses to add it",
   await expect(page).toHaveURL(/\/workshop$/);
   expect(writes).toEqual([{ checkout_id: "checkout", revision: 3, store_id: 1, starts_at: slot, service: "quick-check" }]);
 });
+
+test("a completed workshop visit leads with the service and status and has one exit", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/bookings/complete", (route) => route.fulfill({ json: {
+    id: "complete", service_code: "assembly", name: "Bike assembly", state: "completed", store_name_en: "Tori Hanoi",
+    starts_at: "2099-06-01T08:00:00+07:00", ends_at: "2099-06-01T08:30:00+07:00",
+  } }));
+  await page.goto("/workshop/bookings/complete");
+  const appointment = page.getByRole("region", { name: "Workshop booking" });
+  const record = appointment.getByRole("article");
+  await expect(record).toHaveText(/Bike assembly\s*Completed.*Vietnam time\s*Tori Hanoi/);
+  await expect(appointment.getByRole("link", { name: "Back to workshop" })).toHaveCount(1);
+  await expect(appointment.getByRole("button", { name: "Reschedule" })).toHaveCount(0);
+});
+
+test("a refused reschedule keeps the current visit and refreshes times only on request", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  const slot = "2099-06-01T09:00:00+07:00";
+  let reads = 0;
+  let writes = 0;
+  await page.route("**/api/bookings/visit", (route) => route.fulfill({ json: {
+    id: "visit", service_code: "assembly", name: "Bike assembly", state: "booked", store_name_en: "Tori Hanoi", store_id: 1, revision: 1,
+    starts_at: "2099-06-01T08:00:00+07:00", ends_at: "2099-06-01T08:30:00+07:00",
+  } }));
+  await page.route("**/api/workshop/availability?*", (route) => {
+    reads++;
+    return route.fulfill({ json: { starts_at: [slot], service_revision: 1 } });
+  });
+  await page.route("**/api/bookings/visit/reschedule", (route) => {
+    writes++;
+    return route.fulfill({ status: 409, json: { detail: { code: "workshop_unavailable" } } });
+  });
+  await page.goto("/workshop/bookings/visit");
+  await page.getByRole("button", { name: "Reschedule" }).press("Enter");
+  await page.getByLabel("Time (Vietnam)").selectOption(slot);
+  await page.getByRole("button", { name: "Confirm time" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not update booking." })).toContainText("That time is no longer available.");
+  await expect(page.getByText(/8:00\s?[–-]\s?8:30/)).toBeVisible();
+  await page.getByRole("button", { name: "Refresh times" }).press("Enter");
+  await expect.poll(() => reads).toBe(2);
+  expect(writes).toBe(1);
+  await expect(page.getByRole("button", { name: "Confirm time" })).toBeDisabled();
+});
+
+for (const locale of ["vi", "en"]) {
+  const vi = locale === "vi";
+  const path = "/admin/workshop/assessments";
+  const visit = {
+    id: "a2b3c4d5-6da9-4daf-8a83-56dace17bf45", name: "Repair assessment", name_en: "Repair assessment", name_vi: "Đánh giá sửa chữa",
+    service_code: "repair-assessment", state: "completed", store_id: 1, revision: 3, contact: "visit@example.test",
+    starts_at: "2030-01-04T17:15:00Z", ends_at: "2030-01-04T17:45:00Z", payment: "due",
+  };
+
+  test(`staff assessments groups Vietnam dates and restores selection in ${locale}`, async ({ page }) => {
+    const first = { ...visit, id: "a-first", contact: null, starts_at: "2030-01-04T16:30:00Z" };
+    const sameDay = { ...visit, id: "b-same", contact: null, starts_at: "2030-01-05T06:00:00Z" };
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/me") return route.fulfill({ json: { role: "staff", email: "staff@example.test" } });
+      if (url.pathname === `/api${path}`) return route.fulfill({ json: url.searchParams.get("offset") === "50" ? [first, visit, sameDay] : Array.from({ length: 50 }, (_, index) => ({ ...visit, id: `previous-${index}`, contact: null })) });
+      if (url.pathname.endsWith("/quote")) return route.fulfill({ json: null });
+      return route.fulfill({ json: [] });
+    });
+    await page.goto(path);
+    const main = page.getByRole("main");
+    const tab = main.getByRole("tab", { name: vi ? "Đã kiểm tra" : "Inspected" });
+    await tab.press("Enter");
+    const next = main.getByRole("button", { name: vi ? "Trang sau" : "Next page" });
+    await expect(next).toBeEnabled();
+    await next.press("Enter");
+    const row = main.getByRole("button", { name: /visit@example.test/ });
+    await expect(row).toHaveAccessibleName(vi ? /Mở lịch hẹn.*visit@example.test.*Chưa thu/ : /Open booking.*visit@example.test.*Not paid/);
+    await expect(main.locator('.staff-assessment-day:has(time[datetime="2030-01-04"]) li')).toHaveCount(1);
+    await expect(main.locator('.staff-assessment-day:has(time[datetime="2030-01-05"]) li')).toHaveCount(2);
+    await row.press("Enter");
+    const heading = main.getByRole("heading", { name: /a2b3c4d5/ });
+    await expect(heading).toBeFocused();
+    const compact = page.viewportSize()!.width < 1024;
+    if (compact) await expect(tab).toBeHidden();
+    else await expect(row).toHaveAttribute("aria-pressed", "true");
+    await expect(main.locator(`article time[datetime="${visit.starts_at}"]`)).toBeVisible();
+    await main.getByRole("button", { name: vi ? "Về danh sách lịch hẹn" : "Back to visits" }).press("Enter");
+    await expect(row).toBeFocused();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await expect(main.getByRole("button", { name: vi ? "Trang trước" : "Previous page" })).toBeEnabled();
+  });
+
+  test(`staff assessments retries scoped reads and keeps refusals private in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    const linked = "0389c140-6da9-4daf-8a83-56dace17bf45";
+    const leaked = "private-contact@example.test";
+    let linkRestored = false;
+    let listRestored = false;
+    let writes = 0;
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (route.request().method() !== "GET") writes++;
+      if (url.pathname === "/api/me") return route.fulfill({ json: { role: "staff", email: "staff@example.test" } });
+      if (url.pathname !== `/api${path}`) return route.fulfill({ json: [] });
+      if (url.searchParams.has("visit")) {
+        expect(url.searchParams.get("visit")).toBe(linked);
+        return linkRestored ? route.fulfill({ json: [] }) : route.fulfill({ status: 403, json: { detail: leaked } });
+      }
+      expect(url.searchParams.get("view")).toBe("completed");
+      expect(url.searchParams.get("offset")).toBe("0");
+      return listRestored ? route.fulfill({ json: [visit] }) : route.fulfill({ status: 503, json: {} });
+    });
+    await page.goto(`${path}?visit=${linked}`);
+    const main = page.getByRole("main");
+    const pane = main.locator(".staff-assessment-detail");
+    const retry = vi ? "Thử lại" : "Retry";
+    await expect(pane.getByRole("alert")).toContainText(vi ? "Bạn không có quyền" : "You don’t have access");
+    await expect(main.getByText(leaked)).toHaveCount(0);
+    await expect(pane.getByRole("link", { name: vi ? "Liên kết lịch hẹn cho khách" : "Customer booking link" })).toHaveCount(0);
+    linkRestored = true;
+    await pane.getByRole("button", { name: retry }).press("Enter");
+    await expect(pane.getByText(vi ? "Không tìm thấy lịch hẹn" : "Booking unavailable")).toBeVisible();
+    await pane.getByRole("button", { name: vi ? "Về danh sách lịch hẹn" : "Back to visits" }).press("Enter");
+    await expect(main.getByRole("alert")).toContainText(vi ? "Không tải được lịch hẹn" : "Could not load visits");
+    listRestored = true;
+    await main.getByRole("button", { name: retry }).press("Enter");
+    await expect(main.getByRole("button", { name: /visit@example.test/ })).toBeVisible();
+    expect(writes).toBe(0);
+  });
+
+  test(`staff assessments opens an off-page visit and keeps quote input on refusal in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    let quoteRestored = false;
+    let writes = 0;
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/me") return route.fulfill({ json: { role: "staff", email: "staff@example.test" } });
+      if (url.pathname === `/api${path}`) return route.fulfill({ json: url.searchParams.get("visit") === visit.id ? [visit] : [] });
+      if (url.pathname.endsWith("/quote")) return quoteRestored ? route.fulfill({ json: null }) : route.fulfill({ status: 503, json: {} });
+      if (url.pathname.endsWith("/quotes")) {
+        writes++;
+        return route.fulfill({ status: 422, json: {} });
+      }
+      return route.fulfill({ json: [] });
+    });
+    await page.goto(`${path}?visit=${visit.id}`);
+    const pane = page.locator(".staff-assessment-detail");
+    await expect(pane.getByRole("heading", { name: /a2b3c4d5/ })).toBeFocused();
+    await expect(pane.getByRole("alert")).toContainText(vi ? "Không tải được báo giá" : "Could not load the quote");
+    quoteRestored = true;
+    await pane.getByRole("button", { name: vi ? "Thử lại" : "Retry" }).press("Enter");
+    const reason = pane.getByLabel(vi ? "Lý do cho phạm vi hoặc thay đổi" : "Reason for scope or changes");
+    await reason.fill("Brake check");
+    await pane.getByRole("button", { name: vi ? "Gửi phiên bản mới" : "Send new version" }).press("Enter");
+    await expect(pane.getByRole("alert")).toContainText(vi ? "Hãy kiểm tra số tiền" : "Check the amounts");
+    await expect(reason).toHaveValue("Brake check");
+    expect(writes).toBe(1);
+  });
+}

@@ -11,13 +11,14 @@ import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage, DetailShape } from "./product-stage";
 import { ProductWarranty } from "./warranty";
 import { Ownership } from "./ownership";
-import { ErrorState, PageHeader } from "./states";
+import { PageHeader } from "./states";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
+import { embedded } from "./embedded";
 import "./assistant.css";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
-import { extraPart, lazyPage, PageBoundary, PageFailed, PartBoundary, ReloadButton } from "./lazy-page";
+import { extraPart, lazyPage, PageBoundary, PartBoundary, ReloadButton } from "./lazy-page";
 import { PhoneMenu, SearchBar, ShopMenu, gearEntries } from "./shop-menu";
 import { CartPage, CartProvider, CartTray } from "./cart";
 import { Look } from "./look";
@@ -136,6 +137,31 @@ function Missing({ locale, children }: { locale: Locale; children: string }) {
   return <PageHeader title={children} action={<Button render={<Link to="/bikes" />}>{messages[locale].all}</Button>} />;
 }
 
+function NotFound({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  usePageTitle(messages[locale].unknown);
+  return <div className="max-w-[35rem]">
+    <PageHeader title={messages[locale].unknown} description={vi ? "Kiểm tra lại đường dẫn." : "Check the address."} />
+    <div className="toolbar">
+      <Button render={<Link to="/" />}>{vi ? "Về trang chủ" : "Go home"}</Button>
+      <Button variant="outline" onClick={() => document.getElementById("search-bar")?.showPopover()}>{vi ? "Tìm sản phẩm" : "Find products"}</Button>
+      <Link className="link" to="/bikes">{messages[locale].all}</Link>
+    </div>
+  </div>;
+}
+
+/** A reload keeps the whole address, with the chosen colour and size. */
+function BikeFailed({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  return <div className="max-w-[35rem]" role="alert">
+    <PageHeader title={vi ? "Không tải được thông tin xe." : "Couldn’t load bike details."} description={vi ? "Hãy thử lại sau ít phút." : "Try again in a few minutes."} />
+    <div className="toolbar">
+      <Button onClick={() => window.location.reload()}>{vi ? "Tải lại trang" : "Reload the page"}</Button>
+      <Link className="link" to="/bikes">{messages[locale].all}</Link>
+    </div>
+  </div>;
+}
+
 function BikePage({ locale, currency }: Display) {
   const { slug = "" } = useParams();
   const copy = messages[locale];
@@ -158,10 +184,7 @@ function BikePage({ locale, currency }: Display) {
   });
   if (result.status === "loading") return <DetailShape locale={locale} bike />;
   if (result.status === "error" && result.missing) return <Missing locale={locale}>{copy.missing}</Missing>;
-  if (result.status === "error") return <ErrorState title={vi ? "Không tải được thông tin xe." : "Couldn’t load bike details."}
-    detail={vi ? "Hãy thử lại sau ít phút." : "Try again in a few minutes."}
-    action={<div className="toolbar"><Button onClick={() => window.location.reload()}>{vi ? "Tải lại trang" : "Reload page"}</Button>
-      <Link to="/bikes">{copy.all}</Link></div>} />;
+  if (result.status === "error") return <BikeFailed locale={locale} />;
   const bike = result.data;
   const variant = bike.variants.find((item) => item.sku === sku) ?? firstVariant(bike);
   const { media, shown } = finishPhotos(bike, variant?.finish, variant?.media);
@@ -203,6 +226,7 @@ function App() {
   const currency = locale === "vi" ? "VND" : "USD";
   const copy = messages[locale];
   const { pathname, key: locationKey, state } = useLocation();
+  const embeddedPage = embeddedSupport || (embedded && /^\/(orders\/[^/]+(\/result)?|workshop\/bookings\/[^/]+)\/?$/.test(pathname));
   const navigation = useNavigationType();
   const sound = useShopSound(!admin);
 
@@ -238,8 +262,6 @@ function App() {
     document.documentElement.lang = locale;
     localStorage.setItem("tori-locale", locale);
   }, [locale]);
-  if (admin) return <Look locale={locale} dark={dark}><PageBoundary locale={locale} path={pathname}><Admin locale={locale} setLocale={setLocale} dark={dark} setDark={setDark} /></PageBoundary></Look>;
-
   const preferences = <>
     <label className="language">
       <span className="language-code" aria-hidden="true">{locale.toUpperCase()}</span>
@@ -255,10 +277,7 @@ function App() {
     </label>
   </>;
 
-  return (
-    <Look locale={locale} dark={dark}>
-      <a className="skip-link" href="#main">{locale === "vi" ? "Tới nội dung" : "Skip to content"}</a>
-      {!embeddedSupport && <NoticeBell locale={locale}>{(bell, menuItem) => <header className="site-header">
+  const shopHeader = <NoticeBell locale={locale}>{(bell, menuItem) => <header className="site-header">
         <BrandLink to="/" />
         <ShopMenu locale={locale} />
         <div className="settings">
@@ -271,8 +290,14 @@ function App() {
           <CartTray locale={locale} currency={currency} />
           <PhoneMenu locale={locale} sound={sound} preferences={preferences} notices={menuItem} />
         </div>
-      </header>}</NoticeBell>}
-      <main id="main" tabIndex={-1}>
+      </header>}</NoticeBell>;
+  if (admin) return <Look locale={locale} dark={dark}><PageBoundary locale={locale} path={pathname}><Admin locale={locale} setLocale={setLocale} dark={dark} setDark={setDark} shopHeader={shopHeader} /></PageBoundary></Look>;
+
+  return (
+    <Look locale={locale} dark={dark}>
+      <a className="skip-link" href="#main">{locale === "vi" ? "Tới nội dung" : "Skip to content"}</a>
+      {!embeddedPage && shopHeader}
+      <main id="main" tabIndex={-1} className={embeddedPage ? "embedded-page" : undefined}>
         <PageBoundary locale={locale} path={pathname}><Routes>
           <Route index element={<Home locale={locale} currency={currency} />} />
           <Route path="/bench" element={<RideBench locale={locale} currency={currency} />} />
@@ -291,7 +316,7 @@ function App() {
           <Route path="/faq" element={<Faq locale={locale} />} />
           <Route path="/assistant" element={<Assistant key={locale} locale={locale} />} />
           <Route path="/scan" element={<ScanLabel locale={locale} />} />
-          <Route path="/support" element={<Support locale={locale} />} />
+          <Route path="/support" element={<Support locale={locale} embedded={!!embeddedSupport} />} />
           <Route path="/trade-in" element={<Navigate to="/account/trade-in" replace />} />
           <Route path="/workshop" element={<Workshop locale={locale} currency={currency} />} />
           <Route path="/test-ride" element={<TestRide locale={locale} />} />
@@ -311,10 +336,10 @@ function App() {
           <Route path="/rides" element={<Rides locale={locale} />} />
           <Route path="/me/bikes" element={<Bikes locale={locale} />} />
           <Route path="/orders/:orderId/handover" element={<Bikes locale={locale} />} />
-          <Route path="*" element={<Missing locale={locale}>{copy.unknown}</Missing>} />
+          <Route path="*" element={<NotFound locale={locale} />} />
         </Routes></PageBoundary>
       </main>
-      {!embeddedSupport && <SiteFooter locale={locale} />}
+      {!embeddedPage && <SiteFooter locale={locale} />}
     </Look>
   );
 }

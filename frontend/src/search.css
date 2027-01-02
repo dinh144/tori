@@ -1,0 +1,44 @@
+.search-page .page-header { margin-block-end: var(--space-16); }
+.search-query { display: flex; align-items: stretch; flex-wrap: wrap; gap: var(--space-8); width: min(100%, 35rem); }
+.search-query input { flex: 1 1 11rem; min-width: 0; width: auto; }
+.search-query button { height: auto; }
+.search-catalogue { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); grid-template-areas: "count" "kinds" "controls" "results"; }
+.search-catalogue > .list-state { grid-area: count; }
+.search-catalogue > .catalogue-kinds { grid-area: kinds; }
+.search-filter-rail { display: none; grid-area: rail; }
+.search-controls { grid-area: controls; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-16); min-width: 0; }
+.search-controls .catalogue-sort { flex-wrap: wrap; }
+.search-controls select { max-width: 100%; min-height: var(--control-height); }
+.search-results { grid-area: results; min-width: 0; }
+.search-chips { margin-block-end: var(--space-8); }
+.search-price-note { color: var(--muted); font-size: var(--small); margin: 0 0 var(--space-8); }
+.search-page .product-card { grid-template-rows: repeat(8, auto); }
+.search-page .product-card .shop-tile { grid-row-end: 9; }
+.search-page .product-card .shop-tile > h2,
+.search-page .card-favourite { grid-row: 4; }
+.search-page .product-card .shop-tile > strong { white-space: normal; }
+.search-page[data-empty] { max-width: 40rem; }
+.search-page[data-empty] .page-header { align-items: start; flex-direction: column; }
+.search-catalogue[data-empty] { display: block; }
+.search-catalogue[data-empty] > .list-state { min-height: 0; }
+.search-empty .nothing { align-items: start; text-align: start; }
+.search-empty .nothing p { margin-block: 0; }
+.search-empty .nothing > * { max-width: 100%; }
+.search-empty [role="status"] { color: var(--text); font-weight: 700; }
+.search-departments { gap: var(--space-8) var(--space-16); }
+.search-departments a { display: inline-flex; align-items: center; min-height: var(--control-height); }
+
+@media (width < 1024px) {
+  .search-controls .list-filters-phone { display: block; }
+}
+
+@media (width >= 1024px) {
+  .search-catalogue { grid-template-columns: 16.5rem minmax(0, 1fr) auto; grid-template-rows: auto auto 1fr; column-gap: var(--space-24); grid-template-areas: "kinds kinds kinds" "rail count controls" "rail results results"; }
+  .search-filter-rail { display: grid; align-content: start; gap: var(--space-16); border-inline-end: 1px solid var(--line); padding-inline-end: var(--space-16); }
+  .search-filter-rail .catalogue-sort { display: grid; }
+  .search-filter-rail .catalogue-sort select, .search-filter-rail .filter-price label input { width: 100%; min-width: 0; }
+  .search-filter-rail .filter-price label { flex: 1 1 5rem; }
+  .search-filter-rail .filter-price legend { float: none; }
+  .search-results .shop-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+  .search-results .shop-list:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

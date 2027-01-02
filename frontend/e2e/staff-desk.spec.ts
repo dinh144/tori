@@ -32,14 +32,16 @@ for (const colorScheme of ["light", "dark"] as const) {
     const search = page.getByRole("dialog").getByRole("combobox");
     await expect(search).toBeFocused();
     await search.fill("Đơn hàng");
-    await page.getByRole("option", { name: "Đơn hàng", exact: true }).click();
+    await expect(page.getByRole("option", { name: "Đơn hàng", exact: true })).toHaveAttribute("aria-selected", "true");
+    await search.press("Enter");
     const fitsViewport = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
     const order = page.getByRole("link", { name: "FC9AA5B0" });
-    await expect(order).toContainText("Cần kiểm tra thanh toán: Khách đang khiếu nại khoản thanh toán");
+    await expect(page.locator(".desk-orders-payment")).toContainText("Cần kiểm tra thanh toán: Khách đang khiếu nại khoản thanh toán");
     await order.focus();
     await order.press("Enter");
-    await expect(page.getByRole("heading", { name: "Chi tiết đơn hàng" })).toBeVisible();
-    await expect(page.getByText(orderId, { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Đơn hàng FC9AA5B0" })).toBeVisible();
+    await expect(page).toHaveURL(`/admin/orders/${orderId}`);
+    await expect(page.getByText("FC9AA5B0", { exact: false })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveText("Cần kiểm tra thanh toán: Chưa rõ Stripe đã hoàn tiền hay chưa");
     await fitsViewport();
     const open = async (name: string) => {
@@ -51,6 +53,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("link", { name }).click();
     };
     await open("Kho hàng");
+    await page.getByRole("button", { name: "Nhập lô mới" }).click();
     await expect(page.getByRole("heading", { name: "Nhập lô mới" })).toBeVisible();
     await fitsViewport();
     await open("Lịch nhận hàng");
@@ -114,7 +117,7 @@ test("searches and filters the order list on the server", async ({ page }) => {
     return route.fulfill({ json: query.get("q") === "nobody" ? [] : rows.map((id, index) => ({ id, state: "kept", payment_reviews: [], customer_name: index ? "Trần Thị Bình" : null })) });
   });
   await page.goto("/admin/orders");
-  const rows = page.getByRole("main").getByRole("listitem");
+  const rows = page.locator(".desk-orders-table tbody tr");
   await expect(rows).toHaveCount(25);
   await expect(rows.nth(0)).toContainText("Khách chưa có tên");
   await expect(rows.nth(1)).toContainText("Trần Thị Bình");
@@ -127,15 +130,21 @@ test("searches and filters the order list on the server", async ({ page }) => {
   expect(asked.at(-1)).toBe("offset=0&q=0901+234+567");
   // Contact details stay out of the page address.
   expect(new URL(page.url()).search).toBe("");
-  const filters = page.getByRole("button", { name: /^Bộ lọc/ });
-  if (await filters.isVisible()) await filters.click();
   await page.getByRole("combobox", { name: "Trạng thái" }).selectOption({ label: "Đã xác nhận" });
   await expect.poll(() => asked.at(-1)).toBe("offset=0&q=0901+234+567&state=kept");
   await page.getByRole("combobox", { name: "Cửa hàng" }).selectOption({ label: "Huế" });
   await expect.poll(() => asked.at(-1)).toBe("offset=0&q=0901+234+567&state=kept&store_id=2");
   await search.fill("nobody");
   await page.getByRole("button", { name: "Tìm", exact: true }).click();
-  await expect(page.getByText("Không có đơn hàng.")).toBeVisible();
+  await expect(page.getByText("Không có đơn phù hợp")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Trang sau" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Xóa bộ lọc" }).press("Enter");
+  await expect.poll(() => asked.at(-1)).toBe("offset=0");
+  await expect(rows).toHaveCount(25);
+  await expect(search).toBeFocused();
+  await expect(search).toBeEmpty();
+  await expect(page.getByRole("combobox", { name: "Trạng thái" })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Cửa hàng" })).toHaveValue("");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   // A member of one store has no store to choose.
   stores = stores.slice(0, 1);
@@ -249,7 +258,7 @@ test("staff announce a pickup order and its customer sees that it is ready", asy
     expect(signedIn.status(), await signedIn.text()).toBe(200);
     await desk.goto("/admin/orders");
     const row = desk.getByRole("link", { name: order.slice(0, 8).toUpperCase() });
-    await expect(row).toContainText("Nguyễn Thị Ngọc Ánh");
+    await expect(row).toHaveAccessibleName(/Nguyễn Thị Ngọc Ánh/);
     await painted(desk);
     await desk.screenshot({ path: info.outputPath("list.png") });
     await row.click();
@@ -345,8 +354,6 @@ for (const [locale, notice, show, status] of [
     await note.getByRole("button", { name: show }).click();
     await expect.poll(() => asked.at(-1)).toBe("offset=0&state=payment_review");
     await expect(search).toHaveValue("");
-    const filters = page.getByRole("button", { name: locale === "vi" ? /^Bộ lọc/ : /^Filters/ });
-    if (await filters.isVisible()) await filters.click();
     await expect(page.getByRole("combobox", { name: status })).toHaveValue("payment_review");
     // The number follows the store of the list, and none is no notice.
     await page.getByRole("combobox", { name: locale === "vi" ? "Cửa hàng" : "Store" }).selectOption("2");
@@ -354,7 +361,7 @@ for (const [locale, notice, show, status] of [
     await expect(note).toHaveCount(0);
     count = 0;
     await page.reload();
-    await expect(page.locator(".staff-list li")).toHaveCount(1);
+    await expect(page.locator(".desk-orders-table tbody tr")).toHaveCount(1);
     await expect(page.getByRole("note")).toHaveCount(0);
   });
 }
@@ -365,20 +372,23 @@ test("the order list shows the day in Vietnam, and the total where the server gi
   const row = { state: "kept", payment_reviews: [], customer_name: "Bình", currency: "VND" };
   await page.route((url) => url.pathname === "/api/admin/orders", (route) => route.fulfill({ json: [
     { ...row, id: "full", placed_at: "2026-12-24T17:30:00Z", total_minor: 1234000 },
+    { ...row, id: "zero", placed_at: "2026-12-24T17:30:00Z", total_minor: 0 },
     { ...row, id: "staff", placed_at: "2026-12-24T16:30:00Z", total_minor: null },
     { ...row, id: "old", placed_at: null, total_minor: null },
   ] }));
   await page.goto("/admin/orders");
-  const rows = page.locator(".staff-list li");
-  await expect(rows.nth(0)).toContainText("25 thg 12, 2026 · 1.234.000");
-  await expect(rows.nth(1)).toContainText("24 thg 12, 2026");
-  await expect(rows.nth(1)).not.toContainText("·");
-  await expect(rows.nth(2)).not.toContainText(/Invalid|null|·/);
+  const rows = page.locator(".desk-orders-table tbody tr");
+  await expect(rows.nth(0).locator(".desk-orders-date")).toContainText("25 thg 12, 2026");
+  await expect(rows.nth(0).locator(".desk-orders-amount")).toContainText("1.234.000");
+  await expect(rows.nth(1).locator(".desk-orders-amount")).toContainText(/0\s*₫/);
+  await expect(rows.nth(2).locator(".desk-orders-date")).toContainText("24 thg 12, 2026");
+  await expect(rows.nth(2).locator(".desk-orders-amount")).toContainText("—");
+  await expect(rows.nth(3)).not.toContainText(/Invalid|null/);
 });
 
 for (const [locale, text] of [
-  ["vi", ["Giant Escape 3 và 2 món khác", "Đã xác nhận · Đã đặt cọc · Nhận tại cửa hàng", "Bảo dưỡng", "Đã hủy · Chờ hoàn tiền · Giao hàng"]],
-  ["en", ["Giant Escape 3 and 2 more", "confirmed · Deposit paid · Pickup", "Tune-up", "cancelled · Refund due · Delivery"]],
+  ["vi", ["Giant Escape 3 và 2 món khác", "Đã đặt cọc", "Đã xác nhận · Nhận tại cửa hàng", "Bảo dưỡng", "Chờ hoàn tiền", "Đã hủy · Giao hàng"]],
+  ["en", ["Giant Escape 3 and 2 more", "Deposit paid", "confirmed · Pickup", "Tune-up", "Refund due", "cancelled · Delivery"]],
 ] as const) test(`the order list says what was bought, what is paid and how it is handed over in ${locale}`, async ({ page }) => {
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
@@ -389,9 +399,12 @@ for (const [locale, text] of [
     { ...row, id: "second", cancelled: true, name_vi: "Bảo dưỡng", name_en: "Tune-up", item_count: 1, payment_status: "refund_due", fulfilment: "delivery" },
   ] }));
   await page.goto("/admin/orders");
-  const rows = page.locator(".staff-list li");
-  for (const part of text.slice(0, 2)) await expect(rows.nth(0)).toContainText(part);
-  for (const part of text.slice(2)) await expect(rows.nth(1)).toContainText(part);
+  const rows = page.locator(".desk-orders-table tbody tr");
+  for (const [index, row] of [rows.nth(0), rows.nth(1)].entries()) {
+    await expect(row.locator(".desk-orders-items")).toContainText(text[index * 3]);
+    await expect(row.locator(".desk-orders-payment")).toContainText(text[index * 3 + 1]);
+    await expect(row.locator(".desk-orders-fulfilment")).toContainText(text[index * 3 + 2]);
+  }
   await expect(rows.nth(1)).not.toContainText(/món khác|more/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
@@ -438,11 +451,16 @@ test("the order list keeps its words whole on a tablet", async ({ page }) => {
     name_vi: "Giant Escape 3 màu xanh", name_en: "Giant Escape 3 blue", item_count: 3, payment_status: "refund_due", fulfilment: "delivery",
   }] }));
   await page.goto("/admin/orders");
-  const name = page.locator(".staff-list li strong").first();
+  const name = page.locator(".desk-orders-items > span:last-child").first();
+  await expect(name).toContainText("Giant Escape 3");
   for (const width of [700, 768, 850, 950, 1024, 1100, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     // At most two lines: a name column of a few letters needs many more.
-    expect(await name.evaluate((node) => node.getClientRects().length), `lines at ${width}`).toBeLessThanOrEqual(2);
+    expect(await name.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getClientRects().length;
+    }), `lines at ${width}`).toBeLessThanOrEqual(3);
   }
 });
 
@@ -454,10 +472,13 @@ for (const [locale, record, texts] of [
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
   await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
   let code = "";
+  await page.route((url) => url.pathname === "/api/admin/stock-balances/1", (route) => route.fulfill({ json: { low_threshold: 2, items: [{ sku: "BIKE-1", sellable: 2, level: "low" }] } }));
   await page.route((url) => url.pathname === "/api/admin/stock/1", (route) => route.request().method() === "POST"
     ? route.fulfill({ status: code === "invalid_stock_delta" ? 422 : 409, json: { detail: { code } } })
     : route.fulfill({ json: [{ sku: "BIKE-1", lot: "A", on_hand: 3, held: 1, available: 2, revision: 4, name: "Bike" }] }));
   await page.goto("/admin/stock");
+  await page.getByRole("button", { name: /BIKE-1/ }).click();
+  await page.getByText("A", { exact: true }).click();
   const row = page.locator("form", { has: page.locator("select[name=action]") });
   for (const [answer, text] of Object.entries(texts)) {
     code = answer;

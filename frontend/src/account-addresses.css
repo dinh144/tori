@@ -1,0 +1,56 @@
+.address-book {
+  width: min(100%, 70rem);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.address-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+
+.address-layout { display: grid; align-items: start; gap: 1.5rem; }
+.address-layout > section { display: grid; align-content: start; gap: .75rem; min-width: 0; }
+.address-layout h2 { margin: 0; font-size: clamp(1.375rem, 2vw, 1.5rem); line-height: 1.25; }
+.address-layout .nothing { justify-content: start; align-items: start; padding: .75rem 1rem; text-align: start; }
+.address-layout .address-card { background: var(--panel); }
+.address-head, .address-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.address-actions { margin-top: .25rem; }
+.address-badge { font-size: var(--small); padding: .1rem .55rem; border-radius: var(--round); background: var(--inverse); color: var(--on-inverse); }
+.address-caveat { margin: 0; color: var(--muted); font-size: .875rem; }
+.address-notice { margin-block: 0 1rem; }
+.address-layout .address-editor { width: 100%; margin: 0; padding: 1rem; }
+.address-layout :is(button[data-slot="button"], input:not([type="hidden"], [type="checkbox"])) {
+  min-height: var(--control-height);
+  height: auto;
+  white-space: normal;
+}
+.address-layout .address-actions button { text-align: center; max-width: 100%; }
+.address-editor form > div { min-width: 0; }
+.address-editor [data-slot="field-error"] { margin-top: .25rem; }
+.address-editor .address-check {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  width: fit-content;
+  min-height: var(--control-height);
+  cursor: pointer;
+}
+.address-check input { width: 1.15rem; height: 1.15rem; flex: none; margin: 0; }
+.address-summary { width: 100%; }
+.address-summary ul { margin: .25rem 0 0; padding: 0; list-style: none; }
+.address-summary a { display: inline-flex; align-items: center; min-height: var(--control-height); }
+.address-editor button[data-slot="button"][type="submit"][aria-busy="true"]:disabled { color: var(--on-inverse); opacity: .8; }
+.address-editor [data-slot="button"][aria-busy="true"] [data-slot="spinner"] { display: none; }
+
+@media (max-width: 39.99rem) {
+  .address-editor .address-actions > [type="submit"] { width: 100%; }
+}
+
+@media (min-width: 64rem) {
+  .address-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 2rem; }
+  .address-layout .address-editor { padding: 1.5rem; }
+}

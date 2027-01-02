@@ -1,0 +1,84 @@
+.account-security {
+  width: min(100%, 57rem);
+  margin: 1.5rem auto 2rem;
+  overflow-wrap: anywhere;
+}
+
+.account-security .page-header { margin: 0 0 1rem; }
+.account-security :is(h2, p, dl, dd) { margin: 0; }
+.account-security h2 { font-size: clamp(1.375rem, 2vw, 1.5rem); line-height: 1.25; }
+.security-back { display: inline-flex; gap: .5rem; align-items: center; min-height: var(--control-height); }
+.security-back svg, .security-layout nav svg { flex: none; width: 1rem; height: 1rem; }
+.security-layout { display: grid; gap: 1rem; align-items: start; }
+.security-layout nav, .security-pane > section, .security-gate-actions {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.security-layout nav { display: grid; padding: .25rem; }
+.security-layout nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  min-height: var(--control-height);
+  padding: .375rem .75rem;
+  border-radius: calc(var(--radius) - .25rem);
+  text-decoration: none;
+}
+.security-layout nav a:hover { background: var(--surface); }
+.security-layout nav a[aria-current="page"] { background: var(--inverse); color: var(--on-inverse); font-weight: 700; }
+.security-layout nav a:focus-visible { outline: 2px solid var(--inverse); outline-offset: 2px; }
+.security-pane { min-width: 0; }
+.security-pane[hidden] { display: none; }
+.security-pane > section, .security-gate-actions {
+  display: grid;
+  justify-items: start;
+  gap: 1rem;
+  min-width: 0;
+  padding: 1rem;
+}
+.security-pane > section + section { margin-top: 1rem; }
+.security-pane :is(form, label, .security-field) { display: grid; gap: .5rem; min-width: 0; width: 100%; }
+.security-pane form { gap: 1rem; }
+.security-pane form > button { justify-self: start; }
+.security-pane :is(input, button), .security-gate-actions [data-slot="button"] {
+  height: auto;
+  min-height: var(--control-height);
+  white-space: normal;
+}
+.security-pane :is(button, [data-slot="button"]) { text-align: center; }
+.security-pane a:not([data-slot="button"]), .security-back, .security-gate-actions > a:not([data-slot="button"]) {
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+.security-pane summary { cursor: pointer; padding-block: .5rem; text-decoration: underline; text-underline-offset: .18em; }
+.security-note, .security-sessions dl { color: var(--muted); }
+.security-sessions { width: 100%; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.security-sessions li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+.security-device-name, .security-sessions dl div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .5rem; }
+.security-device-name span { color: var(--inverse); font-size: .875rem; }
+.security-sessions dl { font-size: .875rem; margin-top: .25rem; }
+.security-gate { max-width: 28rem; }
+.security-deletion-dialog[data-slot="alert-dialog-content"] {
+  width: min(30rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.security-deletion-dialog [data-slot="alert-dialog-description"] { white-space: pre-line; }
+.security-deletion-dialog [data-slot="alert-dialog-footer"] button {
+  height: auto;
+  min-height: var(--control-height);
+  white-space: normal;
+}
+
+@media (max-width: 39.99rem) {
+  .security-deletion-dialog [data-slot="alert-dialog-footer"] { flex-direction: column-reverse; align-items: stretch; }
+}
+
+@media (min-width: 64rem) {
+  .account-security { margin-block: 2rem 3rem; }
+  .security-layout { grid-template-columns: 15.5rem minmax(0, 40rem); gap: 1.5rem; }
+  .security-pane > section, .security-gate-actions { padding: 1.5rem; }
+}

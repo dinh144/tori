@@ -131,8 +131,8 @@ export function StaffCash({ locale, path, order, missed, reload }: { locale: Loc
   const checkBike = !!order.trade_in && !receivedWith;
   const owed = order.cash_refunds?.filter(({ status }) => status === "cash_due") ?? [];
   const received = vi ? `Đã thu ${amount}` : `Received ${amount}`;
-  return <section className="admin-panel" aria-labelledby="staff-cash">
-    <h2 id="staff-cash" tabIndex={-1}>{vi ? "Tiền mặt" : "Cash"}</h2>
+  return <section className="desk-order-cash" aria-labelledby="staff-cash">
+    <h3 id="staff-cash" tabIndex={-1}>{vi ? "Tiền mặt" : "Cash"}</h3>
     {due && <p className="text-2xl font-semibold">{cash.deposit_minor ? vi ? "Đã đặt cọc · Cần thu" : "Deposit paid · Collect" : vi ? "Chưa thanh toán · Cần thu" : "Unpaid · Collect"} {amount}</p>}
     {!!cash.deposit_minor && <p>{vi ? "Tổng đơn hàng" : "Order total"}: {formatPrice(cash.amount_minor + cash.deposit_minor, locale, "VND")} · {vi ? "Đã đặt cọc bằng thẻ" : "Deposit paid by card"}: {formatPrice(cash.deposit_minor, locale, "VND")}</p>}
     {due && <p>{vi ? "Phải thu tiền mặt trước khi giao hàng." : "Take the cash before handing over the items."}</p>}

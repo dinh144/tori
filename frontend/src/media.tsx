@@ -69,9 +69,10 @@ export function thumbnail(path: string) {
 const viewLimit = 6;
 
 /** The photos, 3D model, and optional click-to-load official video of a product. With `stand` the photo stands free on a stage; without it, in a frame. */
-export function Viewer({ media, video, name, locale, initialAngle = 0, transitionName, gear = false, stand, detail = false, children }: {
+export function Viewer({ media, video, name, locale, initialAngle = 0, transitionName, gear = false, stand, detail = false, children, viewLabels, extraControl }: {
   media?: BikeMedia; video?: OfficialVideo | null; name: string; locale: Locale; initialAngle?: number; transitionName?: string; gear?: boolean;
   stand?: (cutout: Cutout) => CSSProperties; detail?: boolean; children?: ReactNode;
+  viewLabels?: readonly string[]; extraControl?: ReactNode;
 }) {
   const [chosen, setChosen] = useState<string>();
   const [failed, setFailed] = useState<string[]>([]);
@@ -242,6 +243,7 @@ export function Viewer({ media, video, name, locale, initialAngle = 0, transitio
     </div>
     {canEnlarge && largePhoto && <largePhoto.LargePhoto key={poster} src={poster} alt={alt} locale={locale} open={large} onOpenChange={setLarge} button={enlarge} />}
     {(media || video) && <div className="toolbar media-controls">
+      {extraControl}
       <div className="media-row">
         {views.length > 1 && <ToggleGroup ref={row} aria-label={vi ? "Góc nhìn" : "Photo views"}
           value={mode === "poster" ? [poster] : []}
@@ -249,9 +251,9 @@ export function Viewer({ media, video, name, locale, initialAngle = 0, transitio
           {(everyView ? angles : angles.slice(0, viewLimit)).map((path, index) => {
             const small = thumbnail(path);
             const source = failed.includes(small) ? path : small;
-            return <ToggleGroupItem key={path} value={path} className="view-thumb"
-              aria-label={index === 0 ? (vi ? "Góc chính" : "Main view") : index === 1 && media?.id != null ? (vi ? "Góc ngang" : "Side view") : `${vi ? "Góc" : "View"} ${index + 1}`}>
-              <img src={source} alt="" width="56" height="56" loading="lazy" referrerPolicy="no-referrer" onError={fail(source)} />
+            return <ToggleGroupItem key={path} value={path} className={viewLabels ? "view-labeled" : "view-thumb"}
+              aria-label={viewLabels?.[views.indexOf(path)] ?? (index === 0 ? (vi ? "Góc chính" : "Main view") : index === 1 && media?.id != null ? (vi ? "Góc ngang" : "Side view") : `${vi ? "Góc" : "View"} ${index + 1}`)}>
+              {viewLabels?.[views.indexOf(path)] ?? <img src={source} alt="" width="56" height="56" loading="lazy" referrerPolicy="no-referrer" onError={fail(source)} />}
             </ToggleGroupItem>;
           })}
         </ToggleGroup>}
