@@ -4,6 +4,7 @@ The model picks a predefined computation and a date range; it never
 writes SQL or invents numbers. The result comes from `revenue_report`.
 """
 
+import logging
 import os
 import re
 import unicodedata
@@ -12,18 +13,21 @@ from typing import Literal
 from uuid import UUID
 
 import anthropic
-from fastapi import APIRouter, Depends, HTTPException, Request
+from anyio import CancelScope
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
-from tori.admin import Administrator
+from tori.admin import administrator, operator
 from tori.assistant_ai import MAX_ROUND_COST, MODEL, provider, round_cost
 from tori.assistant_budget import reserve, settle
-from tori.auth import client_address, require_origin
-from tori.db import Database
+from tori.auth import client_address, current_user, require_origin
+from tori.db import LongDatabase
 from tori.fulfilment import staff_user
 from tori.revenue import Period, current_revenue_report
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_origin)])
 
 Metric = Literal["net_revenue", "gross_sales", "refunds", "order_count"]
@@ -108,12 +112,13 @@ def explicit_period(question: str) -> Period | None:
 
 @router.post("/revenue/ask", responses={503: {"description": "AI unavailable"}})
 async def ask_revenue(
-    data: Query, request: Request, db: Database, user: Administrator
+    data: Query, request: Request, db: LongDatabase, http_response: Response
 ) -> RevenueAnswer:
     def finish_authentication() -> UUID:
-        principal = user.id
-        db.rollback()
-        return principal
+        try:
+            return administrator(operator(current_user(request, http_response, db))).id
+        finally:
+            db.rollback()
 
     principal = await run_in_threadpool(finish_authentication)
     question = " ".join(unicodedata.normalize("NFC", data.question).casefold().split())
@@ -123,11 +128,14 @@ async def ask_revenue(
         return RevenueAnswer(understood=False)
 
     key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
+    if not key or not key.strip():
         raise HTTPException(503, detail={"code": "ai_unavailable"})
 
     address = client_address(request)
-    reservation = await run_in_threadpool(reserve, principal, address, MAX_ROUND_COST)
+    with CancelScope(shield=True):
+        reservation = await run_in_threadpool(
+            reserve, principal, address, MAX_ROUND_COST, customer_assistant=False
+        )
     if isinstance(reservation, str):
         raise HTTPException(503, detail={"code": "ai_unavailable"})
 
@@ -149,7 +157,13 @@ async def ask_revenue(
     except anthropic.APIError as error:
         raise HTTPException(503, detail={"code": "ai_unavailable"}) from error
     finally:
-        await run_in_threadpool(settle, reservation, cost)
+        with CancelScope(shield=True):
+            try:
+                await run_in_threadpool(settle, reservation, cost)
+            except SQLAlchemyError:
+                logger.warning(
+                    "Revenue question settlement failed for day %s", reservation.day
+                )
 
     calls = [block for block in response.content if block.type == "tool_use"]
     if len(calls) != 1 or calls[0].name != "get_revenue":

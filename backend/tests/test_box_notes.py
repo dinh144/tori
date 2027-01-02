@@ -1,9 +1,12 @@
 import json
 import os
+from io import StringIO
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,6 +18,21 @@ from tori.real_catalogue import seed_real_catalogue
 
 notes_filename = "box-notes-2026-12-29.json"
 source_slug = "canyon-endurace-cf-6"
+
+
+def test_box_notes_migration_renders_offline_sql() -> None:
+    sql = StringIO()
+    command.upgrade(
+        Config("alembic.ini", output_buffer=sql),
+        "f_pre_owned_bikes:f_seed_box_notes",
+        sql=True,
+    )
+    rendered = sql.getvalue()
+    assert "UPDATE products SET" in rendered
+    assert source_slug in rendered
+    assert "coalesce(products.box_contents" in rendered
+    assert "coalesce(products.assembly" in rendered
+    assert "f_seed_box_notes" in rendered
 
 
 def test_box_notes_cover_only_sourced_catalogue_bikes() -> None:
