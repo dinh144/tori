@@ -267,6 +267,9 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
               : nearby?.pickup && !transfer ? (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet") : null}{" "}
             {transfer && (vi ? `Chuyển hàng giữa các cửa hàng dự kiến ${transfer[0]}–${transfer[1]} ngày; chọn giờ sau khi hàng đến.` : `Estimated store transfer: ${transfer[0]}–${transfer[1]} days; choose a time after arrival.`)}{" "}{stock}</li>
           {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> <ProductDelivery variant={variant} limit={product.card_limit_vnd} zones={nearby.zones ?? []} stockedStores={nearby.stockedStores} locale={locale} currency={currency} /></li>}
+          <li><b>{vi ? "Trả góp tại cửa hàng" : "Pay in instalments at the store"}</b>{vi
+            ? "Bạn thu xếp trả góp trực tiếp tại cửa hàng. Trang web này là đồ án môn học của sinh viên và không hỗ trợ trả góp trực tuyến."
+            : "Instalments are arranged in person at the store. This website is a student project and does not offer online instalments."}</li>
           {/* The terms stand here because /support asks for a sign-in; link the public policy page when it exists. */}
           <li><b>{vi ? "Đổi ý" : "Changed your mind"}</b> {vi ? "trả hàng trong 7 ngày sau ngày nhận, trừ món xưởng đã lắp theo yêu cầu" : "return it within 7 days of receipt, except items the workshop fitted for you"}</li>
         </ul> : stock}
