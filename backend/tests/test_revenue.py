@@ -1,6 +1,6 @@
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
 from unittest.mock import MagicMock
@@ -355,6 +355,30 @@ def test_a_refund_counts_on_the_day_it_was_paid_back(
     assert report.previous.net_minor == 160
     [balance] = reconciliation_report(till.db, today, "30d", True, store).currencies
     assert balance.refunded_minor == 130
+
+
+@pytest.mark.parametrize(("pending_first", "day"), [(False, 2), (True, 1)])
+def test_a_refund_first_seen_paid_counts_on_the_day_stripe_made_it(
+    till: Till, monkeypatch: pytest.MonkeyPatch, pending_first: bool, day: int
+) -> None:
+    order, units = till.sell(at(20), [(till.stores[0], 100)])
+    refund = till.pay_back(order, units, at(3), status="checking")
+    attempt = till.db.scalars(
+        select(RefundAttempt).where(RefundAttempt.refund_id == refund.id)
+    ).one()
+    monkeypatch.setattr("tori.refunds.database_time", lambda _: at(1, "00:01"))
+    remote = ProviderRefund(
+        uuid4().hex, attempt.key, 100, "pending", created=at(2, "23:59")
+    )
+    if pending_first:
+        apply_remote(attempt, refund, remote, newest=True)
+    apply_remote(attempt, refund, replace(remote, status="succeeded"), newest=True)
+    paid_back = {
+        (today - point.first_day).days: point.settled_sale_refunds_minor
+        for point in till.report().points
+        if point.settled_sale_refunds_minor
+    }
+    assert paid_back == {day: 100}
 
 
 def test_a_refund_paid_by_hand_counts_on_the_day_staff_closed_it(till: Till) -> None:

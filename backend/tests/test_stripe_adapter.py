@@ -306,6 +306,7 @@ def test_partial_refund_replays_the_same_idempotency_key(
             {
                 "id": "re_fixture",
                 "object": "refund",
+                "created": 1_767_225_599,
                 "payment_intent": "pi_fixture",
                 "amount": 17_500,
                 "status": "succeeded",
@@ -319,6 +320,7 @@ def test_partial_refund_replays_the_same_idempotency_key(
     repeated = adapter.submit("pi_fixture", 17_500, "refund-1")
     assert first == repeated and first.key == "refund-1"
     assert first.status == "succeeded" and first.amount_minor == 17_500
+    assert first.created == datetime(2025, 12, 31, 23, 59, 59, tzinfo=UTC)
     assert sent == ["refund-1", "refund-1"]
 
 
@@ -361,6 +363,7 @@ def test_check_charge_verifies_capture_refunds_and_disputes(
             {
                 "id": "re_1",
                 "object": "refund",
+                "created": 1_767_225_599,
                 "payment_intent": "pi_fixture",
                 "amount": 25_000,
                 "status": "succeeded",
@@ -375,6 +378,7 @@ def test_check_charge_verifies_capture_refunds_and_disputes(
             {
                 "id": "re_2",
                 "object": "refund",
+                "created": 1_767_225_599,
                 "payment_intent": "pi_fixture",
                 "amount": 10_000,
                 "status": "pending",

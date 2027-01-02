@@ -2,7 +2,7 @@ import json
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 from uuid import UUID
 
@@ -267,6 +267,7 @@ class StripeAdapter:
             getattr(refund.metadata, "tori_refund_key", None),
             refund.amount,
             cast(RefundStatus, status),
+            datetime.fromtimestamp(refund.created, UTC),
         )
 
     @provider_call()
