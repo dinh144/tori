@@ -10,7 +10,8 @@ test("staff plan a ride, a customer signs up and leaves, and a cancelled one sho
 
   expect((await enter(page, "delivery-admin@example.test")).status()).toBe(200);
   await page.goto("/admin/rides");
-  const form = page.locator("form").filter({ has: page.getByRole("heading", { name: "Tạo chuyến" }) });
+  await page.getByRole("button", { name: "Tạo chuyến" }).click();
+  const form = page.locator("form").filter({ has: page.getByRole("heading", { name: "Chuyến mới" }) });
   await form.getByLabel("Tên tiếng Việt").fill(name);
   await form.getByLabel("Tên tiếng Anh").fill("Test loop");
   await form.getByLabel("Giới thiệu tiếng Việt").fill("Đạp chậm quanh hồ.");
@@ -19,12 +20,12 @@ test("staff plan a ride, a customer signs up and leaves, and a cancelled one sho
   await form.getByLabel("Thời gian đi (phút)").fill("90");
   await form.getByLabel("Quãng đường (km)").fill("20");
   await form.getByLabel("Số chỗ").fill("2");
-  await form.getByRole("button", { name: "Tạo chuyến" }).click();
+  await form.getByRole("button", { name: "Đăng chuyến" }).click();
   await expect(form.getByRole("alert")).toHaveText("Giờ xuất phát phải ở tương lai.");
   await expect(form.getByLabel("Tên tiếng Việt")).toHaveValue(name);
   const day = new Date(Date.now() + (info.project.name.length + 30) * 86_400_000).toISOString().slice(0, 10);
   await form.getByLabel("Ngày giờ xuất phát (giờ Việt Nam)").fill(`${day}T06:30`);
-  await form.getByRole("button", { name: "Tạo chuyến" }).click();
+  await form.getByRole("button", { name: "Đăng chuyến" }).click();
   const managed = page.getByRole("list", { name: "Các chuyến" }).getByRole("listitem").filter({ hasText: name });
   await expect(managed).toContainText("06:30");
   await expect(managed).toContainText("0/2 người đã đăng ký");
@@ -54,23 +55,29 @@ test("staff plan a ride, a customer signs up and leaves, and a cancelled one sho
   await expect(managed).toContainText("1/2 người đã đăng ký");
   await managed.getByText("Danh sách email").click();
   await expect(managed).toContainText(`voter-${info.project.name}@example.test`);
-  await managed.locator("summary", { hasText: "Sửa chuyến" }).click();
-  await managed.getByLabel("Quãng đường (km)").fill("25");
+  const editor = page.locator(".ride-editor");
+  const change = managed.getByRole("button", { name: "Sửa chuyến" });
+  await change.click();
+  await editor.getByLabel("Quãng đường (km)").fill("25");
   // The list on the page is out of date until its answer comes: a second change waits for it.
   let answer = () => {};
   const late = new Promise<void>((resolve) => { answer = resolve; });
   await page.route("**/api/staff/rides?v=*", async (route) => { await late; await route.continue(); });
-  await managed.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await editor.getByRole("button", { name: "Lưu thay đổi" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Đã lưu chuyến." })).toHaveCount(1);
-  await expect(managed.getByRole("button", { name: "Lưu thay đổi" })).toBeDisabled();
+  await expect(change).toBeFocused();
+  await change.click();
+  await expect(editor.getByRole("button", { name: "Lưu thay đổi" })).toBeDisabled();
+  await editor.getByRole("button", { name: "Quay lại" }).click();
   answer();
   await expect(managed).toContainText("25 km");
   await page.unroute("**/api/staff/rides?v=*");
-  await managed.locator("summary", { hasText: "Hủy chuyến" }).click();
-  await managed.getByLabel("Lý do (người đã đăng ký đọc được)").fill("Dự báo có bão.");
+  await change.click();
+  await editor.locator("summary", { hasText: "Hủy chuyến" }).click();
+  await editor.getByLabel("Lý do (người đã đăng ký đọc được)").fill("Dự báo có bão.");
   await narrow(page);
   await page.screenshot({ path: info.outputPath("manage.png"), fullPage: true });
-  await managed.getByRole("button", { name: "Hủy chuyến này" }).click();
+  await editor.getByRole("button", { name: "Hủy chuyến này" }).click();
   await expect(managed).toContainText("Lý do: Dự báo có bão.");
 
   await buyer.reload();

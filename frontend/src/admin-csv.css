@@ -1,0 +1,10 @@
+.csv-export { display: grid; gap: var(--space-12); }
+.csv-export-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-items: end; gap: var(--space-12); }
+.csv-export-row label { margin: 0; min-width: 0; }
+.admin-main .csv-export-row > :is(button, .button) { min-height: var(--control-height); }
+@media (width >= 64em) {
+  .csv-export-row { display: flex; flex-wrap: wrap; }
+  .csv-export-row label { flex: 0 1 16rem; }
+}
+.csv-export > p { margin: 0; }
+.csv-export > p:not([role="alert"]) { color: var(--muted); }
