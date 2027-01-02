@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router";
 import type { Locale } from "./api";
 import { Input } from "./components/ui/input";
 import { usePageTitle } from "./page-title";
+import { refreshShopSoundSession } from "./shop-sound";
 import { Loading, WaitButton } from "./states";
 
 const words = {
@@ -52,6 +53,7 @@ export default function StaffInvite({ locale }: { locale: Locale }) {
       const answer = await fetch(`/api/auth/staff-invite/${email ? "join" : "new"}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(email ? { token } : { token, password }),
       });
+      if (answer.ok && email) refreshShopSoundSession();
       setStatus(answer.ok ? "done" : answer.status === 400 || answer.status === 401 ? "failed" : "offline");
     } catch { setStatus("offline"); }
   }

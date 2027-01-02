@@ -18,6 +18,7 @@ import { useOffers, type OffersState } from "./point-offers";
 import { RewardWallet } from "./rewards";
 import { refundStatus } from "./refund-status";
 import { request, useAdminData } from "./staff-request";
+import { refreshShopSoundSession } from "./shop-sound";
 import { TradeIns } from "./trade-in";
 import { Loading, Nothing, WaitButton } from "./states";
 import { day } from "./warranty";
@@ -224,6 +225,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     try {
       if (mode === "login") {
         await api("/auth/login", body);
+        refreshShopSoundSession();
         forget(false); // The tab may still show the talk of somebody before them.
         invalidate();
         const { next, ...rest } = location.state ?? {};
@@ -238,6 +240,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
         }
       } else if (mode === "reset") {
         await api("/auth/email/reset", body);
+        refreshShopSoundSession();
         forget(false);
         invalidate();
         navigate("/account", { replace: true });
@@ -496,6 +499,7 @@ function AccountHome({ locale }: { locale: Locale }) {
   async function logout() {
     try {
       await api("/logout", undefined, "POST");
+      refreshShopSoundSession();
       clearDraft();
       clearRecentlyViewed();
       invalidate();
@@ -556,6 +560,7 @@ function SocialConfirmation({ locale }: { locale: Locale }) {
     setStatus("working");
     try {
       await api("/auth/social/confirm", { token });
+      refreshShopSoundSession();
       forget(false);
       invalidate();
       navigate("/account", { replace: true });

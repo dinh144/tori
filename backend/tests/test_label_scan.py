@@ -1,12 +1,11 @@
 import asyncio
 import base64
 import shutil
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import date
-from threading import get_ident
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ParamSpec, TypeVar
 from uuid import uuid4
 
 import httpx2
@@ -25,7 +24,21 @@ from test_admin import png
 from tori import label_scan
 from tori.assistant_ai import round_cost
 from tori.assistant_budget import Reservation
+from tori.auth import require_origin
 from tori.db import long_session
+
+P = ParamSpec("P")
+T = TypeVar("T")
+
+
+@pytest.fixture(autouse=True)
+def inline_scan_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run_inline(
+        function: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+    ) -> T:
+        return function(*args, **kwargs)
+
+    monkeypatch.setattr(label_scan, "run_in_threadpool", run_inline)
 
 
 @pytest.fixture
@@ -69,24 +82,40 @@ def test_lookup_returns_localized_section_and_name(catalogue: Session) -> None:
     assert (match.section, match.name) == ("bikes", "Bike")
 
 
+def test_lookup_refuses_ambiguous_names_across_languages(catalogue: Session) -> None:
+    catalogue.connection().exec_driver_sql(
+        "UPDATE product_translations SET name = 'Helmet bike' WHERE product_id = 2"
+    )
+    catalogue.connection().exec_driver_sql(
+        "UPDATE product_translations SET name = 'Helmet' WHERE product_id = 1 AND locale = 'vi'"
+    )
+    assert label_scan._lookup(catalogue, "helmet", "en").message == "not_found"
+    assert label_scan._lookup(catalogue, "100", "en").slug == "helmet"
+
+
 @pytest.mark.parametrize("term", ["AB%", "AB_12_", "OLD", "300", "GONE", "400"])
 def test_lookup_refuses_wildcards_and_archives(catalogue: Session, term: str) -> None:
     assert label_scan._lookup(catalogue, term, "vi").message == "not_found"
 
 
 @pytest.fixture
-def reserved(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+def reserved(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, bool]]:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture")
     monkeypatch.setattr(label_scan, "rate_limit", lambda *args, **kwargs: None)
     entry = Reservation(date(2026, 1, 1), label_scan.SCAN_COST, uuid4())
-    monkeypatch.setattr(label_scan, "reserve", lambda *_: entry)
-    settled: list[int] = []
-    caller = get_ident()
 
-    def settle(reservation: Reservation, cost: int) -> None:
+    def reserve(*_: object, customer_assistant: bool) -> Reservation:
+        assert not customer_assistant
+        return entry
+
+    monkeypatch.setattr(label_scan, "reserve", reserve)
+    settled: list[tuple[int, bool]] = []
+
+    def settle(
+        reservation: Reservation, cost: int, *, return_address_turn: bool
+    ) -> None:
         assert reservation is entry
-        assert get_ident() != caller
-        settled.append(cost)
+        settled.append((cost, return_address_turn))
 
     monkeypatch.setattr(label_scan, "settle", settle)
     return settled
@@ -123,7 +152,7 @@ def test_refusal_does_not_read_or_send_photo(
     monkeypatch.setattr(
         label_scan,
         "reserve",
-        (lambda *_: "budget") if refusal == "budget" else unexpected,
+        (lambda *_, **__: "budget") if refusal == "budget" else unexpected,
     )
     monkeypatch.setattr(label_scan, "settle", unexpected)
     monkeypatch.setattr(label_scan, "reencode_chat_photo", unexpected)
@@ -131,7 +160,15 @@ def test_refusal_does_not_read_or_send_photo(
     monkeypatch.setattr(Request, "stream", unexpected)
     app = FastAPI()
     app.include_router(label_scan.router, prefix="/api")
-    app.dependency_overrides[long_session] = lambda: None
+
+    async def database() -> None:
+        return None
+
+    async def origin_check(request: Request) -> None:
+        require_origin(request)
+
+    app.dependency_overrides[long_session] = database
+    app.dependency_overrides[require_origin] = origin_check
 
     async def post() -> httpx2.Response:
         async with httpx2.AsyncClient(
@@ -158,7 +195,7 @@ def test_refusal_does_not_read_or_send_photo(
 
 
 def test_disconnected_upload_releases_reservation(
-    reserved: list[int], monkeypatch: pytest.MonkeyPatch
+    reserved: list[tuple[int, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(label_scan, "provider", unexpected)
     request = request_for(
@@ -167,11 +204,11 @@ def test_disconnected_upload_releases_reservation(
     )
     with Session() as db, pytest.raises(ClientDisconnect):
         asyncio.run(label_scan.scan_label(request, db))
-    assert reserved == [0]
+    assert reserved == [(0, True)]
 
 
 def test_cancelled_upload_releases_reservation(
-    reserved: list[int], monkeypatch: pytest.MonkeyPatch
+    reserved: list[tuple[int, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(label_scan, "provider", unexpected)
 
@@ -191,11 +228,11 @@ def test_cancelled_upload_releases_reservation(
 
     with Session() as db:
         asyncio.run(upload(db))
-    assert reserved == [0]
+    assert reserved == [(0, True)]
 
 
 def test_stream_limit_releases_reservation(
-    reserved: list[int], monkeypatch: pytest.MonkeyPatch
+    reserved: list[tuple[int, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(label_scan, "provider", unexpected)
     request = request_for(
@@ -212,7 +249,7 @@ def test_stream_limit_releases_reservation(
         413,
         {"code": "file_too_large"},
     )
-    assert reserved == [0]
+    assert reserved == [(0, True)]
 
 
 @pytest.mark.parametrize(
@@ -225,7 +262,7 @@ def test_stream_limit_releases_reservation(
 )
 def test_decoder_refusal_releases_reservation(
     monkeypatch: pytest.MonkeyPatch,
-    reserved: list[int],
+    reserved: list[tuple[int, bool]],
     decoder_status: int,
     status: int,
     code: str,
@@ -245,7 +282,27 @@ def test_decoder_refusal_releases_reservation(
         status,
         {"code": code},
     )
-    assert reserved == [0]
+    assert reserved == [(0, True)]
+
+
+def test_failure_opening_provider_returns_unused_turn(
+    monkeypatch: pytest.MonkeyPatch, reserved: list[tuple[int, bool]]
+) -> None:
+    def fail_to_open(_: str) -> Any:
+        raise APIConnectionError(
+            request=httpx2.Request("POST", "https://example.invalid")
+        )
+
+    monkeypatch.setattr(label_scan, "reencode_chat_photo", lambda raw: raw)
+    monkeypatch.setattr(label_scan, "provider", fail_to_open)
+    with Session() as db, pytest.raises(HTTPException) as error:
+        asyncio.run(
+            label_scan.scan_label(
+                request_for({"type": "http.request", "body": b"jpeg"}), db
+            )
+        )
+    assert error.value.status_code == 503
+    assert reserved == [(0, True)]
 
 
 @pytest.mark.skipif(
@@ -253,7 +310,9 @@ def test_decoder_refusal_releases_reservation(
 )
 @pytest.mark.parametrize("provider_fails", [False, True])
 def test_png_sends_jpeg_and_settles_once(
-    monkeypatch: pytest.MonkeyPatch, reserved: list[int], provider_fails: bool
+    monkeypatch: pytest.MonkeyPatch,
+    reserved: list[tuple[int, bool]],
+    provider_fails: bool,
 ) -> None:
     usage = Usage(
         input_tokens=77,
@@ -291,4 +350,6 @@ def test_png_sends_jpeg_and_settles_once(
             assert (
                 asyncio.run(label_scan.scan_label(request, db)).message == "unreadable"
             )
-    assert reserved == [label_scan.SCAN_COST if provider_fails else round_cost(usage)]
+    assert reserved == [
+        (label_scan.SCAN_COST if provider_fails else round_cost(usage), False)
+    ]

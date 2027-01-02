@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import case, func, or_, select, union_all
+from sqlalchemy import DateTime, case, cast, func, or_, select, union, union_all
 from sqlalchemy.orm import Session, aliased
 
 from tori.db import Database
@@ -14,6 +14,7 @@ from tori.fulfilment import staff_user
 from tori.models import (
     Booking,
     BookingUnit,
+    FitNotice,
     OrderLine,
     OrderUnit,
     RepairQuote,
@@ -66,6 +67,28 @@ def workshop_report(
     first = today - timedelta(days=step * count - 1)
     start, end = midnight(first), midnight(today + timedelta(days=1))
     work = aliased(Booking)
+    local_visits = select(Booking.id).where(
+        or_(
+            (Booking.checked_in_at >= start) & (Booking.checked_in_at < end),
+            (Booking.completed_at >= start) & (Booking.completed_at < end),
+            (Booking.state == "no_show") & Booking.day.between(first, today),
+        )
+    )
+    ready_repairs = (
+        select(RepairQuote.assessment_id)
+        .join(work, work.id == RepairQuote.work_booking_id)
+        .join(Booking, Booking.id == RepairQuote.assessment_id)
+        .where(
+            work.state == "completed",
+            work.reason == "finished",
+            work.completed_at >= start,
+            work.completed_at < end,
+        )
+    )
+    if store_id is not None:
+        local_visits = local_visits.where(Booking.store_id == store_id)
+        ready_repairs = ready_repairs.where(Booking.store_id == store_id)
+    recent = union(local_visits, ready_repairs).cte("recent_workshop_visits")
     repairs = (
         select(
             RepairQuote.assessment_id,
@@ -74,6 +97,7 @@ def workshop_report(
             .label("ready"),
         )
         .join(work, work.id == RepairQuote.work_booking_id)
+        .where(RepairQuote.assessment_id.in_(select(recent.c.id)))
         .group_by(RepairQuote.assessment_id)
         .subquery()
     )
@@ -92,11 +116,10 @@ def workshop_report(
         )
         .outerjoin(repairs, repairs.c.assessment_id == Booking.id)
         .where(
-            Booking.id.not_in(
-                select(RepairQuote.work_booking_id).where(
-                    RepairQuote.work_booking_id.is_not(None)
-                )
-            ),
+            Booking.id.in_(select(recent.c.id)),
+            ~select(RepairQuote.work_booking_id)
+            .where(RepairQuote.work_booking_id == Booking.id)
+            .exists(),
             or_(
                 (Booking.checked_in_at >= start) & (Booking.checked_in_at < end),
                 (ready >= start) & (ready < end),
@@ -112,21 +135,31 @@ def workshop_report(
         RepairStockMovement.recorded_at >= start,
         RepairStockMovement.recorded_at < end,
     )
+    fitted_at = func.coalesce(
+        Booking.completed_at,
+        cast(
+            FitNotice.staff_attestation["recorded_at"].astext, DateTime(timezone=True)
+        ),
+    )
     fitted_items = (
         select(OrderLine.variant_id, func.count().label("quantity"))
         .select_from(BookingUnit)
         .join(OrderUnit, OrderUnit.id == BookingUnit.unit_id)
         .join(OrderLine, OrderLine.id == OrderUnit.line_id)
         .join(Booking, Booking.id == BookingUnit.booking_id)
+        .outerjoin(
+            FitNotice,
+            (FitNotice.booking_id == Booking.id)
+            & (FitNotice.staff_attestation["kind"].astext == "fitting_halted"),
+        )
         .where(
             BookingUnit.fitted.is_(True),
-            Booking.completed_at >= start,
-            Booking.completed_at < end,
+            fitted_at >= start,
+            fitted_at < end,
         )
         .group_by(OrderLine.variant_id)
     )
     if store_id is not None:
-        visits = visits.where(Booking.store_id == store_id)
         repair_parts = repair_parts.where(RepairStockMovement.store_id == store_id)
         fitted_items = fitted_items.where(Booking.store_id == store_id)
 

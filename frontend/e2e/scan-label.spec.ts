@@ -41,6 +41,10 @@ for (const locale of ["en", "vi"] as const) {
     const product = page.getByRole("link", { name: vi ? "Xem sản phẩm" : "View product" });
     await expect(product).toHaveAttribute("href", "/gear/fixture-helmet");
     await expect(page.getByText(vi ? "Mũ bảo hiểm" : "Helmet", { exact: true })).toBeVisible();
+    const answer = page.getByRole("heading", { name: vi ? "Sản phẩm gợi ý: Mũ bảo hiểm" : "Suggested product: Helmet" });
+    await expect(answer).toBeFocused();
+    await expect(page.locator("main").getByRole("status")).toBeEmpty();
+    await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
     // The send button is gone: the next Tab must reach the product, not the top of the page.
     await page.keyboard.press("Tab");
     await expect(product).toBeFocused();
@@ -58,14 +62,23 @@ for (const locale of ["en", "vi"] as const) {
   });
 }
 
-for (const message of ["unreadable", "not_found"] as const) {
+for (const message of ["unreadable", "not_found", "ai_unavailable"] as const) {
   test(`label scan offers text search when ${message}`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
-    await page.route(/\/api\/scan-label(?:\?|$)/, (route) => route.fulfill({ json: { found: false, message } }));
+    await page.route(/\/api\/scan-label(?:\?|$)/, (route) => route.fulfill(message === "ai_unavailable"
+      ? { status: 503, json: { detail: { code: message } } }
+      : { json: { found: false, message } }));
     await page.goto("/scan");
     await page.locator('input[type="file"]').setInputFiles(photo);
     await page.getByRole("button", { name: "Send photo to read label" }).click();
-    await expect(page.locator("main").getByRole("alert")).toContainText(message === "unreadable" ? "Could not read the label" : "This product was not found");
+    const outcome = {
+      unreadable: /^Could not read the label/,
+      not_found: /^This product was not found/,
+      ai_unavailable: /^Label scanning is unavailable/,
+    }[message];
+    await expect(page.getByRole("heading", { name: outcome })).toBeFocused();
+    await expect(page.locator("main").getByRole("status")).toBeEmpty();
+    await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
     await page.getByRole("button", { name: "Search by text" }).press("Enter");
     const keywords = page.getByRole("textbox", { name: "Name, brand or SKU" });
     await expect(keywords).toBeFocused();

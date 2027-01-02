@@ -282,11 +282,11 @@ _store_instalments = re.compile(
     rf"(?=.*{_at_store}){_instalment_words}|{_at_store}.*{_instalment_words}",
     re.IGNORECASE,
 )
-_online = re.compile(
+_online_words = (
     r"\b(?:online|trực tuyến|(?:trên|qua) (?:trang web|website|web)"
-    r"|(?:on|through|via) (?:the |our |this )?(?:website|site))\b",
-    re.IGNORECASE,
+    r"|(?:on|through|via) (?:the |our |this )?(?:website|site))\b"
 )
+_online = re.compile(_online_words, re.IGNORECASE)
 _financing_terms = re.compile(
     r"\b(?:không (?:tính )?lãi(?: suất)?|no interest|interest[- ]free|lãi suất|tiền lãi"
     r"|interest(?: rates?)?|APR|(?:đối tác|công ty) tài chính|financ(?:e|ing) partners?"
@@ -295,8 +295,18 @@ _financing_terms = re.compile(
     re.IGNORECASE,
 )
 _no_instalments = re.compile(
-    rf"\b(?:(?:không|chưa) (?:có|hỗ trợ|cho phép)"
-    rf"|no|not offer|not support|cannot pay in|can['’]t pay in)\s+{_instalment_words}",
+    r"\b(?:không(?! chỉ\b)|chưa|no|not(?! only\b)|cannot|unavailable|unsupported)\b"
+    r"|n['’]t\b",
+    re.IGNORECASE,
+)
+_instalment_denial = re.compile(
+    r"\b(?:never\s+(?:(?:arrange|offer|support|allow|provide|do|accept|apply for|(?:buy|pay) in)\s+)?"
+    r"|chẳng\s+(?:(?:thể(?: nào)?|có|bao giờ)\s+)?(?:(?:thu xếp|đăng ký|hỗ trợ|cho phép)\s+)?)"
+    rf"(?:{_online_words}\s+)?{_instalment_words}"
+    rf"|{_instalment_words}\s+(?:(?:{_online_words}|{_at_store})\s+)?"
+    r"(?:(?:(?:is|are|was|were|can|will|may|has|have)\s+)?never\s+(?:(?:be|been)\s+)?"
+    r"(?:available|offered|supported|allowed|arranged)\b"
+    r"|chẳng\s+(?:được (?:hỗ trợ|chấp nhận)\b|khả dụng\b|được(?=\s*[.!?]?\s*$)))",
     re.IGNORECASE,
 )
 # What many shops do. This one does it only when a document says so.
@@ -741,30 +751,34 @@ class Rules:
             if text.rstrip().endswith("?"):
                 continue
             if about_instalments and (
-                (
-                    (terms := _financing_terms.search(clause))
-                    and not negated.search(clause[: terms.start()])
+                (terms := _financing_terms.search(clause))
+                and not negated.search(clause[: terms.start()])
+            ):
+                return "rule"
+            if instalment := _instalments.search(clause):
+                condition = _unless.search(clause)
+                # A trailing condition can qualify an offer without denying it.
+                claim = (
+                    clause[: condition.start()]
+                    if condition and condition.start() > instalment.end()
+                    else clause
                 )
-                or (
-                    _no_instalments.search(clause)
-                    and not _online.search(clause)
-                    and not self._made_up(
+                online = _online.search(claim)
+                if _no_instalments.search(claim) or _instalment_denial.search(claim):
+                    if not online and not self._made_up(
                         _store_instalments, "Instalments at the store"
-                    )
-                )
-                or (
+                    ):
+                        return "rule"
+                elif online or (
                     not denied
-                    and _instalments.search(clause)
-                    and not _unless.search(clause)
+                    and not _unless.match(clause.lstrip())
                     and (
                         not _store_instalments.search(clause)
-                        or _online.search(clause)
                         or shares
                         or self._made_up(_store_instalments, clause)
                     )
-                )
-            ):
-                return "rule"
+                ):
+                    return "rule"
             for service, kind in _services:
                 # "Nhắn Zalo" names a way, and "đổi mới nếu lỗi" promises, too.
                 silent = absent if kind == "contact" else denied

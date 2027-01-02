@@ -1,10 +1,12 @@
 from datetime import datetime, timedelta
+from typing import Any
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
 import test_checkout
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import Select, create_engine, select
 from sqlalchemy.orm import Session
 from test_checkout import headers, member_login, origin, staff_login
 from test_revenue import Till
@@ -15,6 +17,8 @@ from tori.models import (
     Assessment,
     Booking,
     BookingUnit,
+    FitNotice,
+    HardwareFitEvidence,
     RepairQuote,
     RepairStockMovement,
     Service,
@@ -23,6 +27,7 @@ from tori.models import (
     unverified_lot,
 )
 from tori.rates import local_time
+from tori.workshop_report import workshop_report
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
@@ -93,6 +98,31 @@ def test_workshop_totals_follow_each_event_and_store(
         db.add_all(
             BookingUnit(booking_id=fitted.id, unit_id=unit.id, fitted=index == 0)
             for index, unit in enumerate(units)
+        )
+        halted = visit(first - timedelta(days=1), "cancelled_by_shop")
+        halted.order_id = order.id
+        db.add(BookingUnit(booking_id=halted.id, unit_id=units[1].id, fitted=True))
+        evidence = HardwareFitEvidence(
+            host_variant_id=variant.id,
+            attachment_variant_id=variant.id,
+            host_revision=variant.revision,
+            attachment_revision=variant.revision,
+            interface="handlebar_clamp",
+            evidence={},
+        )
+        db.add(evidence)
+        db.flush()
+        db.add(
+            FitNotice(
+                booking_id=halted.id,
+                evidence_id=evidence.id,
+                withdrawn_at=first - timedelta(days=1),
+                reason="Measured again",
+                staff_attestation={
+                    "kind": "fitting_halted",
+                    "recorded_at": first.isoformat(),
+                },
+            )
         )
         visit(
             first - timedelta(days=1),
@@ -173,7 +203,7 @@ def test_workshop_totals_follow_each_event_and_store(
     assert report["services"] == [
         {"name_en": "Bike check", "name_vi": "Kiểm tra xe", "quantity": 3}
     ]
-    assert report["parts"] == [{"sku": sku, "quantity": 6}]
+    assert report["parts"] == [{"sku": sku, "quantity": 7}]
     assert len(report["points"]) == 30
     assert report["points"][0] == {
         "first_day": first.date().isoformat(),
@@ -206,3 +236,18 @@ def test_workshop_report_refuses_staff_and_guests(
     with TestClient(app, base_url=origin) as staff:
         staff_login(staff, store)
         assert staff.get(path, params={"store_id": store}).status_code == 403
+
+
+def test_workshop_limits_repair_grouping_to_recent_visits_at_the_store() -> None:
+    db = MagicMock(spec=Session)
+    workshop_report(db, now.date(), "30d", 42)
+    visits: Select[Any] = db.execute.call_args_list[0].args[0]
+    statement = visits.compile(dialect=create_engine("postgresql+psycopg://").dialect)
+    query = str(statement)
+    assert (
+        "WHERE repair_quotes.assessment_id IN (SELECT recent_workshop_visits.id"
+        in query
+    )
+    selection = query.split("FROM recent_workshop_visits", 1)[0]
+    assert selection.count("bookings.store_id =") >= 2
+    assert 42 in statement.params.values()

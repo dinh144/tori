@@ -64,3 +64,26 @@ test("a refused cart edit stays silent and the confirmed add plays once", async 
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
   await expect.poll(cues).toBe(1);
 });
+
+for (const [role, colorScheme, locale, label, bird] of [
+  ["staff", "light", "en", "Sound", "Chat with Tori"],
+  ["admin", "dark", "vi", "Âm thanh", "Trò chuyện với Tori"],
+] as const) {
+  test(`a signed-in ${role} stays silent when opening chat on the storefront`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "no-preference" });
+    await page.addInitScript((language) => {
+      localStorage.setItem("tori-locale", language);
+      localStorage.setItem("tori-sound", "on");
+    }, locale);
+    await page.route("**/api/me", (route) => route.fulfill({ json: { role } }));
+    await page.route("**/api/chat/capabilities", (route) => route.fulfill({ json: { shop_tools: false } }));
+    const cues = await watchCues(page);
+    await page.goto("/faq");
+    const chat = page.getByRole("button", { name: bird, exact: true });
+    await chat.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("button", { name: label, exact: true })).toHaveCount(0);
+    expect(await cues()).toBe(0);
+  });
+}

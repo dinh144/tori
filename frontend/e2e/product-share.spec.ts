@@ -21,23 +21,27 @@ for (const theme of ["light", "dark"] as const) {
     const share = page.getByRole("button", { name: vi ? "Chia sẻ" : "Share", exact: true });
     await share.focus();
     await share.press("Enter");
-    await expect(page.getByRole("status").filter({ hasText: vi ? "Đã sao chép liên kết." : "Link copied." })).toBeVisible();
+    const copied = page.getByRole("status").filter({ hasText: vi ? "Đã sao chép liên kết." : "Link copied." });
+    await expect(copied).toBeVisible();
     await expect(share).toBeFocused();
     const expected = new URL(`${bikePath}?sku=${sku}`, page.url()).href;
     await expect(page.locator("body")).toHaveAttribute("data-copied-url", expected);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 
-    await page.goto(expected);
-    await expect(page.getByRole("radio", { name: "Dried Matcha", exact: true })).toBeChecked();
-    await expect(page.getByRole("radio", { name: /^M(?:,|$)/ })).toBeChecked();
-
     const finish = page.getByRole("radio", { name: "Asphalt Green", exact: true });
     await finish.focus();
     await finish.press("Space");
     await expect(finish).toBeChecked();
+    await expect(copied).toHaveCount(0);
+    await expect(page.locator("body")).toHaveAttribute("data-copied-url", expected);
     await share.press("Enter");
     const updated = new URL(`${bikePath}?sku=TORI-GIANT-ESCAPE-DISC-2-3`, page.url()).href;
     await expect(page.locator("body")).toHaveAttribute("data-copied-url", updated);
+    await expect(copied).toBeVisible();
+
+    await page.goto(expected);
+    await expect(page.getByRole("radio", { name: "Dried Matcha", exact: true })).toBeChecked();
+    await expect(page.getByRole("radio", { name: /^M(?:,|$)/ })).toBeChecked();
   });
 }
 

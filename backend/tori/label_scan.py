@@ -7,6 +7,7 @@ from typing import Literal
 
 import anthropic
 from anyio import CancelScope
+from anyio.lowlevel import checkpoint_if_cancelled
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -51,28 +52,31 @@ def _lookup(db: Database, term: str, locale: Literal["vi", "en"]) -> ScanResult:
         .outerjoin(en, (en.product_id == Product.id) & (en.locale == "en"))
         .where(Product.lifecycle == "active", Variant.archived.is_(False))
     )
-    # Prioritised: exact barcode, exact SKU, then name substring.
-    for where in (
-        Variant.barcode == term,
-        func.lower(Variant.sku) == term.lower(),
-        folded(vi.name.expression).contains(fold(term), autoescape=True)
-        if fold(term)
-        else None,
-        folded(en.name.expression).contains(fold(term), autoescape=True)
-        if fold(term)
-        else None,
-    ):
-        if where is None:
-            continue
-        row = db.execute(base.where(where).limit(1)).first()
-        if row is not None:
-            return ScanResult(
-                found=True,
-                slug=row.slug,
-                section="bikes" if row.kind == "bike" else "gear",
-                name=(row.vi or row.en) if locale == "vi" else (row.en or row.vi),
+    row = db.execute(base.where(Variant.barcode == term).limit(1)).first()
+    if row is None:
+        row = db.execute(
+            base.where(func.lower(Variant.sku) == term.lower()).limit(1)
+        ).first()
+    name = fold(term)
+    if row is None and name:
+        matches = db.execute(
+            base.where(
+                folded(vi.name.expression).contains(name, autoescape=True)
+                | folded(en.name.expression).contains(name, autoescape=True)
             )
-    return ScanResult(found=False, message="not_found")
+            .distinct()
+            .limit(2)
+        ).all()
+        if len(matches) == 1:
+            row = matches[0]
+    if row is None:
+        return ScanResult(found=False, message="not_found")
+    return ScanResult(
+        found=True,
+        slug=row.slug,
+        section="bikes" if row.kind == "bike" else "gear",
+        name=(row.vi or row.en) if locale == "vi" else (row.en or row.vi),
+    )
 
 
 @router.post("/scan-label", max_body_size=MAX_BYTES + 1024)
@@ -91,12 +95,13 @@ async def scan_label(
     await run_in_threadpool(rate_limit, db, request, chat=True)
     with CancelScope(shield=True):
         reservation = await run_in_threadpool(
-            reserve, None, client_address(request), SCAN_COST
+            reserve, None, client_address(request), SCAN_COST, customer_assistant=False
         )
     if isinstance(reservation, str):
         raise HTTPException(503, detail={"code": "ai_unavailable"})
 
     cost = 0
+    provider_called = False
     try:
         body = bytearray()
         async for chunk in request.stream():
@@ -125,8 +130,10 @@ async def scan_label(
             "If you cannot read any label, barcode or product identifier, "
             "reply with exactly: UNREADABLE"
         )
-        cost = SCAN_COST  # Unless the reply tells less.
         async with provider(key) as client:
+            await checkpoint_if_cancelled()
+            provider_called = True
+            cost = SCAN_COST  # Unless the reply tells less.
             response = await client.messages.create(
                 model=MODEL,
                 max_tokens=200,
@@ -153,7 +160,9 @@ async def scan_label(
     finally:
         with CancelScope(shield=True):
             try:
-                await run_in_threadpool(settle, reservation, cost)
+                await run_in_threadpool(
+                    settle, reservation, cost, return_address_turn=not provider_called
+                )
             except SQLAlchemyError:
                 logger.warning(
                     "Label scan settlement failed for day %s", reservation.day
