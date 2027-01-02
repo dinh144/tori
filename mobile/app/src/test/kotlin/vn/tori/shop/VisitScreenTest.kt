@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,6 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import vn.tori.shop.data.BOOKING_NOT_SENT
 import vn.tori.shop.data.Visit
 import vn.tori.shop.data.Visits
 import vn.tori.shop.data.api.Booking
@@ -45,6 +47,7 @@ class VisitScreenTest {
     val rule = screenRule()
 
     private val done = mutableListOf<String>()
+    private val identity = mutableStateOf<Load<*>>(Load.Ready(Unit))
 
     private fun show(state: TestRideState) = rule.setContent {
         ToriTheme {
@@ -58,6 +61,7 @@ class VisitScreenTest {
                 onTime = { done += "time $it" },
                 onRetryTimes = { done += "times" },
                 onBook = { done += "book $it" },
+                identity = identity.value,
             )
         }
     }
@@ -84,6 +88,21 @@ class VisitScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w1440dp-h900dp-night")
+    fun `test ride removes typed contact while identity is being checked or offline`() {
+        show(ride.copy(time = "2026-12-28T02:00:00Z"))
+        rule.onNodeWithText("Phone number or email").performScrollTo().performTextInput("0901234567")
+        identity.value = Load.Loading
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        identity.value = Load.Failed(LoadError.OFFLINE)
+        rule.onNodeWithText("No connection. Check your network and try again.").assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        identity.value = Load.Ready(Unit)
+        rule.onNodeWithText("0901234567").assertDoesNotExist()
+        rule.onNodeWithText("Confirm the time").performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test
     fun `the shop's reasons are told in words`() {
         val state = mutableStateOf(ride)
         rule.setContent { ToriTheme { TestRideScreen(state.value, {}, {}, {}, {}, {}, {}, {}, {}) } }
@@ -93,6 +112,7 @@ class VisitScreenTest {
             Load.Failed(LoadError.SERVER, "assessment_open_limit", 409) to "You already have two test rides to come. Move or cancel one first.",
             Load.Failed(LoadError.SERVER, status = 422) to "Check the phone number or email and the time, then try again.",
             Load.Failed(LoadError.OFFLINE) to "No connection. Check your network and try again.",
+            Load.Failed(LoadError.SERVER, BOOKING_NOT_SENT) to "Your booking was not sent. Choose a time and try again.",
         )) {
             state.value = ride.copy(problem = problem)
             rule.onNodeWithText(words).performScrollTo().assertIsDisplayed()

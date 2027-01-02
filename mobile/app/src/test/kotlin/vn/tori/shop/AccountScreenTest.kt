@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithText
@@ -50,6 +51,7 @@ class AccountScreenTest {
 
     private val done = mutableListOf<String>()
     private val customer = Load.Ready(Profile("an@example.test", "customer"))
+    private val identity = mutableStateOf<Load<*>>(Load.Ready(Unit))
 
     private fun show(state: AccountState, visits: List<Visit> = emptyList()) = rule.setContent {
         ToriTheme {
@@ -62,6 +64,7 @@ class AccountScreenTest {
                 onOpenWeb = { done += it },
                 visits = visits,
                 onOpenVisit = { done += "visit ${it.id}" },
+                identity = identity.value,
             )
         }
     }
@@ -91,6 +94,16 @@ class AccountScreenTest {
         listOf("Forgot your password?", "Create an account on the website", "Set a password on the website").forEach {
             rule.onNodeWithText(it, useUnmergedTree = true).assertLeftPositionInRootIsEqualTo(text)
         }
+    }
+
+    @Test
+    fun `unverified identity hides the sign-in fields and typed email`() {
+        show(AccountState(Load.Ready(null)))
+        rule.onNodeWithText("Email address").performTextInput("an@example.test")
+        identity.value = Load.Failed(LoadError.OFFLINE)
+        rule.onNodeWithText("No connection. Check your network and try again.").assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        rule.onNodeWithText("an@example.test").assertDoesNotExist()
     }
 
     @Test

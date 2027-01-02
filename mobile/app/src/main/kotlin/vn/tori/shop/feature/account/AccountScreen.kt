@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
@@ -73,8 +72,21 @@ fun AccountScreen(
     onOpenVisit: (Visit) -> Unit,
     onTwoStep: (String) -> Unit = {},
     onLeaveTwoStep: () -> Unit = {},
+    identity: Load<*> = Load.Ready(Unit),
+    onVerify: () -> Unit = {},
 ) {
     Scaffold(topBar = { TopAppBar(title = { PageTitle(stringResource(R.string.account)) }, colors = pageBar()) }) { padding ->
+        when (identity) {
+            Load.Loading -> {
+                Centred(Modifier.padding(padding)) { Loading() }
+                return@Scaffold
+            }
+            is Load.Failed -> {
+                ErrorWithRetry(identity.error, onVerify, Modifier.padding(padding))
+                return@Scaffold
+            }
+            is Load.Ready -> Unit
+        }
         when (val profile = state.profile) {
             Load.Loading -> Centred(Modifier.padding(padding)) { Loading() }
             is Load.Failed -> ErrorWithRetry(profile.error, onRefresh, Modifier.padding(padding))
@@ -82,7 +94,7 @@ fun AccountScreen(
                 Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                VisitList(visits, onOpenVisit)
+                if (!state.hidesPrivateContent) VisitList(visits, onOpenVisit)
                 val user = profile.data
                 if (state.twoStep) {
                     TwoStepSignIn(state, onTwoStep, onLeaveTwoStep)
@@ -158,7 +170,7 @@ private fun VisitList(visits: List<Visit>, onOpen: (Visit) -> Unit) {
 
 @Composable
 private fun ColumnScope.SignIn(state: AccountState, onSignIn: (String, String) -> Unit, onOpenWeb: (String) -> Unit) {
-    var email by rememberSaveable { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     // Not saveable: Android would write the password to disk with the rest of the page.
     val password = remember { TextFieldState() }
     val ready = !state.busy && email.isNotBlank() && password.text.isNotEmpty()

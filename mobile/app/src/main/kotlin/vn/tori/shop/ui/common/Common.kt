@@ -46,6 +46,8 @@ import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.UsdRate
 import vn.tori.shop.data.api.assetUrl
 import vn.tori.shop.data.instantOf
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -207,6 +209,21 @@ fun formatVnd(amount: Long, vi: Boolean): String =
 
 /** What a customer paid or will pay, in the currency of the order. */
 fun formatMoney(minor: Long, currency: String, vi: Boolean) = if (currency == "USD") formatUsd(minor) else formatVnd(minor, vi)
+
+/** US cents for a price in dong, rounded as the server does (charge_minor in backend/tori/rates.py): half up, at least one cent. */
+fun usdMinor(vnd: Long, rate: UsdRate?): Long? {
+    val perUsd = rate?.vndPerUsd?.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO } ?: return null
+    val rounded = runCatching {
+        BigDecimal.valueOf(vnd).movePointRight(2).divide(perUsd, 0, RoundingMode.HALF_UP).longValueExact()
+    }.getOrNull() ?: return null
+    return if (vnd > 0) maxOf(1L, rounded) else rounded
+}
+
+/** Dong in Vietnamese; in English, dollars by the server's rate, or dong when there is no rate. */
+fun workshopPrice(vnd: Long, rate: UsdRate?, vi: Boolean): String {
+    if (vi) return formatVnd(vnd, true)
+    return usdMinor(vnd, rate)?.let { formatMoney(it, "USD", false) } ?: formatVnd(vnd, false)
+}
 
 /** Always the shop's own clock, wherever the phone is. [time] is what the server sent; what cannot be read is shown as it came. */
 fun shopTime(time: String, vi: Boolean): String = instantOf(time)?.let { shopTime(it, vi) } ?: time

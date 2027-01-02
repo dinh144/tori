@@ -8,13 +8,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import vn.tori.shop.data.api.Deliveries
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.OrderDetail
 import vn.tori.shop.data.api.Shipment
 import vn.tori.shop.data.api.Store
+import vn.tori.shop.data.api.Session
 import vn.tori.shop.data.api.ToriApi
 import vn.tori.shop.data.api.UnitWarranty
 import vn.tori.shop.data.api.data
@@ -38,24 +38,39 @@ data class OrderState(
 /** The parcel has left, so the shop knows where it is. */
 val Shipment.hasLeft get() = status in setOf("shipped", "delivered", "returning", "returned")
 
-class OrderViewModel(private val api: ToriApi, private val id: String) : ViewModel() {
+class OrderViewModel(private val api: ToriApi, private val id: String, private val session: Session = Session()) : ViewModel() {
     private val mutableState = MutableStateFlow(OrderState())
     val state: StateFlow<OrderState> = mutableState.asStateFlow()
 
     private var job: Job? = null
 
+    init {
+        session.onChange(viewModelScope) {
+            job?.cancel()
+            mutableState.value = OrderState(order = Load.Failed(LoadError.SIGN_IN))
+        }
+    }
+
     fun refresh() {
         job?.cancel()
         mutableState.update { it.copy(order = if (it.order is Load.Failed) Load.Loading else it.order, refreshing = true, problem = null) }
-        job = viewModelScope.launch {
+        job = session.launch(viewModelScope) {
             val order = load { api.order(id) }
-            if (order is Load.Failed && order.error !in setOf(LoadError.MISSING, LoadError.SIGN_IN) && state.value.order.data != null) {
+            if (order is Load.Failed && order.error == LoadError.SIGN_IN) {
+                mutableState.value = OrderState(order = order)
+                return@launch
+            }
+            if (order is Load.Failed && order.error != LoadError.MISSING && state.value.order.data != null) {
                 mutableState.update { it.copy(refreshing = false, problem = order.error) }
                 return@launch
             }
             mutableState.update { it.copy(order = order, refreshing = false) }
             if (order !is Load.Ready) return@launch
             val warranty = load { api.warranty(id) }
+            if (warranty is Load.Failed && warranty.error == LoadError.SIGN_IN) {
+                mutableState.value = OrderState(order = warranty)
+                return@launch
+            }
             mutableState.update { if (warranty is Load.Failed && it.warranty.data != null) it else it.copy(warranty = warranty) }
             val storeId = order.data.pickupStoreId
             if (storeId == null && order.data.aftercare.claims.none { it.status == "approved" }) return@launch
@@ -69,9 +84,15 @@ class OrderViewModel(private val api: ToriApi, private val id: String) : ViewMod
      * Asks where the parcels are for as long as it runs, by the rules of frontend/src/delivery-trip.tsx:
      * every 15 seconds while one is under way, every minute after a missed visit.
      */
-    suspend fun follow() {
+    suspend fun follow() = session.run { followCurrent() }
+
+    private suspend fun followCurrent() {
         while (true) {
             val answer = load { api.trips(id) }
+            if (answer is Load.Failed && answer.error == LoadError.SIGN_IN) {
+                mutableState.value = OrderState(order = answer)
+                return
+            }
             val before = state.value.deliveries
             mutableState.update { it.copy(deliveries = answer.data ?: it.deliveries, deliveriesLate = answer is Load.Failed) }
             var pause = 15_000L

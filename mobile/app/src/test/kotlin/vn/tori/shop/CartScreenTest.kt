@@ -144,7 +144,7 @@ class CartScreenTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `the button below a workshop service lines up with its name`() {
-        show(CartState(cart.copy(lines = emptyList(), services = listOf(CartService("v1", "quick-check", "2026-12-28T03:00:00Z")))))
+        show(CartState(cart.copy(lines = emptyList(), services = listOf(CartService("v1", "quick-check", "2026-12-28T03:00:00Z", 1)))))
         val above = rule.onNodeWithText("Mon 28/12, 10:00").getUnclippedBoundsInRoot().left
         rule.onNodeWithText("Remove", useUnmergedTree = true).assertLeftPositionInRootIsEqualTo(above)
     }
@@ -161,7 +161,7 @@ class CartScreenTest {
 
     @Test
     fun `a workshop service is shown by its name`() {
-        val service = CartService("v1", "quick-check", "2026-12-28T03:00:00Z")
+        val service = CartService("v1", "quick-check", "2026-12-28T03:00:00Z", 1)
         show(CartState(cart.copy(services = listOf(service)), services = mapOf("quick-check" to Service("quick-check", "Kiểm tra nhanh", "Quick check"))))
         rule.onNodeWithText("Quick check").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("quick-check").assertDoesNotExist()

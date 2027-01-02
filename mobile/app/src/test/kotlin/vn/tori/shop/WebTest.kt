@@ -11,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import vn.tori.shop.data.api.WebCookies
+import vn.tori.shop.data.api.signedIn
 import vn.tori.shop.data.api.signedOut
 import vn.tori.shop.feature.web.Way
 import vn.tori.shop.feature.web.entryPage
@@ -89,5 +90,16 @@ class WebTest {
         assertFalse(signedOut("__Host-tori-guest=g", "__Host-tori=s; __Host-tori-guest=g"))
         // A new password gives the same person a new session.
         assertFalse(signedOut("__Host-tori=s; other=1", "other=2; __Host-tori=t"))
+    }
+
+    @Test
+    fun `a sign-in on the shop's page is noticed even when the guest cookie stays`() {
+        assertTrue(signedIn(null, "__Host-tori=s"))
+        assertTrue(signedIn("__Host-tori-guest=g", "__Host-tori=s; __Host-tori-guest=g"))
+        assertTrue(signedIn("__Host-tori=", "__Host-tori=s"))
+        assertFalse(signedIn(null, null))
+        assertFalse(signedIn(null, "__Host-tori-guest=g"))
+        assertFalse(signedIn("__Host-tori=s", "__Host-tori=t"))
+        assertFalse(signedIn("__Host-tori=s", null))
     }
 }

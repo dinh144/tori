@@ -61,7 +61,7 @@ fun VisitScreen(state: Load<Booking>, onBack: () -> Unit, onRefresh: () -> Unit,
                 Text(stateText(booking.state), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.visit_time, shopTime(booking.startsAt, vi)))
                 Text(if (vi) booking.storeVi else booking.storeEn)
-                if (booking.serviceCode == "test-ride") Text(stringResource(R.string.visit_free))
+                if (booking.serviceCode == "test-ride" || booking.serviceCode == "repair-assessment") Text(stringResource(R.string.visit_free))
                 if (booking.state == "booked") {
                     reminder()
                     OutlinedButton(onOpenPage) { Text(stringResource(R.string.visit_change)) }

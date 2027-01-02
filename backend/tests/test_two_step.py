@@ -711,7 +711,7 @@ def test_last_admin_refusals_and_lost_phone_recovery(
 def test_two_step_migration_round_trip_preserves_existing_accounts_and_sessions(
     empty_database: None,
 ) -> None:
-    previous = "f_pre_owned_bikes"
+    previous = "f_push_subscriptions"
     revision = "f_two_step"
     factors = "two_step_factors"
     challenges = "two_step_challenges"

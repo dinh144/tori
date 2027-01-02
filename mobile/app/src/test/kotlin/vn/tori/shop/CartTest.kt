@@ -126,9 +126,31 @@ class CartTest {
             shop.reply("""{"services":[{"code":"quick-check","name_vi":"Kiểm tra nhanh","name_en":"Quick check"}],"stores":[]}""")
         }
         shop.answers["GET /api/cart"] = {
-            shop.reply("""{"checkout_id":"c1","revision":1,"lines":[],"services":[{"id":"v1","service":"quick-check","starts_at":"2026-12-28T03:00:00Z"}]}""")
+            shop.reply("""{"checkout_id":"c1","revision":1,"lines":[],"services":[{"id":"v1","service":"quick-check","store_id":1,"starts_at":"2026-12-28T03:00:00Z"}]}""")
         }
         val model = CartViewModel(shop.api()).apply { refresh() }
         assertEquals("Quick check", model.state.await { it.services.isNotEmpty() }.services["quick-check"]?.nameEn)
+    }
+
+    @Test
+    fun `repeat paid appointment is not posted even after losing the first response`() {
+        val time = "2099-01-02T03:00:00Z"
+        val committed = """{"checkout_id":"c1","revision":2,"lines":[],"services":[{"id":"v1","service":"quick-check","store_id":1,"starts_at":"2099-01-02T10:00:00+07:00"}]}"""
+        val model = loaded()
+        shop.answers["POST /api/cart/services"] = { shop.reply(code = 502) }
+        model.addService(1, time, "quick-check") { error("Unconfirmed change") }
+        assertNull(model.settled().cart)
+
+        shop.answers["GET /api/cart"] = { shop.reply(committed) }
+        model.addService(1, time, "quick-check")
+        assertEquals("v1", model.settled().cart?.services?.single()?.id)
+        model.addService(1, time, "quick-check")
+        assertEquals("v1", model.settled().cart?.services?.single()?.id)
+        assertEquals(1, shop.asked.count { it.startsWith("POST /api/cart/services") })
+
+        shop.answers["POST /api/cart/services"] = { shop.refuse("cart_changed") }
+        model.addService(2, time, "quick-check") { error("Refused change") }
+        assertEquals(CartNotice.CHANGED, model.settled().notice)
+        assertEquals(2, shop.asked.count { it.startsWith("POST /api/cart/services") })
     }
 }

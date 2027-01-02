@@ -26,7 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -110,7 +110,7 @@ private fun ColumnScope.Form(
     onSend: (String) -> Unit,
 ) {
     val vi = isVietnamese()
-    var text by rememberSaveable { mutableStateOf("") }
+    var text by remember { mutableStateOf("") }
     LaunchedEffect(state.outcome) { if (state.outcome == Outcome.SENT) text = "" }
     Group(R.string.request_kind) { state.asks.forEach { Choice(stringResource(it.label), it == state.ask, { onAsk(it) }, enabled = !state.busy) } }
     val ask = state.ask ?: return
