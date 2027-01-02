@@ -1,7 +1,7 @@
 import { useBankOffered } from "./sign-in-to-buy";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { formatPrice, type Currency, type Locale } from "./api";
+import { formatPrice, orderCode, type Currency, type Locale } from "./api";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -148,7 +148,7 @@ export function StaffRefunds({ locale }: { locale: Locale }) {
     {!data ? <LoadStatus locale={locale} error={error} /> : !data.length ? <p>{vi ? "Không có khoản nào bị giữ." : "No refund is held."}</p> : <div className="staff-panels">
       {data.map((row) => { const amount = formatPrice(row.amount_minor, locale, row.currency); return <section className="admin-panel" key={row.id} aria-labelledby={`${row.id} ${row.id}-order`}>
         <h2 id={row.id}>{amount}</h2>
-        <p className="wrap-anywhere" id={`${row.id}-order`}>{vi ? "Đơn hàng" : "Order"}: <Link to={`/admin/orders/${row.order_id}`}>{row.order_id}</Link></p>
+        <p className="wrap-anywhere" id={`${row.id}-order`}>{vi ? "Đơn hàng" : "Order"}: <Link to={`/admin/orders/${row.order_id}`}>{orderCode(row.order_id)}</Link></p>
         <p>{reviewReasons[row.reason]?.[locale] ?? statusLabel(row.reason, locale)}</p>
         {row.can_settle ? <>
           {row.can_retry && <div className="staff-actions"><ConfirmButton locale={locale} disabled={busy} label={vi ? "Gửi lại qua Stripe" : "Send again with Stripe"}

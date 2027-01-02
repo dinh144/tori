@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import type { Locale } from "./api";
+import { orderCode, type Locale } from "./api";
 import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
 import { statusLabel } from "./staff-status";
 import { useAdminData } from "./staff-request";
@@ -59,7 +59,7 @@ export function StaffPickupQueue({ locale }: { locale: Locale }) {
               <p>{vi ? "Phải thu tiền trước khi giao hàng." : "Take payment before handing over the items."}</p>
             </div>}
             <ul className="staff-list">{items.map((item) => <li key={`${item.sku}:${item.state}`}><strong>{item.sku}</strong> × {item.quantity} · {statusLabel(item.state, locale)}</li>)}</ul>
-            <Link to={`/admin/orders/${first.order_id}`} state={{ from: pathname + search }}>{vi ? "Mở đơn hàng" : "Open order"} <span className="staff-id">{first.order_id}</span></Link>
+            <Link to={`/admin/orders/${first.order_id}`} state={{ from: pathname + search }}>{vi ? "Mở đơn hàng" : "Open order"} <span className="staff-id">{orderCode(first.order_id)}</span></Link>
           </section>;
         })}
       </div>}

@@ -485,7 +485,8 @@ for (const locale of ["vi", "en"] as const) for (const cash of [true, false]) te
   });
   await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
   await page.goto("/admin/orders/order");
-  await expect(page.getByText(vi ? `Đã nhận xe cũ cùng đơn ${first}` : `Old bike already received with order ${first}`)).toHaveCount(1);
+  const code = first.slice(0, 8).toUpperCase();
+  await expect(page.getByText(vi ? `Đã nhận xe cũ cùng đơn ${code}` : `Old bike already received with order ${code}`)).toHaveCount(1);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByRole("button", { name: vi ? "Không giao xe và hủy đơn" : "Do not hand over, cancel the order" })).toHaveCount(0);
   const handedOver = vi ? "Xác nhận đã nhận hàng" : "Mark collected";

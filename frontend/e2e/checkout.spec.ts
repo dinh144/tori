@@ -152,7 +152,8 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   await expect(place).toBeEnabled();
   await place.click();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
-  await expect(page.getByText(`Mã đầy đủ, để tìm lại đơn: ${firstOrder}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(firstOrder.slice(0, 8).toUpperCase(), { exact: true })).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText(firstOrder);
   await expect(page).toHaveURL(`/orders/${firstOrder}/result`);
   await expect.poll(cues).toBe(1);
   await page.reload();
@@ -194,7 +195,8 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   const secondOrder = (await second.json()).order_id;
   expect(secondOrder).not.toBe(firstOrder);
   await expect(page).toHaveURL(`/orders/${secondOrder}/result`);
-  await expect(page.getByText(`Mã đầy đủ, để tìm lại đơn: ${secondOrder}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(secondOrder.slice(0, 8).toUpperCase(), { exact: true })).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText(secondOrder);
   expect((await page.request.get(`/api/orders/${firstOrder}`)).status()).toBe(200);
 });
 

@@ -4,7 +4,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
-import type { Locale } from "./api";
+import { orderCode, type Locale } from "./api";
 import { statusLabel } from "./staff-status";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { goodsText, StaffStockBalances } from "./staff-stock-balances";
@@ -257,7 +257,7 @@ export function StaffCalendar({ locale, role, mode }: { locale: Locale; role: st
         {!pickup.data.length && <Nothing next={role === "admin" ? vi ? "Thêm khung giờ ở trên hoặc chọn ngày khác." : "Add a slot above, or choose another day." : vi ? "Chọn ngày khác." : "Choose another day."}>{vi ? "Không có khung giờ." : "No pickup slots."}</Nothing>}
         {pickup.data.map((row) => <section className="admin-panel" key={`${row.id}:${row.revision}`}><h2>{timeLabel(row.starts_at, locale)}–{timeLabel(row.ends_at, locale)}</h2>
           <p>{vi ? "Sức chứa" : "Capacity"}: {row.capacity}{row.closed && (vi ? " · Đã đóng" : " · Closed")}</p>
-          <ul className="staff-list">{row.appointments.map((item) => <li key={item.order_id}><Link to={`/admin/orders/${item.order_id}`} state={back}>{item.customer_name?.trim() || item.order_id}</Link> · {statusLabel(item.state, locale)}</li>)}</ul>
+          <ul className="staff-list">{row.appointments.map((item) => <li key={item.order_id}><Link to={`/admin/orders/${item.order_id}`} state={back}>{item.customer_name?.trim() || orderCode(item.order_id)}</Link> · {statusLabel(item.state, locale)}</li>)}</ul>
           {role === "admin" && slotEditor(row)}
         </section>)}
       </> : !workshop.data ? <LoadStatus locale={locale} error={workshop.error} /> : <>
