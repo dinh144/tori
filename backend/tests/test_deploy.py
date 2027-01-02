@@ -65,7 +65,8 @@ def test_a_second_rollback_does_not_bring_the_newer_release_back(
     assert second.returncode == 1
     assert "./deploy.sh new" in second.stderr
     assert active.read_text() == "old\nnew\n"
-    assert not (tmp_path / "calls").exists()
+    [restarted] = (tmp_path / "calls").read_text().splitlines()
+    assert restarted.endswith(" start api mail-worker payment-worker")
 
 
 @pytest.mark.parametrize("blocked", ["none", "enrolled", "legacy_reminder"])
@@ -84,7 +85,7 @@ def test_rollback_parks_workshop_reminders_and_protects_sign_in(
     query=$(cat)
     echo "$query" >> "$CALLS"
     case "$BLOCKED:$query" in
-        enrolled:*two_step_factors*|legacy_reminder:*remind_test_ride*) echo t;;
+        enrolled:*two_step_factors*|legacy_reminder:*remind_workshop*) echo t;;
         *) echo f;;
     esac;;
 esac
@@ -99,14 +100,18 @@ esac
     if blocked == "enrolled":
         assert done.returncode == 1
         assert "two-step sign-in factors" in done.stderr
+        # The stopped containers go on with their own settings, whatever the file says.
+        after = calls.split("FROM two_step_factors")[1]
+        assert "start api mail-worker payment-worker" in after
+        assert " up " not in after
         assert active.read_text() == "new\nold\n"
     elif blocked == "legacy_reminder":
         assert done.returncode == 1
-        assert "pending legacy workshop reminders" in done.stderr
+        assert "pending workshop reminders" in done.stderr
         assert active.read_text() == "new\nold\n"
     else:
         assert "job.kind = 'remind_test_ride'" in calls
-        assert "remind_workshop" not in calls
+        assert "job.kind = 'remind_workshop'" in calls
         assert done.returncode == 0, done.stderr
         assert active.read_text() == "old\nnew\n"
 
@@ -188,3 +193,35 @@ def test_a_rollback_ends_the_unconfirmed_stock_requests(
         # Only once nothing can write a new one.
         assert calls.index("stop api mail-worker") < calls.index("DELETE FROM")
         assert active.read_text() == "old\nnew\n"
+
+
+@pytest.mark.parametrize("problem", ["build", "blank"])
+def test_a_deployment_that_fails_before_the_switch_brings_the_services_back(
+    script: Script, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
+) -> None:
+    commit = subprocess.run(
+        ["git", "-C", root, "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    releases = tmp_path / "state" / "releases"
+    (releases / "new").rename(releases / commit)
+    (tmp_path / "state" / "active").write_text(f"{commit}\nold\n")
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(
+        docker.read_text()
+        + """case "$PROBLEM:$*" in
+    build:*" build api web") exit 1;;
+    blank:*" config mail-worker") echo "      TORI_SMTP_HOST: ' '";;
+esac
+"""
+    )
+    monkeypatch.setenv("PROBLEM", problem)
+    done = script(root / "deploy.sh", commit)
+    calls = (tmp_path / "calls").read_text()
+    assert done.returncode == 1
+    assert calls.endswith("start api mail-worker payment-worker\n")
+    assert " up " not in calls
+    if problem == "blank":
+        assert "TORI_SMTP_" in done.stderr and " build " not in calls
