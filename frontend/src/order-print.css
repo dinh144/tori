@@ -162,3 +162,5 @@
     text-decoration: none !important;
   }
 }
+
+.order-sheet > h1[tabindex="-1"]:focus { outline: none; }

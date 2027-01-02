@@ -401,3 +401,45 @@ for (const vi of [true, false]) test(`an added product shows in the bag, links t
   expect(await underBird(page)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("cart.png"), fullPage: true });
 });
+
+
+test("the phone cart drawer gives the cart link primary styling", async ({ page, isMobile }) => {
+  test.skip(!isMobile);
+  await page.goto("/cart");
+  await page.getByRole("button", { name: "Giỏ hàng", exact: false }).click();
+  const cart = page.getByRole("dialog").getByRole("link", { name: "Xem giỏ hàng" });
+  await expect(cart).toHaveAttribute("data-variant", "default");
+  await cart.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("bike-only search uses the category and bike stock count", async ({ page }) => {
+  await page.goto("/search?q=marlin");
+  await expect(page.getByRole("status").filter({ hasText: /\d+ xe/ })).toBeVisible();
+  const bike = page.getByRole("link", { name: /Marlin 6/ }).first();
+  await expect(bike).toContainText("Địa hình");
+  await expect(bike).toContainText(/Còn \d+ xe/);
+});
+
+test("the phone purchase details and checkout errors are clear of overlays", async ({ page, isMobile }) => {
+  test.skip(!isMobile);
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await page.goto("/gear/bell-sidetrack-2");
+  const price = page.locator(".deal-row .price");
+  await expect(price).toBeInViewport();
+  const buy = page.locator(".product-buy");
+  await expect(buy).toHaveCSS("position", "static");
+  await expect(page.locator(".product-deal").filter({ hasText: "Đổi ý" })).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page.locator(".chat-open")).toHaveCSS("position", "absolute");
+  await expect(page.getByText("Nhựa polycarbonate và xốp EPS", { exact: true })).toBeVisible();
+  await page.goto("/checkout");
+  await expect(page.locator(".chat-open")).toHaveCSS("position", "absolute");
+});
+
+test("the home bike's overview shows short Vietnamese specifications", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByText("Khung nhôm Specialized A1", { exact: true })).toBeVisible();
+  await expect(page.getByText("Bộ đề MicroSHIFT 8 tốc độ", { exact: true })).toBeVisible();
+});

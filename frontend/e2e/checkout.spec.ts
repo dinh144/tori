@@ -208,6 +208,43 @@ async function placePositiveOrder(page: Page) {
   return `/orders/${id}`;
 }
 
+paymentTest("shows the existing order before reopening a pending checkout", async ({ page, browser }) => {
+  await reviewPickup(page);
+  const path = await placePositiveOrder(page);
+  const { total_minor, lines } = await (await page.request.get(`/api${path}`)).json();
+  const amount = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(total_minor);
+  await expect(page.getByText(amount, { exact: true })).toBeVisible();
+  await expect(page.getByText(`1 × ${lines[0].name}`, { exact: true })).toBeVisible();
+  await page.goto("/checkout");
+  await expect(page.getByText("Bạn có đơn đang chờ thanh toán")).toBeVisible();
+  await expect(page.getByText(amount, { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Họ và tên")).toHaveCount(0);
+  const stranger = await browser.newPage();
+  try {
+    expect((await stranger.request.get(new URL(`/api${path}`, page.url()).href)).status()).toBe(401);
+    await stranger.goto(new URL(page.url()).origin + "/checkout?payment=" + path.split("/").at(-1));
+    await expect(stranger.getByRole("alert")).toContainText("Không thể mở đơn hàng");
+    await expect(stranger.getByRole("button", { name: "Mở phiên thanh toán" })).toHaveCount(0);
+  } finally {
+    await stranger.close();
+  }
+});
+
+test("shows a refused discount beside the code and lets the customer remove it", async ({ page }) => {
+  await addPickupItem(page);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
+  await page.getByRole("button", { name: "Có mã giảm giá?" }).click();
+  await page.getByRole("textbox", { name: "Mã giảm giá" }).fill("KHONG-CO");
+  const review = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
+  const refused = page.waitForResponse((response) => response.url().includes("/api/quotes") && response.status() === 409);
+  await review.click();
+  expect((await (await refused).json()).detail.code).toBe("discount_unavailable");
+  await expect(page.getByRole("alert")).toContainText("không tồn tại");
+  await page.getByRole("button", { name: "Xóa mã KHONG-CO" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 paymentTest("resumes a pending payment in the mounted shop and recovers from decline and a lost response", async ({ page, isMobile }) => {
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: isMobile ? "dark" : "light" });
   const stock = await reviewPickup(page);

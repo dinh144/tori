@@ -215,6 +215,8 @@ test("account lists owned orders and claiming uses separate confirmation", async
   await expect(page.getByRole("link", { name: order.slice(0, 8).toUpperCase() })).toHaveAttribute("href", `/orders/${order}`);
   await expect(page.getByText("a visit booked without an account cannot be opened online again")).toBeVisible();
   await page.getByRole("link", { name: "Claim a guest order" }).click();
+  await expect(page.getByText("Enter the email used to order", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
   await page.getByLabel("Email address").fill("test@example.test");
   await page.getByLabel("Order ID").fill(order);
   await page.getByRole("button", { name: "Send email" }).click();
@@ -344,4 +346,16 @@ test("social check and confirmation work in both languages", async ({ page }) =>
   await submitButton.click();
   await expect(page).toHaveURL(/\/account$/);
   expect(submitted).toBe(3);
+});
+
+
+test("a signed-out claim request still requires sign-in", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.goto("/account/claim");
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+  await page.getByLabel("Email address").fill("test@example.test");
+  await page.getByLabel("Order ID").fill(order);
+  const refused = page.waitForResponse("**/api/order-claims/request");
+  await page.getByRole("button", { name: "Send email" }).click();
+  expect((await refused).status()).toBe(401);
 });

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { Link, useNavigate } from "react-router";
-import { shopRequest } from "./api";
+import { formatPrice, shopRequest } from "./api";
 import type { Locale } from "./api";
+import type { Order } from "./customer-order";
 import { Button } from "./components/ui/button";
 
 export type CardConfirmation = ComponentType<{ clientSecret: string; locale: Locale; dark: boolean; onSubmitted: () => void }>;
@@ -14,13 +15,51 @@ const messages = {
     title: "Xác nhận thanh toán bằng thẻ", reference: "Mã đơn hàng", loading: "Đang kiểm tra phiên thanh toán…",
     waiting: "Chưa thể mở thanh toán bằng thẻ. Hãy kiểm tra lại phiên này hoặc xem trạng thái đơn hàng. Không đặt lại đơn.",
     open: "Mở phiên thanh toán", retry: "Kiểm tra lại phiên thanh toán", status: "Xem trạng thái đơn hàng",
+    checkout: "Thanh toán", pending: "Bạn có đơn đang chờ thanh toán", blocked: "Giỏ hiện tại chưa được đặt. Hãy xem đơn trước khi tiếp tục.",
+    unavailable: "Không thể mở đơn hàng. Hãy xem trạng thái đơn hàng.", total: "Tổng đơn hàng", deposit: "Đặt cọc bằng thẻ", cart: "Về giỏ hàng",
   },
   en: {
     title: "Confirm card payment", reference: "Order ID", loading: "Checking the payment session…",
     waiting: "Card payment is not available yet. Check this session again or view your order status. Do not place the order again.",
     open: "Open payment session", retry: "Check payment session again", status: "View order status",
+    checkout: "Checkout", pending: "You have an order awaiting payment", blocked: "Your current cart has not been ordered. Review the existing order before continuing.",
+    unavailable: "Could not open this order. View the order status.", total: "Order total", deposit: "Card deposit", cart: "Back to cart",
   },
 };
+
+type PaymentOrder = Pick<Order, "bank" | "state" | "lines" | "workshop" | "currency" | "total_minor" | "deposit_minor">;
+
+function usePaymentOrder(path: string) {
+  const [order, setOrder] = useState<PaymentOrder | null>();
+  useEffect(() => {
+    let active = true;
+    void shopRequest<PaymentOrder>(path).then(
+      (result) => { if (active) setOrder(result); },
+      () => { if (active) setOrder(null); },
+    );
+    return () => { active = false; };
+  }, [path]);
+  return order;
+}
+
+export function PendingCheckout({ orderId, locale }: { orderId: string; locale: Locale }) {
+  const path = `/orders/${encodeURIComponent(orderId)}`;
+  const order = usePaymentOrder(path);
+  const text = messages[locale];
+  return <section className="checkout-page">
+    <Link to="/cart">← {text.cart}</Link>
+    <h1>{text.checkout}</h1>
+    <div role="status">
+      <p>{order && !["pending", "checking"].includes(order.state) ? text.blocked : text.pending}</p>
+      <p>{order ? <>{text.total} <strong>{formatPrice(order.total_minor, locale, order.currency)}</strong></> : order === null ? text.unavailable : text.loading}</p>
+      {order && ["pending", "checking"].includes(order.state) && <p>{text.blocked}</p>}
+    </div>
+    <div className="toolbar">
+      {order?.state === "pending" && !order.bank && <Button render={<Link to={`/checkout?payment=${encodeURIComponent(orderId)}`} />}>{text.open}</Button>}
+      <Link to={`${path}/result`}>{text.status}</Link>
+    </div>
+  </section>;
+}
 
 export function PaymentConfirmation({ orderId, locale, dark, confirmation: Confirm }: { orderId: string; locale: Locale; dark: boolean; confirmation?: CardConfirmation }) {
   const [clientSecret, setClientSecret] = useState<string>();
@@ -32,12 +71,12 @@ export function PaymentConfirmation({ orderId, locale, dark, confirmation: Confi
   const text = messages[locale];
   const orderPath = `/orders/${encodeURIComponent(orderId)}`;
   const resultPath = `${orderPath}/result`;
+  const order = usePaymentOrder(orderPath);
 
   useEffect(() => { heading.current?.focus(); }, []);
   useEffect(() => {
-    // An order paid by bank transfer has no card session: its own page shows the code.
-    void shopRequest<{ bank?: object | null }>(orderPath).then((order) => { if (order.bank) void navigate(resultPath, { replace: true }); }, () => undefined);
-  }, [orderPath, resultPath, navigate]);
+    if (order && (order.bank || order.state !== "pending")) void navigate(resultPath, { replace: true });
+  }, [order, resultPath, navigate]);
 
   async function checkSession() {
     if (pending.current) return;
@@ -60,10 +99,19 @@ export function PaymentConfirmation({ orderId, locale, dark, confirmation: Confi
   return <section className="checkout-page">
     <h1 tabIndex={-1} ref={heading}>{text.title}</h1>
     <p>{text.reference}: <strong>{orderId}</strong></p>
+    {order && <><ul>
+      {order.lines.map((line) => <li key={line.id}>{line.quantity} × {line.name}</li>)}
+      {order.workshop.map((visit) => <li key={visit.id}>{(locale === "vi" ? visit.name_vi : visit.name_en) ?? visit.name}</li>)}
+    </ul>
+      <p>{text.total} <strong>{formatPrice(order.total_minor, locale, order.currency)}</strong></p>
+      {!!order.deposit_minor && <p>{text.deposit} <strong>{formatPrice(order.deposit_minor, locale, order.currency)}</strong></p>}
+    </>}
     <p>{testMode[locale]}</p>
-    {Confirm && clientSecret
+    {order === null && <p role="alert">{text.unavailable}</p>}
+    {order === undefined && <p role="status">{text.loading}</p>}
+    {order?.state === "pending" && !order.bank && (Confirm && clientSecret
       ? <Confirm clientSecret={clientSecret} locale={locale} dark={dark} onSubmitted={() => { setClientSecret(undefined); void navigate(resultPath, { replace: true }); }} />
-      : <>{(checked || busy) && <p role="status">{busy ? text.loading : text.waiting}</p>}<Button disabled={busy} onClick={() => void checkSession()}>{checked ? text.retry : text.open}</Button></>}
-    <Link to={resultPath}>{text.status}</Link>
+      : <>{(checked || busy) && <p role="status">{busy ? text.loading : text.waiting}</p>}<Button disabled={busy} onClick={() => void checkSession()}>{checked ? text.retry : text.open}</Button></>)}
+    <p><Link to={resultPath}>{text.status}</Link></p>
   </section>;
 }

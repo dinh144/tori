@@ -210,6 +210,7 @@ export interface CartLine {
 
 export interface Cart {
   checkout_id: string;
+  pending_order_id?: string | null;
   revision: number;
   usd_rate: UsdRate | null;
   card_limit_vnd: number;

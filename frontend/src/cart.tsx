@@ -340,7 +340,7 @@ export function CartTray({ locale, currency }: Display) {
         <SheetClose render={<Button variant="outline" size="sm" />}>{text.close}</SheetClose>
       </SheetHeader>
       <div className="cart-tray-items"><CartContents locale={locale} currency={currency} cards={cards} onNavigate={() => setOpen(false)} /></div>
-      <SheetFooter><Link to="/cart" onClick={() => setOpen(false)}>{text.page}</Link></SheetFooter>
+      <SheetFooter><Button render={<Link to="/cart" onClick={() => setOpen(false)} />} size="lg">{text.page}</Button></SheetFooter>
     </SheetContent>
   </Sheet>;
 }

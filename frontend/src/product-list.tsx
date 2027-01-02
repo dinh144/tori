@@ -87,7 +87,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   /** The address parameter and card field that hold the group. */
   groupBy: "category" | "kind"; groups: ProductGroup[];
   load: (group: string | undefined, filters: Record<string, string>, signal: AbortSignal, first?: (cards: Card[]) => void) => Promise<Card[]>;
-  stockLabel: string; count: (items: number) => string; stock: (items: number) => string; show: string;
+  stockLabel: string; count: (items: number, cards: Card[]) => string; stock: (items: number, card: Card) => string; show: string;
   path: (card: Card) => string; tag: (card: Card) => string; actions?: (card: Card) => ReactNode; transitionName?: (slug: string) => string;
   /** A size means something else on a glove than on a bike: offer sizes only within a group. */
   sizesPerGroup?: boolean;
@@ -383,7 +383,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       </div>
       {/* A section, so that the focus stays here when a pressed filter goes away. */}
       <section className="list-state">
-        <p role="status">{swapped ? "" : items === undefined ? copy.loading : items === null ? copy.error : items.length ? count(items.length) : ""}</p>
+        <p role="status">{swapped ? "" : items === undefined ? copy.loading : items === null ? copy.error : items.length ? count(items.length, items) : ""}</p>
         {active.map(([name, label]) => <Button variant="outline" key={name} className="filter-chip" aria-label={`${copy.drop}: ${label}`} onClick={() => set({ [name]: "" })}>{label} <span aria-hidden="true">×</span></Button>)}
         {active.length > 0 && !empty && <Button variant="ghost" className="filter-clear" onClick={clear}>{copy.clear}</Button>}
       </section>
@@ -407,7 +407,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     </section>}
     {!!listed?.length && <ul className="shop-list" aria-label={title} aria-busy={items === undefined || undefined} ref={list}>
       {tiles!.map((card, index) => <li key={card.slug}>
-        <ProductTile card={card} path={path(card)} tag={tag(card)} stock={`${card.available > 0 ? stock(card.available) : copy.soldOut}${place ? ` ${copy.where} ${storeName(place, locale)}` : ""}`}
+        <ProductTile card={card} path={path(card)} tag={tag(card)} stock={`${card.available > 0 ? stock(card.available, card) : copy.soldOut}${place ? ` ${copy.where} ${storeName(place, locale)}` : ""}`}
           transition={transitionName?.(card.slug)} eager={index < 2} locale={locale} currency={currency} />
         <HeartButton slug={card.slug} name={card.name} locale={locale} />
         {actions?.(card)}

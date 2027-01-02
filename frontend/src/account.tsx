@@ -187,6 +187,13 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<"error" | "tooMany" | "wrongLogin" | "failedLogin" | null>(null);
   const [providers, setProviders] = useState<string[]>([]);
+  const [claimSignedIn, setClaimSignedIn] = useState<boolean>();
+  useEffect(() => {
+    if (mode !== "claim") return;
+    let active = true;
+    void api<AccountProfile>("/me").then((profile) => { if (active) setClaimSignedIn(profile.role === "customer"); }, () => { if (active) setClaimSignedIn(false); });
+    return () => { active = false; };
+  }, [mode]);
   const passwordProof = mode === "verify" || mode === "reset";
   const email = mode === "login" || mode === "signup" || mode === "forgot" || (!token && (mode === "order-access" || mode === "claim"));
   const order = !token && (mode === "order-access" || mode === "claim");
@@ -289,7 +296,10 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     <h1 id="account-title">{copy[mode]}</h1>
     {mode === "login" && location.state?.reason === "recent_sign_in_required" && <p role="status">{locale === "vi" ? "Để tải dữ liệu hoặc xóa tài khoản, bạn cần đăng nhập lại bằng mật khẩu. Sau đó bạn sẽ quay về trang bảo mật. Nếu bạn đăng nhập bằng Google hoặc Facebook, hãy đặt mật khẩu ở trang bảo mật trước." : "To download your data or delete your account, sign in again with your password. You will then return to the security page. If you sign in with Google or Facebook, set a password on the security page first."}</p>}
     {mode === "login" && location.state?.reason === "two_step_setup" && <p role="status">{locale === "vi" ? "Hãy đăng nhập lại bằng mật khẩu để thiết lập xác minh hai bước. Nếu chưa có mật khẩu, hãy đặt mật khẩu ở trang bảo mật trước." : "Sign in again with your password to set up two-step verification. If you do not have a password yet, set one on the security page first."}</p>}
-    {mode === "claim" && <p>{token ? copy.claimHelp : copy.claimFirst} <Link target="_blank" rel="noreferrer" to="/account/login">{copy.login}</Link></p>}
+    {mode === "claim" && claimSignedIn === false && <p>{token ? copy.claimHelp : copy.claimFirst} <Link target="_blank" rel="noreferrer" to="/account/login">{copy.login}</Link></p>}
+    {mode === "claim" && claimSignedIn && !notice && <p>{locale === "vi"
+      ? token ? "Bấm xác nhận để thêm đơn hàng vào tài khoản." : "Nhập email đã đặt và mã đơn hàng. Sau đó mở liên kết xác nhận trong email."
+      : token ? "Confirm to add the order to your account." : "Enter the email used to order and the order ID, then open the confirmation link in your email."}</p>}
     {notice && <p role="status" className="notice" data-tone={notice === "requested" ? "info" : "success"}>{copy[notice]}</p>}
     {(failed || oauthErrorMessage) && <p role="alert">{failed ? copy[failed] : oauthErrorMessage}</p>}
     {missing && <p className="notice" data-tone="info">{copy.missing}</p>}
@@ -316,7 +326,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     </div>}
     {mode === "order-access" && !token && <WaitButton type="button" variant="outline" busy={busy} onClick={() => void revoke()}>{copy.clear}</WaitButton>}
     <nav aria-label={copy.account}>
-      {(["login", "signup", "forgot", "order-access"] as const).filter((item) => item !== mode).map((item) => <Link key={item} to={`/account/${item}`}>{copy[item]}</Link>)}
+      {(["login", "signup", "forgot", "order-access"] as const).filter((item) => item !== mode && !(mode === "claim" && item === "login")).map((item) => <Link key={item} to={`/account/${item}`}>{copy[item]}</Link>)}
     </nav>
   </section>;
 }

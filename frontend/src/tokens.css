@@ -363,7 +363,8 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .settings .cart-trigger .cart-trigger-icon, .cart-trigger-count { display: none; }
 .cart-tray { height: 100dvh; }
 .cart-tray-items { overflow-y: auto; padding-inline: 1rem; }
-.cart-tray [data-slot="sheet-header"] > button, .cart-tray [data-slot="sheet-footer"] > a { align-self: start; }
+.cart-tray [data-slot="sheet-header"] > button { align-self: start; }
+.cart-tray [data-slot="sheet-footer"] > a { width: 100%; }
 @media (max-height: 20rem) {
   .cart-tray { height: auto; }
   .cart-tray-items { overflow: visible; }
@@ -414,6 +415,9 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 @media (max-width: 43.75em) {
   /* The buttons take a second line when large text leaves no room beside the name. */
   .site-header { display: flex; flex-wrap: wrap; justify-content: space-between; min-height: 58px; padding-block: 0; gap: .25rem; }
+  .site-header { padding-inline: 1rem; }
+  .site-header .wordmark { gap: .2rem; font-size: 1.55rem; }
+  .site-header .wordmark .bird-mark { width: 1.75rem; }
   .settings { flex-wrap: wrap; justify-content: flex-end; margin-inline: auto -.55rem; gap: 0; }
   .settings .cart-trigger { min-width: 2.75rem; padding-inline: .3rem; }
   .settings .cart-trigger .cart-trigger-icon { display: block; }
@@ -421,11 +425,6 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
   .cart-trigger-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .settings .cart-trigger { position: relative; }
   .cart-trigger-count { display: block; position: absolute; top: .1rem; right: 0; min-width: 1.15rem; padding-inline: .25rem; border-radius: 1rem; color: var(--on-inverse); background: var(--inverse); font-size: .7rem; font-weight: 700; line-height: 1.15rem; text-align: center; }
-}
-@media (max-width: 374px) {
-  .site-header { padding-inline: 1rem; }
-  .site-header .wordmark { gap: .2rem; font-size: 1.55rem; }
-  .site-header .wordmark .bird-mark { width: 1.75rem; }
 }
 
 .admin-shell { display: grid; min-height: 100dvh; grid-template-columns: 14rem minmax(0, 1fr); grid-template-rows: 1fr auto; color: var(--text); background: var(--surface); }

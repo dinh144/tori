@@ -14,8 +14,7 @@
 .turntable dl > div { padding-left: 1rem; border-left: 3px solid color-mix(in srgb, var(--on-wheel) 30%, transparent); transition: border-color .4s, translate .6s var(--roll); }
 .turntable dl > [data-on] { border-color: var(--rim); translate: .5rem 0; }
 .turntable dt { color: var(--on-wheel-soft); font-size: var(--small); }
-/* Some makers list every part: three lines keep the heading clear; the bike's page has the full list. */
-.turntable dd { display: -webkit-box; margin: 0; overflow: hidden; font-weight: 600; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.turntable dd { margin: 0; font-weight: 600; line-height: 1.35; }
 .turntable-deal { position: absolute; right: var(--edge); bottom: clamp(1.5rem, 6svh, 4rem); z-index: 2; display: grid; justify-items: end; gap: .3rem; max-width: 15rem; text-align: right; }
 .turntable-deal strong { font: 800 var(--h-2)/1.15 var(--display); letter-spacing: -.035em; }
 @media (max-width: 760px) {

@@ -1439,6 +1439,10 @@ def test_expired_attempt_fences_replacement_until_verified(
     response = client.post("/api/orders", headers=first, json=body)
     assert response.status_code == 201, response.text
     order_id = UUID(response.json()["order_id"])
+    assert client.get("/api/cart").json()["pending_order_id"] == str(order_id)
+    with TestClient(client.app) as stranger:
+        assert stranger.get("/api/cart").json()["pending_order_id"] is None
+        assert stranger.get(f"/api/orders/{order_id}").status_code == 401
     make_overdue(order_id)
     fresh = pay_request_after_sweep(client, body, stores[0])
     retry = client.post("/api/orders", headers=first, json=body)
