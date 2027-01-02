@@ -12,10 +12,13 @@ import { cashNeedsSignIn, usePaymentMethods } from "./sign-in-to-buy";
 import { Tick, useReflow } from "./reflow";
 import { optionText } from "./variant-choices";
 import { RateCredit } from "./rate-credit";
+import { extraPart } from "./lazy-page";
 import { Button } from "./components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Loading, Nothing, PageHeader, WaitButton } from "./states";
 import "./cart.css";
+
+const CartAddons = extraPart(async () => (await import("./suggestions")).CartAddons);
 
 type Display = { locale: Locale; currency: Currency };
 
@@ -425,6 +428,8 @@ export function CartPage({ locale, currency }: Display) {
         {!problems.length && (busy ? <Button disabled>{vi ? "Tiếp tục thanh toán" : "Continue to checkout"}</Button>
           : <CartCheckout locale={locale} goodsOnly={!cart.services.length} />)}
       </section>}
+      {/* Last: it arrives after the cart, and must not push the total away. */}
+      <CartAddons locale={locale} currency={currency} />
     </div>
   </section>;
 }

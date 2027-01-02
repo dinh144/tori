@@ -3,7 +3,7 @@
   gap: 1rem;
   align-items: start;
 }
-.cart-body > div, .cart-summary { min-width: 0; }
+.cart-body > div, .cart-summary, .cart-addons { min-width: 0; }
 .cart-page .cart-lines, .cart-tray .cart-lines { margin: 0; padding: 0; border: 0; }
 .cart-line, .cart-service {
   padding: .75rem;
@@ -38,14 +38,15 @@
 .stepper { display: flex; align-items: center; }
 .stepper button { width: 3rem; min-height: 3rem; padding: 0; }
 .stepper > span { min-width: 2rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
-.cart-summary {
+.cart-summary, .cart-addons {
   padding: 1rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
   overflow-wrap: anywhere;
 }
-.cart-summary h2 { margin: 0 0 .75rem; }
+.cart-summary h2, .cart-addons h2 { margin: 0 0 .75rem; }
+.cart-addons li:last-child { padding-bottom: 0; }
 .cart-summary dl, .cart-tray dl {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -75,8 +76,9 @@
 .cart-tray [data-slot="sheet-footer"] p { margin: 0; color: var(--muted); }
 .cart-tray [data-slot="sheet-footer"] a { white-space: normal; }
 @media (min-width: 64rem) {
-  .cart-body { grid-template-columns: minmax(0, 1fr) minmax(0, 22.5rem); gap: 1.5rem; }
-  .cart-summary { position: sticky; top: 1rem; padding: 1.5rem; }
+  .cart-body { grid-template-columns: minmax(0, 1fr) minmax(0, 22.5rem); grid-template-rows: auto 1fr; gap: 1.5rem; }
+  .cart-summary { grid-area: 1 / 2 / span 2; position: sticky; top: 1rem; }
+  .cart-summary, .cart-addons { padding: 1.5rem; }
   .cart-line { padding: 1rem; }
   .cart-page .cart-deal { grid-column: 2; justify-content: start; gap: 1rem; }
 }

@@ -40,7 +40,6 @@ main:has(> .wheel-top) > :not(.wheel-top) {
 .cart-lines .cart-misfit { margin-top: .5rem; color: var(--foreground); }
 
 /* Add-ons beside the cart, and the customer's own gear on the home page. */
-.cart-addons h2 { margin-bottom: .4rem; font-size: var(--h-3); }
 .suggestions li { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; gap: .2rem 1.2rem; align-items: center; padding: 1rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .suggestions { margin: 0; padding: 0; list-style: none; }
 .suggestions .cart-photo { height: 5rem; }
