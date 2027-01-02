@@ -55,6 +55,7 @@ from tori.held_refunds import router as held_refunds_router
 from tori.journal import router as journal_router
 from tori.knowledge import learn_meanings
 from tori.launch import router as launch_router
+from tori.mail_failures import router as mail_failures_router
 from tori.maintenance import router as maintenance_router
 from tori.notifications import router as notices_router
 from tori.order_access import router as order_access_router
@@ -185,6 +186,7 @@ app.include_router(staff_desk_router, prefix="/api")
 app.include_router(staff_invites_router, prefix="/api")
 app.include_router(staff_operations_router, prefix="/api")
 app.include_router(revenue_router, prefix="/api")
+app.include_router(mail_failures_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")
 app.include_router(assistant_ai_router, prefix="/api")
 app.include_router(assistant_internal_router)

@@ -104,6 +104,7 @@ AuditAction = Literal[
     "repair.work",
     "refund.paid_by_hand",
     "refund.retry",
+    "mail.retry",
     "return.approved",
     "return.completed",
     "return.exchanged",

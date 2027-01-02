@@ -1,0 +1,53 @@
+import { expect, test } from "@playwright/test";
+
+const orderId = "e0af9251-d199-4575-b2ca-59a20ae39ab2";
+const key = "confirm_order:" + orderId;
+const pagePath = "/admin/mail-failures";
+const apiPath = "/api" + pagePath;
+
+for (const width of [390, 1440]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test("queue failed mail by keyboard at " + width + " in " + colorScheme, async ({ page }) => {
+      const en = width === 1440;
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), en ? "en" : "vi");
+      await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+      const row = { key, kind: "confirm_order", attempts: 5, order_id: orderId, time: "2026-12-22T06:00:00Z", can_retry: true };
+      let retryCount = 0;
+      await page.route((url) => url.pathname === apiPath, (route) => route.fulfill({ json: { rows: retryCount ? [] : [row], more: false } }));
+      await page.route("**" + apiPath + "/retry", async (route) => {
+        expect(route.request().method()).toBe("POST");
+        expect(route.request().postDataJSON()).toEqual({ key, attempts: 5 });
+        retryCount++;
+        await route.fulfill({ status: 204 });
+      });
+      await page.goto(pagePath);
+      await expect(page.getByRole("heading", { level: 1, name: en ? "Failed email" : "Thư gửi thất bại" })).toBeVisible();
+      const order = page.getByRole("listitem").filter({ hasText: en ? "Order confirmation" : "Xác nhận đơn hàng" });
+      await expect(order).toContainText(en ? "Attempts 5" : "Số lần thử 5");
+      await expect(order.locator("time")).toHaveAttribute("datetime", row.time);
+      await expect(order.getByRole("link")).toHaveAttribute("href", "/admin/orders/" + orderId);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      const retry = page.getByRole("button", { name: en ? "Queue retry" : "Xếp hàng gửi lại" });
+      await order.getByRole("link").focus();
+      await page.keyboard.press("Tab");
+      await expect(retry).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByText(en ? "Queued for another delivery attempt." : "Đã xếp hàng để gửi lại.")).toBeVisible();
+      await expect(order).toHaveCount(0);
+      expect(retryCount).toBe(1);
+    });
+  }
+}
+
+test("staff cannot open failed mail or request its data", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith(apiPath)) requests.push(request.url());
+  });
+  await page.goto(pagePath);
+  await expect(page.getByRole("heading", { level: 1, name: "Bạn không có quyền truy cập" })).toBeVisible();
+  expect(requests).toEqual([]);
+});
