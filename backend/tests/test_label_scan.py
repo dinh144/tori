@@ -25,7 +25,7 @@ from test_admin import png
 from tori import label_scan
 from tori.assistant_ai import round_cost
 from tori.assistant_budget import Reservation
-from tori.db import db_session
+from tori.db import long_session
 
 
 @pytest.fixture
@@ -131,7 +131,7 @@ def test_refusal_does_not_read_or_send_photo(
     monkeypatch.setattr(Request, "stream", unexpected)
     app = FastAPI()
     app.include_router(label_scan.router, prefix="/api")
-    app.dependency_overrides[db_session] = lambda: None
+    app.dependency_overrides[long_session] = lambda: None
 
     async def post() -> httpx2.Response:
         async with httpx2.AsyncClient(
