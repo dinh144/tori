@@ -229,7 +229,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [error, setFailure] = useState<{ code: ErrorCode | "cash"; step: number; sku?: string; cash?: string; limit?: ShopApiError["limit"] }>();
+  const [error, setFailure] = useState<{ code: ErrorCode | "cash"; step: number; sku?: string; cash?: string; limit?: ShopApiError["limit"]; discountCodes?: string[] }>();
   const [wrong, setWrong] = useState<Field[]>([]);
   // A refused cash order asks the server again whether cash is still possible.
   const [cashAsked, setCashAsked] = useState(0);
@@ -379,11 +379,25 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     return [...codes, code];
   }
 
+  function clearDiscountOffer() {
+    setPreview(undefined);
+    setQuote(undefined);
+    setConsent(false);
+    setError(undefined);
+  }
+
+  function removeCode(code: string) {
+    setCodes(codes.filter((item) => item !== code));
+    clearDiscountOffer();
+    const remaining = error?.discountCodes?.filter((item) => item !== code.normalize("NFKC").toUpperCase());
+    if (remaining?.length) setFailure({ code: "discountError", step: 1, discountCodes: remaining });
+  }
+
   function addCode() {
     const next = withTypedCode();
     if (!next) return markWrong(["code"]);
     if (next === codes) return;
-    clearOffer();
+    clearDiscountOffer();
     fixed("code");
     setCodes(next);
     setTypedCode("");
@@ -448,7 +462,13 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     else if (code === "service_unavailable" || code === "workshop_fit_unavailable") setError("serviceGone");
     else if (code.includes("rate")) setError("rate");
     else if (code.includes("shipping") || code.includes("delivery") || code.includes("weight")) setError("deliveryError");
-    else if (code.includes("discount")) setError("discountError");
+    else if (code.includes("discount")) {
+      clearDiscountOffer();
+      setSubmitted(undefined);
+      requestKey.current = undefined;
+      goTo(1);
+      setFailure({ code: "discountError", step: 1, discountCodes: caught.discountCodes });
+    }
     else if (caught.status === 409) setError("unavailable");
     else if (caught.status === 422) markWrong(serverWrong(caught));
     else setError("error");
@@ -511,20 +531,30 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
       ...(physical && credit ? { trade_in_id: credit.id } : {}),
     };
     try {
-      if (physical && method === "pickup" && !preview) {
+      let pickupSlot = slot;
+      if (physical && method === "pickup" && (!preview || allCodes !== codes)) {
         const offer = await shopRequest<Preview>("/quotes/preview", "POST", base);
+        if (left()) return;
         if (!offer.transfer_days) {
           const allSlots = await shopRequest<Slot[]>(`/pickup-slots?store_id=${Number(store)}`);
           if (left()) return;
-          setSlots(offer.pickup_earliest_at ? allSlots.filter((item) => item.available > 0 && Date.parse(item.starts_at) >= Date.parse(offer.pickup_earliest_at!)
+          const eligible = offer.pickup_earliest_at ? allSlots.filter((item) => item.available > 0 && Date.parse(item.starts_at) >= Date.parse(offer.pickup_earliest_at!)
             // The store holds goods with a deposit for seven days.
-            && (!offer.deposit_minor || Date.parse(item.ends_at) <= Date.parse(offer.server_time) + 7 * 86_400_000)) : []);
+            && (!offer.deposit_minor || Date.parse(item.ends_at) <= Date.parse(offer.server_time) + 7 * 86_400_000)) : [];
+          setSlots(eligible);
           setPreview(offer);
-          focusTimes.current = true;
-          return;
+          if (!eligible.some((item) => String(item.id) === pickupSlot)) {
+            setSlot("");
+            focusTimes.current = true;
+            return;
+          }
+        } else {
+          pickupSlot = "";
+          setSlot("");
+          setSlots([]);
         }
       }
-      const frozen = await shopRequest<Quote>("/quotes", "POST", { ...base, ...(preview && slot ? { pickup_slot_id: Number(slot) } : {}) });
+      const frozen = await shopRequest<Quote>("/quotes", "POST", { ...base, ...(pickupSlot ? { pickup_slot_id: Number(pickupSlot) } : {}) });
       if (left()) return;
       setQuote({ ...frozen, cart });
       setConsent(false);
@@ -629,7 +659,9 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     <StepList steps={text.steps} current={step} done={locale === "vi" ? "đã xong" : "done"} />
     <h2 tabIndex={-1} ref={heading}>{text.steps[step]}</h2>
     {problems.length ? <p role="alert">{problems.join(" ")} {text.fixCart}</p>
-      : error?.step === step && <p role="alert">{failedName && `${failedName}: `}{error.code === "cash" ? cashReason(error.cash ?? "", locale) : moved.length ? [text.priceMoved, ...moved, text.notPlaced].join(" ") : text[error.code]}{error.limit && `: ${error.limit.currency ? formatPrice(error.limit.value, locale, error.limit.currency) : error.limit.value}.`}
+      : error?.step === step && <p role="alert">{failedName && `${failedName}: `}{error.code === "cash" ? cashReason(error.cash ?? "", locale) : moved.length ? [text.priceMoved, ...moved, text.notPlaced].join(" ") : error.discountCodes?.length ? (locale === "vi"
+          ? `Mã sau không dùng được: ${error.discountCodes.join(", ")}. Hãy xóa mã để tiếp tục.`
+          : `These codes cannot be used: ${error.discountCodes.join(", ")}. Remove them to continue.`) : text[error.code]}{error.limit && `: ${error.limit.currency ? formatPrice(error.limit.value, locale, error.limit.currency) : error.limit.value}.`}
         {error.code === "aboveMaximum" && error.limit?.currency === "VND" && ` ${depositInstead(locale)}`}</p>}
     {step < 2 && pickupOnly.length > 0 && <PickupOnly locale={locale} names={pickupOnly} />}
     {!cart ? <p role="status">{notice ? text.cartError : text.loading}</p> : !cart.lines.length && !cart.services.length ? <p>{text.empty}</p> : <>
@@ -672,7 +704,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
           <p>{text.goodsOnly}</p>
           {!!cart.lines.length && <>
             {codes.map((code) => <div className="toolbar" key={code}><strong>{code}</strong>
-              <Button type="button" variant="ghost" aria-label={`${text.removeCode} ${code}`} onClick={() => { setCodes(codes.filter((item) => item !== code)); clearOffer(); }}>{text.removeCode}</Button></div>)}
+              <Button type="button" variant="ghost" aria-label={`${text.removeCode} ${code}`} onClick={() => removeCode(code)}>{text.removeCode}</Button></div>)}
             {codes.length >= 3 ? <p>{text.codeLimit}</p> : promoOpen || codes.length ? <>
               <label>{text.code}<Input {...mark("code")} disabled={!!points || !!credit} autoFocus={promoOpen} autoComplete="off" maxLength={80} value={typedCode}
                 onChange={(event) => { setTypedCode(event.target.value); fixed("code"); }}
@@ -729,7 +761,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
         <p>{text.expiry}: <time dateTime={quote.expires_at}>{timestamp(quote.expires_at, locale)}</time></p>
         {terms && <><p>{locale === "vi" ? terms.notice_vi : terms.notice_en}</p><label><input type="checkbox" required disabled={busy || !!requestKey.current} checked={consent} onChange={(event) => setConsent(event.target.checked)} />{text.consent}</label></>}
         {quote.total_minor > 0 && !requestKey.current && <CashChoice key={`${quote.cart_revision}:${cashAsked}`} locale={locale} method={!cart.lines.length ? undefined : method === "pickup" ? "cash_pickup" : "cash_delivery"}
-          body={sameOffer(quote)} chosen={quote.payment_method} busy={busy} onChoose={(payment) => void choosePayment(payment)} onCardOff={() => setCardOff(true)} />}
+          body={sameOffer(quote)} chosen={quote.payment_method} busy={busy} onChoose={(payment) => void choosePayment(payment)} onCardOff={() => setCardOff(true)} onDiscountRefused={showError} />}
         {cardMissing ? <p role="alert">{cardOff ? cashReason("card_off", locale) : text.cardUnavailable}</p> : quote.total_minor > 0 && !quote.payment_method && <><p>{text.reserved}</p>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery}</p>}<p>{testMode[locale]}</p></>}
         {quote.payment_method === "bank_transfer" && <>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery.replace("vào thẻ", "vào tài khoản ngân hàng").replace("your card", "your bank account")}</p>}<p>{locale === "vi" ? "Hàng và lịch được giữ trong 30 phút để bạn chuyển khoản. Đây là chế độ thử: đừng chuyển tiền thật." : "Stock and appointments are held for 30 minutes while you transfer. This is test mode: do not send real money."}</p></>}
         <div className="toolbar"><Button type="button" variant="outline" disabled={busy || !!requestKey.current} onClick={() => goTo(1)}>{text.back}</Button>

@@ -36,8 +36,8 @@ const online = (sentence: string, card: boolean) => card
   : sentence.replace("bằng thẻ", "bằng chuyển khoản").replace("by card", "by bank transfer").replace("card payment only", "bank transfer only");
 
 /** Card, bank transfer or cash on receipt. The server decides which of them this order can use; its reason is shown when cash cannot. */
-export function CashChoice({ locale, method, body, chosen, busy, onChoose, onCardOff }: {
-  locale: Locale; method?: CashMethod; body: object; chosen?: PayMethod | null; busy: boolean; onChoose: (method?: PayMethod) => void; onCardOff: () => void;
+export function CashChoice({ locale, method, body, chosen, busy, onChoose, onCardOff, onDiscountRefused }: {
+  locale: Locale; method?: CashMethod; body: object; chosen?: PayMethod | null; busy: boolean; onChoose: (method?: PayMethod) => void; onCardOff: () => void; onDiscountRefused: (error: ShopApiError) => void;
 }) {
   const [answer, setAnswer] = useState<{ total?: number; reason?: string; bank?: number }>();
   const [card, setCard] = useState(true);
@@ -46,7 +46,14 @@ export function CashChoice({ locale, method, body, chosen, busy, onChoose, onCar
     void (async () => {
       const shop = await shopRequest<PaymentMethods>("/checkout/payment-methods");
       if (active && shop.card === false) { setCard(false); onCardOff(); }
-      const total = async (payment: PayMethod) => (await shopRequest<{ total_minor: number }>("/quotes/preview", "POST", { ...body, payment_method: payment })).total_minor;
+      const total = async (payment: PayMethod) => {
+        try {
+          return (await shopRequest<{ total_minor: number }>("/quotes/preview", "POST", { ...body, payment_method: payment })).total_minor;
+        } catch (caught) {
+          if (active && caught instanceof ShopApiError && caught.code === "discount_unavailable") onDiscountRefused(caught);
+          throw caught;
+        }
+      };
       const bank = shop.bank_transfer ? await total("bank_transfer").catch(() => undefined) : undefined;
       if (!method) return { bank };
       if (!shop.cash_methods.includes(method)) return { bank, reason: "cash_disabled" };

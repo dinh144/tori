@@ -119,8 +119,7 @@ function useSizeRanges(slug: string, gear: boolean) {
       }, fallback);
     return () => { active = false; };
   }, [slug, gear]);
-  const plain = (size: string) => size.replace(/\s*\(.*$/, "").replace("/", "");
-  return (size: string) => ranges.find((range) => plain(range.size) === plain(size));
+  return (size: string) => ranges.find((range) => sameSizeName(range.size, size));
 }
 
 function Swatch({ slug, finish }: { slug: string; finish: string }) {

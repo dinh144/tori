@@ -2933,7 +2933,10 @@ def test_discount_rounding_and_stable_unit_ties() -> None:
             discount_total(terms, now, 1_000_005, 1_000_005, None)
         assert unavailable.value.status_code == 409
         unavailable_detail: object = unavailable.value.detail
-        assert unavailable_detail == {"code": "discount_unavailable"}
+        assert unavailable_detail == {
+            "code": "discount_unavailable",
+            "discount_codes": ["P50"],
+        }
     for total, currency, line_count, expected in (
         (
             100_000_000,
@@ -3007,10 +3010,13 @@ def test_discount_stack_and_version_revalidated_on_pay(
         rejected = client.post(
             "/api/quotes",
             headers=headers,
-            json={**request, "discount_codes": [bad_code]},
+            json={**request, "discount_codes": [bad_code, first]},
         )
         assert rejected.status_code == 409, rejected.text
-        assert rejected.json()["detail"] == {"code": "discount_unavailable"}
+        assert rejected.json()["detail"] == {
+            "code": "discount_unavailable",
+            "discount_codes": [bad_code],
+        }
     with Session(database_engine()) as db:
         assert db.scalar(select(func.count()).select_from(Quote)) == quotes_before
     capped = client.post(

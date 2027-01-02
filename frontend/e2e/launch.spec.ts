@@ -38,6 +38,7 @@ test("an admin opens an item, a buyer votes and takes it back, and the reason sh
   await page.getByLabel("Giới thiệu tiếng Anh").fill("Covers the rider and the basket.");
   await page.getByRole("button", { name: "Thêm bản nháp" }).click();
   const managed = page.getByRole("list", { name: "Các mục bình chọn" }).getByRole("listitem").filter({ hasText: name });
+  await expect(managed.locator(".no-photo")).toHaveCount(0);
   await expect(managed).toContainText("Bản nháp");
 
   const buyer = await (await browser.newContext({ baseURL })).newPage();
@@ -56,6 +57,7 @@ test("an admin opens an item, a buyer votes and takes it back, and the reason sh
   expect((await enter(buyer, `voter-${info.project.name}@example.test`)).status()).toBe(200);
   await buyer.reload();
   const card = buyer.getByRole("list", { name: "Sản phẩm sắp về" }).getByRole("listitem").filter({ hasText: name });
+  await expect(card.locator(".no-photo")).toHaveCount(0);
   await buyer.getByRole("button", { name: `Bầu: ${name}` }).press("Enter");
   await expect(card).toContainText("1/10 phiếu");
   await buyer.reload();

@@ -3,7 +3,14 @@ from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StringConstraints,
+    computed_field,
+)
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -87,9 +94,63 @@ class CategoryCreate(CategoryCopy):
     )
 
 
+# The shop catalogue shares some codes between groups, notably road and kids.
+category_codes: dict[Kind, set[str]] = {
+    "bike": {"city", "e-bike", "folding", "gravel", "kids", "mtb", "road"},
+    "helmet": {"adult", "kids", "road"},
+    "accessory": {
+        "bag",
+        "bottle",
+        "bottle-cage",
+        "bottle-cage-mount",
+        "child-seat",
+        "fender",
+        "front-light",
+        "kickstand",
+        "light-set",
+        "lock",
+        "pannier",
+        "phone-mount",
+        "rear-light",
+        "rear-rack",
+    },
+    "part": {
+        "bar-tape",
+        "brake-pads",
+        "cable",
+        "chain",
+        "inner-tube",
+        "pedals",
+        "saddle",
+        "tyre",
+    },
+    "tool": {
+        "cleaner",
+        "floor-pump",
+        "lube",
+        "mini-pump",
+        "multi-tool",
+        "tyre-lever",
+        "tyre-tool",
+    },
+    "wear": {"bib-shorts", "gloves", "jersey", "shoes", "socks"},
+    "electronics": {"cadence-sensor", "gps-computer", "indoor-trainer"},
+}
+
+
+def category_kinds(code: str) -> list[Kind]:
+    # Custom categories have no group assigned in the category editor.
+    return [kind for kind, codes in category_codes.items() if code in codes]
+
+
 class CategoryView(CategoryCopy):
     code: str
     retired: bool
+
+    @computed_field
+    @property
+    def kinds(self) -> list[Kind]:
+        return category_kinds(self.code)
 
 
 @router.get("/categories")
@@ -134,6 +195,14 @@ def locked_category(db: Session, code: str) -> ProductCategory:
     if row is None:
         raise HTTPException(404, "Category not found")
     return row
+
+
+def check_product_category(db: Session, code: str, kind: Kind) -> None:
+    if locked_category(db, code).retired:
+        raise HTTPException(409, detail={"code": "category_retired"})
+    kinds = category_kinds(code)
+    if kinds and kind not in kinds:
+        raise HTTPException(409, detail={"code": "category_kind_mismatch"})
 
 
 @router.patch("/categories/{code}", dependencies=[Depends(require_origin)])
@@ -676,7 +745,7 @@ def edit_product(
     if bike is None:
         raise HTTPException(404, "Product not found")
     if bike.revision != data.revision:
-        raise HTTPException(409, "Product was changed")
+        raise HTTPException(409, detail={"code": "product_changed"})
     target, before = product_names(db, bike.id), product_facts(db, bike)
     if bike.kind != "bike" and (
         data.box_contents is not None or data.assembly is not None
@@ -709,8 +778,7 @@ def edit_product(
             row.name = text.name
             row.description = text.description
     if data.category is not None and data.category != bike.category:
-        if locked_category(db, data.category).retired:
-            raise HTTPException(409, "Category retired")
+        check_product_category(db, data.category, cast(Kind, bike.kind))
         bike.category = data.category
     if "brand_code" in data.model_fields_set:
         set_brand(db, bike, data.brand_code)

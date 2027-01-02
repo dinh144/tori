@@ -371,8 +371,8 @@ function HotspotForm({
         {!hasMatchingMedia && (
           <p role="status" className="notice">
             {vi
-              ? "Phiên bản/màu xe này chưa có bản ghi media để gắn điểm bấm. Hãy thêm media trước khi tạo điểm bấm."
-              : "This bike or finish has no product media record to attach hotspots to. Add media before creating a hotspot."}
+              ? "Phiên bản/màu xe này chưa có bản ghi media để gắn điểm bấm. Gửi tệp GLB và mã hàng hoặc màu xe cho người quản lý triển khai để họ đăng ký tệp trước."
+              : "This bike or finish has no product media record to attach hotspots to. Send the GLB file and SKU or finish to the deployment maintainer so they can register it first."}
           </p>
         )}
         {errorText && <p role="alert" className="notice">{errorText}</p>}

@@ -973,11 +973,15 @@ test("adds up to three discount codes from one field", async ({ page }, testInfo
   await page.getByRole("button", { name: "Xóa mã two" }).click();
   // A code still in the field counts when the order is reviewed.
   await code.fill("four");
+  await page.route("**/api/quotes/preview", (route) => route.fulfill({ status: 409, json: {
+    detail: { code: "discount_unavailable", discount_codes: ["ONE"] },
+  } }));
   const quoted = page.waitForRequest("**/api/quotes/preview");
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
   expect((await quoted).postDataJSON().discount_codes).toEqual(["one", "three", "four"]);
-  await expect(page.getByRole("alert")).toHaveText("Không thể áp dụng các mã giảm giá đã nhập.");
+  await expect(page.getByRole("alert")).toHaveText("Mã sau không dùng được: ONE. Hãy xóa mã để tiếp tục.");
   await page.getByRole("button", { name: "Xóa mã one" }).click();
+  await expect(page.getByRole("button", { name: "Xóa mã three" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
@@ -1127,4 +1131,43 @@ test("a quoted trade-in credit goes with the quote and shows on the review", asy
   await expect(page.getByText("Trừ khoản thu cũ")).toBeVisible();
   expect(sent).toEqual([credit.id, credit.id]);
   await page.screenshot({ path: testInfo.outputPath("trade-in-checkout.png"), fullPage: true });
+});
+
+
+test("a refused cash quote clears the old total and code removal keeps an eligible slot", async ({ page }) => {
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: {
+    card: false, bank_transfer: false, cash_sign_in_required: false, cash_methods: ["cash_pickup"],
+  } }));
+  await page.route("**/api/quotes/preview", (route) => route.request().postDataJSON().payment_method
+    ? route.fulfill({ json: { total_minor: 125000 } }) : route.fallback());
+  await page.route("**/api/quotes", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.payment_method && body.discount_codes.length) return route.fulfill({ status: 409, json: {
+      detail: { code: "discount_unavailable", discount_codes: ["E2E-FREE"] },
+    } });
+    if (!body.discount_codes.length) return route.fallback();
+    const response = await route.fetch({ postData: { ...body, discount_codes: [] } });
+    const offer = await response.json();
+    await route.fulfill({ response, json: { ...offer, discount_minor: 12500, total_minor: offer.total_minor - 12500 } });
+  });
+  await addPickupItem(page);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
+  await page.getByRole("button", { name: "Có mã giảm giá?" }).click();
+  await page.getByRole("textbox", { name: "Mã giảm giá" }).fill("E2E-FREE");
+  const review = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
+  await review.click();
+  const slot = page.getByRole("combobox", { name: "Giờ nhận hàng" });
+  await slot.selectOption({ index: 1 });
+  const selection = await slot.inputValue();
+  await review.click();
+  await expect(page.getByText("Tổng thanh toán", { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: /Trả tiền mặt tại quầy/ }).press("Space");
+  await expect(page.getByText("Mã sau không dùng được: E2E-FREE. Hãy xóa mã để tiếp tục.")).toBeVisible();
+  await expect(page.getByText("Tổng thanh toán", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Xóa mã E2E-FREE" }).press("Enter");
+  const frozen = page.waitForRequest("**/api/quotes");
+  await review.click();
+  expect((await frozen).postDataJSON()).toMatchObject({ discount_codes: [], pickup_slot_id: Number(selection) });
+  await expect(page.getByText("Tổng thanh toán", { exact: true })).toBeVisible();
 });

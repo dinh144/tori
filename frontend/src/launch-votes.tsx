@@ -27,7 +27,7 @@ export function voteState({ state, closes_at }: VoteItem, locale: Locale): strin
 }
 
 export function VotePhoto({ item, locale }: { item: VoteItem; locale: Locale }) {
-  return item.photo_url ? <Poster path={item.photo_url} name="" locale={locale} /> : <div className="no-photo">{locale === "vi" ? "Chưa có ảnh" : "No photo yet"}</div>;
+  return item.photo_url ? <Poster path={item.photo_url} name="" locale={locale} /> : null;
 }
 
 export function VoteCount({ item, locale }: { item: VoteItem; locale: Locale }) {

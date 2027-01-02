@@ -51,6 +51,7 @@ export function AdminProductNew({ locale }: { locale: Locale }) {
   const brands = useAdminData<Brand[]>("/admin/brands");
   const tags = useAdminData<Tag[]>("/admin/tags");
   const [name, setName] = useState("");
+  const [kind, setKind] = useState("");
   const [slug, setSlug] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<{ field?: "slug" | "category" | "brand"; text: string }>();
@@ -76,6 +77,7 @@ export function AdminProductNew({ locale }: { locale: Locale }) {
         setBusy(false);
         setWrong(code === "slug_taken" ? { field: "slug", text: vi ? "Địa chỉ này đã có sản phẩm khác dùng. Hãy đổi địa chỉ khác." : "Another product already uses this address. Choose another one." }
           : code === "category_retired" ? { field: "category", text: vi ? "Danh mục này vừa ngừng dùng. Hãy chọn danh mục khác." : "This category was just retired. Choose another one." }
+          : code === "category_kind_mismatch" ? { field: "category", text: vi ? "Danh mục này không thuộc nhóm đã chọn." : "This category does not belong to the selected group." }
           : code?.startsWith("brand_") ? { field: "brand", text: vi ? "Thương hiệu này vừa ngừng dùng. Hãy chọn thương hiệu khác." : "This brand was just retired. Choose another one." }
           : code?.startsWith("tag_") ? { text: vi ? "Một nhãn vừa ngừng dùng. Hãy bỏ chọn nhãn đó." : "One of the tags was just retired. Clear it and save again." }
           : { text: notSaved(vi) });
@@ -95,14 +97,14 @@ export function AdminProductNew({ locale }: { locale: Locale }) {
             <label>{vi ? "Tên" : "Name"}<Input name={`${language}-name`} lang={language} required pattern=".*\S.*" maxLength={180} onChange={language === "vi" ? (event) => setName(event.target.value) : undefined} /></label>
             <label>{vi ? "Mô tả (không bắt buộc)" : "Description (optional)"}<Textarea name={`${language}-description`} lang={language} maxLength={5000} /></label>
           </fieldset>)}
-          <label>{vi ? "Nhóm sản phẩm" : "Product group"}<NativeSelect name="kind" required defaultValue="">
+          <label>{vi ? "Nhóm sản phẩm" : "Product group"}<NativeSelect name="kind" required value={kind} onChange={(event) => { setKind(event.target.value); setWrong(undefined); }}>
             <option value="" disabled>{vi ? "Chọn nhóm" : "Choose a group"}</option>
             {Object.entries(kinds).map(([value, labels]) => <option key={value} value={value}>{labels[vi ? 0 : 1]}</option>)}
           </NativeSelect></label>
           <div className="min-w-0">
-            <label>{vi ? "Danh mục" : "Category"}<NativeSelect name="category" required defaultValue="" aria-invalid={wrong?.field === "category" || undefined} aria-describedby={wrong?.field === "category" ? categoryError : undefined}>
+            <label>{vi ? "Danh mục" : "Category"}<NativeSelect key={kind} name="category" required disabled={!kind} defaultValue="" aria-invalid={wrong?.field === "category" || undefined} aria-describedby={wrong?.field === "category" ? categoryError : undefined}>
               <option value="" disabled>{vi ? "Chọn danh mục" : "Choose a category"}</option>
-              {categories.data.filter((row) => !row.retired).map((row) => <option key={row.code} value={row.code}>{row[vi ? "name_vi" : "name_en"]}</option>)}
+              {categories.data.filter((row) => !row.retired && (!row.kinds.length || row.kinds.includes(kind))).map((row) => <option key={row.code} value={row.code}>{row[vi ? "name_vi" : "name_en"]}</option>)}
             </NativeSelect></label>
             {wrong?.field === "category" && <FieldError id={categoryError} role={undefined}>{wrong.text}</FieldError>}
           </div>

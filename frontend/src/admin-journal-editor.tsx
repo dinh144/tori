@@ -94,6 +94,9 @@ function Editor({ locale, initial }: { locale: Locale; initial: JournalPost }) {
           {vi ? "Dùng chữ thường không dấu, chữ số và dấu gạch ngang. Không thể đổi sau khi lưu." : "Use lowercase letters, digits, and hyphens. The slug cannot change after saving."}
         </p>}
       </div>
+      {saved.state === "published" && <p className="notice" data-tone="info">{vi
+        ? "Bài đang công khai. Hãy gỡ xuất bản để sửa, rồi xuất bản lại khi xong."
+        : "This article is public. Unpublish it to edit, then publish it again when ready."}</p>}
       <div className="grid min-w-0 gap-5 lg:grid-cols-2">
         {(["vi", "en"] as const).map((language) => <fieldset key={language} lang={language} className="min-w-0">
           <legend>{language === "vi" ? "Tiếng Việt" : "English"}</legend>
