@@ -162,6 +162,7 @@ def demand_forecast(
             .join(Product, Product.id == Variant.product_id)
             .where(
                 Order.state == "kept",
+                Product.provenance["showcase_sample"].astext.is_distinct_from("true"),
                 placed_at < midnight,
                 placed_at >= midnight - timedelta(weeks=longest),
                 # Cancelled goods have left the order without a claim; goods that came

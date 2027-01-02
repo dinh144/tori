@@ -92,6 +92,21 @@ Máy đã có đơn hàng thì chỉ thêm các bài nhật ký còn thiếu (kh
 docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -m tori.demo --journal-only
 ```
 
+### Dữ liệu mẫu cho xe cũ, lịch đạp và bình chọn / Samples for pre-owned bikes, rides and ballots
+
+Trên máy chủ, sao lưu cơ sở dữ liệu trước, rồi chạy `add` để thêm các mục có nhãn **Mẫu**. Lệnh `status` liệt kê các mục mẫu. Chạy `remove` để xóa các mục chưa được khách sử dụng. Lệnh báo tên các mục được giữ lại vì khách đã dùng: bình chọn, đăng ký, giỏ hàng, mục yêu thích, câu hỏi, giữ chỗ hoặc đơn hàng. Khách mua được xe mẫu như xe cũ khác; đơn đó có trong báo cáo doanh thu.
+
+On the server, back up the database first, then run `add` to publish entries labelled **Sample**. Run `status` to list them. Run `remove` to delete untouched samples. It names the entries it keeps because a customer used them: votes, sign-ups, carts, favourites, questions, reservations or orders. A customer can buy a sample bike like any pre-owned bike, and that order is in the revenue report.
+
+```sh
+cd /srv/tori
+./backup.sh
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -m tori.showcase add
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -m tori.showcase status
+# Khi cần xóa / When ready to remove
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -m tori.showcase remove
+```
+
 Muốn trang trình diễn trông như đã bán được một thời gian (danh sách đơn, lịch xưởng, sổ kho có dữ liệu), chạy thêm lệnh sau, sau lệnh nạp ở trên. Chỉ dùng cho trang trình diễn, không bao giờ cho cửa hàng thật:
 
 ```sh

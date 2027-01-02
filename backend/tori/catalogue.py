@@ -697,6 +697,10 @@ def list_catalogue(
         query = query.where(PreOwnedBike.id.is_not(None))
     elif pre_owned is False:
         query = query.where(PreOwnedBike.id.is_(None))
+    elif slugs is None:  # A sample bike that a customer saved stays in their list.
+        query = query.where(
+            Product.provenance["showcase_sample"].astext.is_distinct_from("true")
+        )
     if min_price_vnd is not None:
         query = query.where(Variant.price_vnd >= min_price_vnd)
     if max_price_vnd is not None:
