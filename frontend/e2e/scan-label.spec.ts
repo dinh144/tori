@@ -33,7 +33,7 @@ for (const locale of ["en", "vi"] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 
     const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: vi ? "Chụp ảnh hoặc chọn từ thư viện" : "Take a photo or choose one" }).press("Enter");
+    await page.getByRole("button", { name: vi ? "Chụp hoặc chọn ảnh" : "Take or choose photo" }).press("Enter");
     await (await chooser).setFiles(photo);
     await expect(page.getByRole("img", { name: vi ? "Ảnh đã chọn" : "Chosen photo" })).toBeVisible();
     expect(uploads).toBe(0);
@@ -71,12 +71,7 @@ for (const message of ["unreadable", "not_found", "ai_unavailable"] as const) {
     await page.goto("/scan");
     await page.locator('input[type="file"]').setInputFiles(photo);
     await page.getByRole("button", { name: "Send photo to read label" }).click();
-    const outcome = {
-      unreadable: /^Could not read the label/,
-      not_found: /^This product was not found/,
-      ai_unavailable: /^Label scanning is unavailable/,
-    }[message];
-    await expect(page.getByRole("heading", { name: outcome })).toBeFocused();
+    await expect(page.getByRole("heading", { name: message === "not_found" ? "No product found" : "Couldn’t read the label" })).toBeFocused();
     await expect(page.locator("main").getByRole("status")).toBeEmpty();
     await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
     await page.getByRole("button", { name: "Search by text" }).press("Enter");
@@ -87,3 +82,23 @@ for (const message of ["unreadable", "not_found", "ai_unavailable"] as const) {
     await expect(page).toHaveURL(/\/search\?q=helmet$/);
   });
 }
+
+test("refuses invalid photos locally and resends a valid file only after a new click", async ({ page }) => {
+  let uploads = 0;
+  await page.route("**/api/scan-label?*", (route) => route.fulfill(++uploads === 1
+    ? { status: 500 } : { json: { found: false } }));
+  await page.goto("/scan");
+  const input = page.locator('input[type="file"]');
+  await input.setInputFiles({ name: "other.gif", mimeType: "image/gif", buffer: Buffer.from("GIF") });
+  await expect(page.getByRole("heading", { name: "Chưa đọc được nhãn" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Gửi ảnh để đọc nhãn" })).toHaveCount(0);
+  expect(uploads).toBe(0);
+  await input.setInputFiles(photo);
+  await page.getByRole("button", { name: "Gửi ảnh để đọc nhãn" }).click();
+  await expect(page.getByText("label.png")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gửi lại ảnh" })).toBeVisible();
+  expect(uploads).toBe(1);
+  await page.getByRole("button", { name: "Gửi lại ảnh" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Không tìm thấy sản phẩm" })).toBeFocused();
+  expect(uploads).toBe(2);
+});

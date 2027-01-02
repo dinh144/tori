@@ -355,8 +355,8 @@ test("gets a fit result and switches from Vietnamese VND to English USD", async 
   await page.goto("/");
   await page.getByRole("link", { name: "Tìm cỡ xe", exact: true }).click();
   const model = page.getByRole("combobox", { name: "Mẫu tham khảo" });
+  await model.selectOption("city");
   await model.focus();
-  await page.keyboard.press("ArrowDown");
   await expect(model).toHaveValue("city");
   const height = page.getByRole("textbox", { name: "Chiều cao (cm)" });
   await page.keyboard.press("Tab");
@@ -365,7 +365,7 @@ test("gets a fit result and switches from Vietnamese VND to English USD", async 
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Tra cỡ xe" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Kết quả theo chiều cao" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Cỡ theo bảng của hãng" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Bảng chiều cao của hãng.*Escape/ })).toBeVisible();
   if (isMobile) {
     await page.getByRole("button", { name: "Mở menu" }).click();
@@ -374,6 +374,8 @@ test("gets a fit result and switches from Vietnamese VND to English USD", async 
     await page.getByRole("link", { name: "Xe đạp", exact: true }).click();
   }
   await expect(page.getByText(/14\.790\.000\s*₫/)).toBeVisible();
+  const menu = page.locator("#phone-menu-trigger");
+  if (await menu.isVisible()) await menu.click();
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
   await expect(page.getByRole("heading", { name: "Shop bikes." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Giant Escape Disc 2" })).toBeVisible();
@@ -466,7 +468,7 @@ test("shows the admin sign-in to a logged-out visitor", async ({ page }) => {
 const publicPageGroups = {
   "home and catalogue": [
     ["/", "Lên xe là đi."],
-    ["/bench", "Lắp theo ý bạn."],
+    ["/bench", "Ráp thử phụ kiện"],
     ["/bikes", "Khám phá xe đạp."],
     ["/missing", "Không tìm thấy trang."],
   ],
@@ -482,7 +484,7 @@ const publicPageGroups = {
   ],
   "comparison, fit and riding gear": [
     ["/compare?bike=giant-defy-advanced-2&bike=giant-escape-disc-2", "So sánh xe đạp."],
-    ["/fit", "Tìm cỡ xe."],
+    ["/fit", "Tìm cỡ xe"],
     ["/riding-gear", "Đồ đi xe"],
   ],
   "parts, workshop and stores": [
@@ -759,12 +761,13 @@ test("shows both sizes when a height falls in two, and leads to the bikes", asyn
   const height = page.getByRole("textbox", { name: "Chiều cao (cm)" });
   await height.fill("173");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("S · M", { exact: true })).toBeVisible();
+  await expect(page.locator(".fit-result li")).toHaveCount(2);
+  await expect(page.locator(".fit-result li").first()).toContainText("cm");
   await expect(page.getByRole("link", { name: "Xem Giant Defy Advanced 2" })).toHaveAttribute("href", "/bikes/giant-defy-advanced-2");
   await expect(page.getByRole("link", { name: "Xe khác cùng loại" })).toHaveAttribute("href", "/bikes?category=road");
   await height.fill("120");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Chiều cao nằm ngoài khoảng công bố của mẫu này.")).toBeVisible();
+  await expect(page.getByText("Chiều cao ngoài bảng cỡ của mẫu này")).toBeVisible();
   await expect(page.getByText("Cỡ của bạn")).toHaveCount(0);
 });
 
@@ -780,9 +783,9 @@ for (const vi of [true, false]) test(`reads a height in metres and says when it 
   }
   for (const text of ["tall", "5.7", "5,7"]) {
     await height.fill(text);
-    await expect(height).toHaveAccessibleDescription("");
+    await expect(height).toHaveAccessibleDescription(vi ? "Đứng thẳng, đo chiều cao không mang giày." : "Stand straight and measure without shoes.");
     await height.press("Enter");
-    await expect(height).toHaveAccessibleDescription(vi ? "Hãy nhập chiều cao bằng cm, ví dụ 170." : "Enter your height in cm, for example 170.");
+    await expect(height).toHaveAccessibleDescription(vi ? /Nhập chiều cao bằng cm, ví dụ 170/ : /Enter height in cm, for example 170/);
   }
   await page.screenshot({ path: test.info().outputPath("height.png") });
 });
@@ -839,4 +842,58 @@ test("retries only the failed comparison bike and keeps the selection", async ({
   await expect(comparison.getByRole("combobox").nth(1)).toHaveValue("giant-escape-disc-2");
   expect(chosenRequests).toBe(chosenBeforeRetry);
   expect(failedRequests).toBe(failedBeforeRetry + 1);
+});
+
+test("keeps a missing height inline and retries a failed size chart with the same inputs", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/api/fit?*", (route) => ++requests === 1
+    ? route.fulfill({ status: 503 })
+    : route.continue());
+  await page.goto("/fit");
+  const height = page.getByRole("textbox", { name: "Chiều cao (cm)" });
+  const submit = page.getByRole("button", { name: "Tra cỡ xe" });
+  await expect(page.locator(".fit-dial")).toHaveCount(0);
+  await submit.press("Enter");
+  await expect(height).toBeFocused();
+  await expect(height).toHaveAttribute("aria-invalid", "true");
+  await expect(height).toHaveAccessibleDescription(/Hãy nhập chiều cao của bạn/);
+  expect(requests).toBe(0);
+  await height.fill("173");
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText("Không tải được bảng cỡ");
+  await expect(height).toHaveValue("173");
+  await page.getByRole("button", { name: "Thử lại" }).press("Enter");
+  await expect(page.locator(".fit-result li")).toHaveCount(2);
+  await expect(page.locator(".fit-result li strong")).toHaveText(["S", "M"]);
+  const positions = await page.locator(".fit-layout").evaluate((layout) => {
+    const box = (selector: string) => layout.querySelector(selector)!.getBoundingClientRect();
+    return {
+      formBottom: box(".fit-form").bottom,
+      sizes: box(".fit-result ul").toJSON(),
+      dial: box(".fit-dial").toJSON(),
+      chartTop: box(".fit-chart").top,
+    };
+  });
+  if (page.viewportSize()!.width < 896) {
+    expect(positions.sizes.top).toBeGreaterThan(positions.formBottom);
+    expect(positions.dial.top).toBeGreaterThanOrEqual(positions.sizes.bottom);
+  } else {
+    expect(positions.sizes.top).toBeLessThan(positions.formBottom);
+    expect(positions.dial.top).toBeLessThan(positions.sizes.bottom);
+    expect(positions.dial.left).toBeGreaterThan(positions.sizes.right);
+  }
+  expect(positions.dial.bottom).toBeLessThan(positions.chartTop);
+  await page.getByLabel("Mẫu tham khảo").selectOption("city");
+  await expect(page.locator(".fit-result li")).toHaveCount(0);
+});
+
+test("keeps named sample views and zoom after the model fails", async ({ page }) => {
+  await page.route("**/pilot/road.glb", (route) => route.abort());
+  await page.goto("/bike-scale-demo");
+  await page.getByRole("button", { name: "Nhìn ngang" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Nhìn ngang" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Mở mô hình 3D" }).press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Không tải được mô hình 3D" })).toBeVisible();
+  await page.getByRole("button", { name: "Phóng to ảnh" }).press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
