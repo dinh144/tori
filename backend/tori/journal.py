@@ -38,10 +38,12 @@ write = [Depends(require_origin)]
 
 
 class Copy(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid")
 
-    title: str = Field(default="", max_length=180)
-    description: str = Field(default="", max_length=320)
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=180)] = ""
+    description: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=320)
+    ] = ""
     body: str = Field(default="", max_length=30_000)
 
     @field_validator("title", "description", "body")
@@ -54,7 +56,7 @@ class Copy(BaseModel):
         return value
 
     def complete(self) -> bool:
-        return bool(self.title and self.description and self.body)
+        return bool(self.title and self.description and self.body.strip())
 
 
 class Cover(BaseModel):

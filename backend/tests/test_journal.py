@@ -84,7 +84,9 @@ def test_draft_preview_publication_and_archive(journal: tuple[str, int]) -> None
     url = f"{admin}/posts/{slug}"
     article = f"{public}/{slug}"
     cover = {"product_id": product_id, "url": photo}
-    content = {"vi": vi, "en": {}, "cover": cover}
+    vietnamese = {**vi, "body": "\n\n  Nội dung thử\r\n\r\n- Một\n- Hai\n\n "}
+    blank_english = {**en, "body": " \n\n "}
+    content = {"vi": vietnamese, "en": blank_english, "cover": cover}
     with sign_in(slug, "admin") as client, TestClient(app, base_url=origin) as guest:
         assert {**cover, "product_slug": slug} in client.get(f"{admin}/photos").json()
         create = client.post(
@@ -100,7 +102,8 @@ def test_draft_preview_publication_and_archive(journal: tuple[str, int]) -> None
         )
         preview = client.get(url)
         assert preview.headers["Cache-Control"] == "no-store"
-        assert preview.json()["vi"] == vi
+        assert preview.json()["vi"] == vietnamese
+        assert preview.json()["en"] == blank_english
         assert guest.get(article).status_code == 404
         assert slug not in {row["slug"] for row in guest.get(public).json()}
         assert (
