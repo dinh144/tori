@@ -191,12 +191,13 @@ fun Choice(
 
 /** Dong in Vietnamese and dollars in English, as on the web; ≈ marks a price converted from the maker's price abroad. */
 @Composable
-fun priceText(vnd: Long?, usdMinor: Long?, converted: Boolean): String {
+fun priceText(vnd: Long?, usdMinor: Long?, converted: Boolean, fallbackToVnd: Boolean = false): String {
     val vi = isVietnamese()
-    val amount = if (vi) vnd else usdMinor
+    val prefix = if (converted) "≈\u00a0" else ""
     return when {
-        amount != null -> (if (converted) "≈\u00a0" else "") + if (vi) formatVnd(amount, true) else formatUsd(amount)
+        !vi && usdMinor != null -> prefix + formatUsd(usdMinor)
         vnd == null -> stringResource(R.string.price_unverified)
+        vi || fallbackToVnd -> prefix + formatVnd(vnd, vi)
         else -> stringResource(R.string.price_no_usd)
     }
 }

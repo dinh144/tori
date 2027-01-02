@@ -16,7 +16,7 @@ import { ProductShare } from "./product-share";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, type Store } from "./use-stores";
-import { choiceName, chooseVariant, isRealSize, pairedVariant, sizeName, variantChoices } from "./variant-choices";
+import { choiceName, chooseVariant, finishName, isRealSize, pairedVariant, sizeName, variantChoices } from "./variant-choices";
 import "./product.css";
 
 const StockAlert = extraPart(async () => (await import("./stock-alert")).StockAlert);
@@ -160,6 +160,8 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   }));
   const size = variant?.options.size;
   const finish = variant?.options.finish;
+  const optionLabel = (key: string, value: string) =>
+    key === "size" ? sizeName(value, locale) : key === "finish" ? finishName(value, locale) : value;
   const labels = sizes?.values.map((value) => sizeName(value, locale)) ?? [];
   const chip = Math.max(53, ...labels.map((label) => 26 + label.length * 11));
   const step = Math.min(chip + 14, (width - 16) / Math.max(1, labels.length)) / (radius - band / 2) * 180 / Math.PI;
@@ -183,7 +185,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
     const next = chooseVariant(product.variants, variant, key, value);
     const lost = Object.keys(variant.options).find((name) => name !== key && next.options[name] !== variant.options[name]);
     setMoved(!lost ? "" : vi
-      ? `${value} không có ${choiceName(lost, [variant.options[lost]], locale).toLowerCase()} ${sizeName(variant.options[lost], locale)}. Đang chọn ${sizeName(next.options[lost], locale)}.`
+      ? `${optionLabel(key, value)} không có ${choiceName(lost, [variant.options[lost]], locale).toLowerCase()} ${optionLabel(lost, variant.options[lost])}. Đang chọn ${optionLabel(lost, next.options[lost])}.`
       : `${value} is not made in ${sizeName(variant.options[lost], locale)}. ${sizeName(next.options[lost], locale)} is chosen.`);
     choose(next.sku);
   }
@@ -192,7 +194,8 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
     const pair = variant && (key === "finish" ? product.variants.find(({ options }) => options.finish === value) : pairedVariant(product.variants, variant, key, value));
     const state = !pair ? "none" : key === "size" && pair.available < 1 ? "out" : undefined;
     const note = state === "none" ? (vi ? ", không có" : ", not made") : state === "out" ? (vi ? ", tạm hết" : ", out of stock") : "";
-    return { state, note, input: <input type="radio" name={`product-${key}`} value={value} aria-label={`${key === "size" ? sizeName(value, locale) : value}${note}`} checked={variant?.options[key] === value} disabled={state === "none"} onChange={() => pick(key, value)} /> };
+    const label = optionLabel(key, value);
+    return { state, note, label, input: <input type="radio" name={`product-${key}`} value={value} aria-label={`${label}${note}`} checked={variant?.options[key] === value} disabled={state === "none"} onChange={() => pick(key, value)} /> };
   }
 
   const missing = variant && sizes ? sizes.values.filter((value) => !pairedVariant(product.variants, variant, "size", value)) : [];
@@ -212,13 +215,13 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
       <h1>{product.name}</h1>
       <ProductShare key={`${product.slug}:${variant?.sku ?? ""}`} slug={product.slug} gear={gear} sku={variant?.sku} locale={locale} />
       {others.map(({ key, values }) => <fieldset className="finishes" key={key} data-many={values.length > 6 || undefined}>
-        <legend>{choiceName(key, values, locale)}: <b>{variant?.options[key]}</b></legend>
+        <legend>{choiceName(key, values, locale)}: <b>{variant && optionLabel(key, variant.options[key] ?? "")}</b></legend>
         {values.length > 1 && values.map((value) => {
-          const { note, input } = option(key, value);
-          return <label key={value} title={value}>{input}{key === "finish" && <Swatch slug={product.slug} finish={value} />}<span>{value}{note}</span></label>;
+          const { note, label, input } = option(key, value);
+          return <label key={value} title={label}>{input}{key === "finish" && <Swatch slug={product.slug} finish={value} />}<span>{label}{note}</span></label>;
         })}
       </fieldset>)}
-      {finish && shown && shown !== finish && <p className="photo-note">{vi ? `Ảnh đang hiện màu ${shown}. Chưa có ảnh màu ${finish}.` : `The photo shows ${shown}. There is no photo of ${finish} yet.`}</p>}
+      {finish && shown && shown !== finish && <p className="photo-note">{vi ? `Ảnh đang hiện màu ${finishName(shown, locale)}. Chưa có ảnh màu ${finishName(finish, locale)}.` : `The photo shows ${shown}. There is no photo of ${finish} yet.`}</p>}
       {extra}
     </div>
     <div className="product-wheel" style={{ "--crest": `${crest}px` } as CSSProperties}>
@@ -239,7 +242,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
             : !sizes ? null
             : sizes.values.length > 1 || isRealSize(sizes.values[0]) ? `${choiceName("size", sizes.values, locale)} ${sizeName(size ?? sizes.values[0], locale)}.`
             : vi ? "Một cỡ." : "One size.")}
-          {!!missing.length && !moved && ` ${vi ? `Màu ${finish} không có cỡ` : `${finish} is not made in`} ${missing.map((value) => sizeName(value, locale)).join(", ")}.`}
+          {!!missing.length && !moved && ` ${vi ? `Màu ${finishName(finish ?? "", locale)} không có cỡ` : `${finish} is not made in`} ${missing.map((value) => sizeName(value, locale)).join(", ")}.`}
           {fitCharts[product.slug] && sizes && sizes.values.length > 1 && <>{" "}<Link to={`/fit?${new URLSearchParams({ model: fitCharts[product.slug], ...(variant ? { sku: variant.sku } : {}) })}`}>{vi ? "Tìm cỡ" : "Find my size"}</Link></>}
         </p>
         {variant ? <>

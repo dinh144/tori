@@ -257,6 +257,10 @@ iphone_safari = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1"
 )
+linux_chromium = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) HeadlessChrome/143.0.0.0 Safari/537.36"
+)
 
 
 @pytest.mark.parametrize(
@@ -264,6 +268,8 @@ iphone_safari = (
     [
         (windows_edge, ("Edge", "Windows")),
         (windows_edge.partition(" Edg/")[0], ("Chrome", "Windows")),
+        (linux_chromium, ("Chromium", "Linux")),
+        (linux_chromium.replace("HeadlessChrome/", "Chromium/"), ("Chromium", "Linux")),
         (iphone_safari, ("Safari", "iPhone")),
         (iphone_safari.replace("Version/19.1", "CriOS/143.0"), ("Chrome", "iPhone")),
         (
@@ -302,11 +308,14 @@ def listed(client: TestClient) -> list[dict[str, Any]]:
 def test_session_list_names_devices_and_hides_secrets() -> None:
     email = register()
     phone = sign_in(email, agent=iphone_safari)
-    laptop = sign_in(email, agent=windows_edge)
+    refused = sign_in(email, "wrong password", agent=linux_chromium, expected=401)
+    assert session_cookie not in refused.cookies
+    assert refused.get(sessions_url).status_code == 401
+    laptop = sign_in(email, agent=linux_chromium)
     sign_in(register(), agent=windows_edge)
     rows = listed(laptop)
     assert [(row["browser"], row["system"], row["current"]) for row in rows] == [
-        ("Edge", "Windows", True),
+        ("Chromium", "Linux", True),
         ("Safari", "iPhone", False),
     ]
     assert set(rows[0]) == {
@@ -331,7 +340,7 @@ def test_session_list_names_devices_and_hides_secrets() -> None:
     words = [
         value for value in stored if not isinstance(value, bytes | UUID | datetime)
     ]
-    assert words == ["customer", "Edge", "Windows"]
+    assert words == ["customer", "Chromium", "Linux"]
 
 
 # The cart locks the account; /api/me only reads it, as the staff pages do.

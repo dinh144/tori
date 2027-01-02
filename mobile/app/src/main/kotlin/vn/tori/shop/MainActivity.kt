@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -230,7 +229,14 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
                             Tab.ACCOUNT -> AccountRoute(account, accountState, ::openOrder, context::openShopPage, ::openVisit)
                         }
                     }
-                    entry<Product> { key -> ProductRoute(key.slug, key.gear, cart, ::back, ::open3d, onOpenCart = { select(Tab.CART) }, onTestRide = { backStack.add(TestRide(key.slug, it)) }) }
+                    entry<Product> { key ->
+                        ProductRoute(
+                            key.slug, key.gear, cart, ::back, ::open3d,
+                            onOpenCart = { select(Tab.CART) },
+                            onTestRide = { backStack.add(TestRide(key.slug, it)) },
+                            onAssistant = { backStack.add(Assistant(key.slug)) },
+                        )
+                    }
                     entry<Assistant> { key ->
                         AssistantRoute(
                             model = assistant,
@@ -272,13 +278,11 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
                     }
                 },
             )
-            val showAssistant = (current is Main && (current.tab == Tab.BIKES || current.tab == Tab.GEAR)) || current is Product
-            if (showAssistant) {
+            if (tab == Tab.BIKES || tab == Tab.GEAR) {
                 FloatingActionButton(
-                    onClick = { backStack.add(Assistant((current as? Product)?.slug)) },
+                    onClick = { backStack.add(Assistant(null)) },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .then(if (tab == null) Modifier.navigationBarsPadding() else Modifier)
                         .padding(16.dp),
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -321,6 +325,7 @@ private fun ProductRoute(
     onOpen3d: (model: String, name: String) -> Unit,
     onOpenCart: () -> Unit,
     onTestRide: (sku: String?) -> Unit,
+    onAssistant: () -> Unit,
 ) {
     val api = (LocalContext.current.applicationContext as App).api
     // shortcut: kept per product until the app closes; add lifecycle-viewmodel-navigation3 when a page holds more than text
@@ -341,6 +346,7 @@ private fun ProductRoute(
         onAdd = cart::add,
         onOpenCart = onOpenCart,
         onTestRide = { onTestRide(state.variant?.sku) },
+        onAssistant = onAssistant,
     )
 }
 

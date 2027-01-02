@@ -97,6 +97,7 @@ browsers = (
     (r"coc_coc_browser/", "Cốc Cốc"),
     (r"\bFBA[NV]/", "Facebook"),
     (r"\b(Firefox|FxiOS)/", "Firefox"),
+    (r"\b(HeadlessChrome|Chromium)/", "Chromium"),
     (r"\b(Chrome|CriOS)/", "Chrome"),
     (r"\bSafari/", "Safari"),
 )

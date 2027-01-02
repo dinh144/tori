@@ -53,6 +53,17 @@ class CatalogueScreenTest {
     }
 
     @Test
+    fun `English bikes show the VND price when USD is missing and refuse an unknown price`() {
+        val state = catalogue()
+        val fallback = state.all[0].copy(fromPriceUsdMinor = null, usdRate = null, priceConverted = true)
+        val unverified = state.all[1].copy(fromPriceVnd = null, fromPriceUsdMinor = null, usdRate = null)
+        val bikes = listOf(fallback, unverified)
+        show(state.copy(bikes = Load.Ready(bikes), all = bikes))
+        rule.onNodeWithText("≈\u00a0₫12,900,000").assertIsDisplayed()
+        rule.onNodeWithText("Price unverified").assertIsDisplayed()
+    }
+
+    @Test
     fun `a bike without a photo gets a quiet stand-in`() {
         show(catalogue())
         rule.onAllNodesWithContentDescription("No photo yet", useUnmergedTree = true).assertCountEquals(3)
