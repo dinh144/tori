@@ -33,8 +33,10 @@ for (const [locale, path, slug] of [
     await expect(first).toBeVisible();
     await expect(first).not.toHaveAttribute("href", new RegExp(`/${slug}$`));
 
-    if (isMobile) await page.getByRole("button", { name: new RegExp(`^${copy.filters}`) }).click();
-    const place = isMobile ? page.getByRole("dialog", { name: copy.filters }) : page;
+    // The gear lists keep the sort order beside the filter button.
+    const inSheet = isMobile && path === "/bikes";
+    if (inSheet) await page.getByRole("button", { name: new RegExp(`^${copy.filters}`) }).click();
+    const place = inSheet ? page.getByRole("dialog", { name: copy.filters }) : page;
     const sort = place.getByRole("combobox", { name: copy.sort });
     await sort.focus();
     await page.keyboard.press("ArrowDown");
@@ -45,7 +47,7 @@ for (const [locale, path, slug] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     const { violations } = await new AxeBuilder({ page }).include(".catalogue-sort").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(violations.map(({ id }) => id)).toEqual([]);
-    if (isMobile) await page.keyboard.press("Escape");
+    if (inSheet) await page.keyboard.press("Escape");
 
     await expect(first).toHaveAttribute("href", new RegExp(`/${slug}$`));
     await page.reload();

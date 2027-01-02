@@ -11,13 +11,13 @@ import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage, DetailShape } from "./product-stage";
 import { ProductWarranty } from "./warranty";
 import { Ownership } from "./ownership";
-import { ErrorState, PageHeader } from "./states";
+import { PageHeader } from "./states";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
 import "./assistant.css";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
-import { extraPart, lazyPage, PageBoundary, PageFailed, PartBoundary, ReloadButton } from "./lazy-page";
+import { extraPart, lazyPage, PageBoundary, PartBoundary, ReloadButton } from "./lazy-page";
 import { PhoneMenu, SearchBar, ShopMenu, gearEntries } from "./shop-menu";
 import { CartPage, CartProvider, CartTray } from "./cart";
 import { Look } from "./look";
@@ -136,6 +136,30 @@ function Missing({ locale, children }: { locale: Locale; children: string }) {
   return <PageHeader title={children} action={<Button render={<Link to="/bikes" />}>{messages[locale].all}</Button>} />;
 }
 
+function NotFound({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  usePageTitle(messages[locale].unknown);
+  return <div className="max-w-[35rem]">
+    <PageHeader title={messages[locale].unknown} description={vi ? "Kiểm tra lại đường dẫn hoặc về trang chủ." : "Check the address or return home."} />
+    <div className="toolbar">
+      <Button render={<Link to="/" />}>{vi ? "Về trang chủ" : "Go home"}</Button>
+      <Button variant="outline" onClick={() => document.getElementById("search-bar")?.showPopover()}>{vi ? "Tìm sản phẩm" : "Find products"}</Button>
+    </div>
+  </div>;
+}
+
+/** A reload keeps the whole address, with the chosen colour and size. */
+function BikeFailed({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  return <div className="max-w-[35rem]" role="alert">
+    <PageHeader title={vi ? "Không tải được thông tin xe." : "Couldn’t load bike details."} description={vi ? "Hãy thử lại sau ít phút." : "Try again in a few minutes."} />
+    <div className="toolbar">
+      <Button onClick={() => window.location.reload()}>{vi ? "Tải lại trang" : "Reload the page"}</Button>
+      <Link className="link" to="/bikes">{messages[locale].all}</Link>
+    </div>
+  </div>;
+}
+
 function BikePage({ locale, currency }: Display) {
   const { slug = "" } = useParams();
   const copy = messages[locale];
@@ -158,10 +182,7 @@ function BikePage({ locale, currency }: Display) {
   });
   if (result.status === "loading") return <DetailShape locale={locale} bike />;
   if (result.status === "error" && result.missing) return <Missing locale={locale}>{copy.missing}</Missing>;
-  if (result.status === "error") return <ErrorState title={vi ? "Không tải được thông tin xe." : "Couldn’t load bike details."}
-    detail={vi ? "Hãy thử lại sau ít phút." : "Try again in a few minutes."}
-    action={<div className="toolbar"><Button onClick={() => window.location.reload()}>{vi ? "Tải lại trang" : "Reload page"}</Button>
-      <Link to="/bikes">{copy.all}</Link></div>} />;
+  if (result.status === "error") return <BikeFailed locale={locale} />;
   const bike = result.data;
   const variant = bike.variants.find((item) => item.sku === sku) ?? firstVariant(bike);
   const { media, shown } = finishPhotos(bike, variant?.finish, variant?.media);
@@ -311,7 +332,7 @@ function App() {
           <Route path="/rides" element={<Rides locale={locale} />} />
           <Route path="/me/bikes" element={<Bikes locale={locale} />} />
           <Route path="/orders/:orderId/handover" element={<Bikes locale={locale} />} />
-          <Route path="*" element={<Missing locale={locale}>{copy.unknown}</Missing>} />
+          <Route path="*" element={<NotFound locale={locale} />} />
         </Routes></PageBoundary>
       </main>
       {!embeddedSupport && <SiteFooter locale={locale} />}
