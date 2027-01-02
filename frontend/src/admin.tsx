@@ -43,7 +43,6 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { Loading, NavCount, Nothing, Rows, WaitButton } from "./states";
 import { kinds } from "./staff-desk-controls";
 import "./staff-desk.css";
-import { AdminStores } from "./admin-stores";
 
 // Loaded when opened: every staff page carries the rest of this file.
 const AssessmentDesk = lazyPage(async () => (await import("./workshop")).AssessmentDesk);
@@ -62,6 +61,7 @@ const CounterSales = lazyPage(async () => (await import("./counter")).CounterSal
 const StaffRefunds = lazyPage(async () => (await import("./staff-refunds")).StaffRefunds);
 const StaffReconciliation = lazyPage(async () => (await import("./staff-reconciliation")).StaffReconciliation);
 const StaffWorkshopReport = lazyPage(async () => (await import("./staff-workshop-report")).StaffWorkshopReport);
+const AdminStores = lazyPage(async () => (await import("./admin-stores")).AdminStores);
 const StaffRevenue = lazyPage(async () => (await import("./staff-revenue")).StaffRevenue);
 const StaffForecast = lazyPage(async () => (await import("./staff-forecast")).StaffForecast);
 const AdminBrandsTags = lazyPage(async () => (await import("./admin-brands-tags")).AdminBrandsTags);
