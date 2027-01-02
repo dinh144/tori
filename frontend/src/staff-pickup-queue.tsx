@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { orderCode, type Locale } from "./api";
-import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
+import { StoreSelect, type Store } from "./staff-desk-controls";
 import { statusLabel } from "./staff-status";
 import { useAdminData } from "./staff-request";
-import { Nothing, useNavCount, WaitButton } from "./states";
+import { ErrorState, Nothing, PageHeader, Rows, useNavCount, WaitButton } from "./states";
 
 const steps = {
   pick: ["Chuẩn bị hàng", "Prepare items"],
@@ -19,7 +19,8 @@ type Queue = { day: string; items: Item[] };
 
 export function StaffPickupQueue({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
-  const stores = useAdminData<Store[]>("/admin/desk-stores");
+  const [storesVersion, setStoresVersion] = useState(0);
+  const stores = useAdminData<Store[]>(`/admin/desk-stores?v=${storesVersion}`);
   const { pathname, search } = useLocation();
   const [params, setParams] = useSearchParams();
   const selected = Number(params.get("store")) || 0;
@@ -36,16 +37,21 @@ export function StaffPickupQueue({ locale }: { locale: Locale }) {
     if (group) group.push(item);
     else groups.set(key, [item]);
   }
-  useNavCount("pickup-queue", groups.size);
+  useNavCount("pickup-queue", queue.data ? groups.size : undefined);
+  const refresh = () => setVersion((value) => value + 1);
 
   return <>
-    <h1>{vi ? "Hàng chờ nhận tại cửa hàng" : "Pickup queue"}</h1>
-    {!stores.data ? <LoadStatus locale={locale} error={stores.error} /> : !store ? <p>{vi ? "Không có cửa hàng." : "No stores available."}</p> : <>
+    <PageHeader title={vi ? "Hàng chờ nhận tại cửa hàng" : "Pickup queue"} />
+    {!stores.data ? stores.error && !stores.refreshing
+      ? <ErrorState title={vi ? "Không tải được cửa hàng" : "Could not load stores"} action={<WaitButton variant="outline" busy={false} onClick={() => setStoresVersion((value) => value + 1)}>{vi ? "Thử lại" : "Retry"}</WaitButton>} />
+      : <><p role="status">{vi ? "Đang tải cửa hàng…" : "Loading stores…"}</p><Rows count={2} /></> : !store ? <p>{vi ? "Không có cửa hàng." : "No stores available."}</p> : <>
       <div className="staff-actions">
         <StoreSelect stores={stores.data} locale={locale} value={store} setValue={(id) => setParams({ store: String(id) }, { replace: true })} />
-        <WaitButton variant="outline" busy={queue.refreshing} onClick={() => setVersion((value) => value + 1)}>{vi ? "Tải lại" : "Refresh"}</WaitButton>
+        <WaitButton variant="outline" busy={queue.refreshing} onClick={refresh}>{vi ? "Tải lại" : "Refresh"}</WaitButton>
       </div>
-      {!queue.data ? <LoadStatus locale={locale} error={queue.error} /> : <div className="staff-panels">
+      {!queue.data ? queue.error && !queue.refreshing
+        ? <ErrorState title={vi ? "Không tải được hàng chờ" : "Could not load the pickup queue"} action={<WaitButton variant="outline" busy={false} onClick={refresh}>{vi ? "Thử lại" : "Retry"}</WaitButton>} />
+        : <><p role="status">{vi ? "Đang tải hàng chờ…" : "Loading the pickup queue…"}</p><Rows count={3} /></> : <div className="staff-panels">
         <p>{vi ? "Ngày làm việc (giờ Việt Nam)" : "Queue date (Vietnam time)"}: <time dateTime={queue.data.day}>{dateFormat.format(new Date(`${queue.data.day}T00:00:00+07:00`))}</time></p>
         {groups.size === 0 && <Nothing next={vi ? "Bấm “Tải lại” để kiểm tra đơn mới." : "Press “Refresh” to check for new orders."}>{vi ? "Hôm nay không có việc nhận hàng đang chờ." : "No pickup work pending today."}</Nothing>}
         {Array.from(groups, ([key, items]) => {

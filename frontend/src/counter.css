@@ -20,8 +20,6 @@
 }
 @media (max-width: 59.999rem) {
   .counter-payment { display: contents; }
-  .counter-checkout:has(button) { position: sticky; z-index: 1; bottom: env(safe-area-inset-bottom, 0px); }
-  .counter-desk :is(input, select, button, summary) { scroll-margin-block-end: 5rem; }
 }
 .counter-lines { display: grid; gap: .75rem; padding: 0; list-style: none; }
 .counter-lines li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding-block-end: .75rem; border-block-end: 1px solid var(--line); }
@@ -37,23 +35,3 @@
 .counter-shifts dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .75rem; margin: 0; font-variant-numeric: tabular-nums; }
 .counter-shifts dt { color: var(--muted); font-size: var(--small); }
 .counter-shifts dd { margin: 0; font-weight: 700; }
-
-.counter-receipt { max-width: 26rem; }
-.counter-receipt h1 { margin-block-start: 0; font-size: 1.5rem; }
-.counter-receipt ul { padding: 0; list-style: none; border-block: 1px solid var(--line); }
-.counter-receipt li { display: grid; grid-template-columns: 1fr auto; gap: .1rem .75rem; padding-block: .6rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.counter-receipt :is(li > strong, li > small) { grid-column: 1 / -1; }
-.counter-receipt dl { display: grid; grid-template-columns: 1fr auto; gap: .35rem .75rem; font-variant-numeric: tabular-nums; }
-.counter-receipt dd { margin: 0; text-align: end; }
-
-/* Without a page margin the browser prints no address and date of its own; the slip keeps the space. */
-@page receipt { margin: 0; }
-
-@media print {
-  body:has(.counter-receipt) :is(.admin-sidebar, .desk-bar, .desk-account-menu, .site-footer, .counter-screen, .astryx-toast) { display: none; }
-  body:has(.counter-receipt) .admin-shell { display: block; min-height: 0; background: none; }
-  body:has(.counter-receipt) .admin-main { padding: 0; }
-  .counter-receipt, .counter-receipt * { color: #000; background: none; border-color: #000; }
-  .counter-receipt { page: receipt; max-width: 80mm; padding: 4mm; }
-  .counter-receipt li { break-inside: avoid; }
-}

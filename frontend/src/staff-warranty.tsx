@@ -4,7 +4,8 @@ import { ShopApiError, shopRequest } from "./api";
 import type { Locale } from "./api";
 import { Input } from "./components/ui/input";
 import { useAdminData } from "./staff-request";
-import { WaitButton } from "./states";
+import { ErrorState, WaitButton } from "./states";
+import { Button } from "./components/ui/button";
 import { optionText } from "./variant-choices";
 import { day } from "./warranty";
 import { RequestList, WarrantyDates, warrantyStates } from "./warranty-requests";
@@ -115,13 +116,21 @@ export function StaffWarranty({ path, order, locale }: { path: string; order: ob
 
 export function OpenWarrantyRequests({ locale, children }: { locale: Locale; children: ReactNode }) {
   const vi = locale === "vi";
-  const { data, error } = useAdminData<{ id: string; order_id: string; name: string; status: Status; requested_at: string }[]>("/admin/warranty-requests");
-  const note = error ? vi ? "Không tải được yêu cầu bảo hành." : "Could not load the warranty requests."
-    : !data ? vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…"
-    : vi ? `Bảo hành đang mở · ${data.length}` : `Open warranty requests · ${data.length}`;
+  const [version, setVersion] = useState(0);
+  const { data, error, refreshing } = useAdminData<{ id: string; order_id: string; name: string; status: Status; requested_at: string }[]>(
+    `/admin/warranty-requests${version ? `?v=${version}` : ""}`,
+  );
   return <>
-    <p className="desk-warranty-note" role="status">{data?.length ? <a href="#open-warranty">{note}</a> : note}</p>
+    <div className="desk-orders-warranty-link" role="status">
+      {!!data?.length && <a href="#open-warranty" onClick={() => document.getElementById("open-warranty")?.focus()}>
+        {vi ? "Bảo hành đang mở" : "Open warranties"} · {data.length}
+      </a>}
+      {!data && !error && (vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…")}
+    </div>
     {children}
+    {refreshing || !data && !error ? <p role="status">{vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…"}</p>
+      : error ? <ErrorState title={vi ? "Không tải được yêu cầu bảo hành" : "Could not load the warranty requests"}
+        action={<Button variant="outline" onClick={() => setVersion((current) => current + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} /> : null}
     {!!data?.length && <section className="admin-panel" aria-labelledby="open-warranty">
       <h2 id="open-warranty" tabIndex={-1}>{vi ? "Yêu cầu bảo hành đang mở" : "Open warranty requests"}</h2>
       <ul>{data.map((row) => <li key={row.id}><Link to={`/admin/orders/${row.order_id}#warranty`}>{row.name}</Link> · {warrantyStates[row.status][locale]} · {day(row.requested_at, locale)}</li>)}</ul>

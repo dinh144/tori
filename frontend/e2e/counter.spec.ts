@@ -82,15 +82,14 @@ for (const locale of ["vi", "en"] as const) test(`counter payment layout and cas
     if (!phone) expect(lineBox!.x + lineBox!.width).toBeLessThan(cashBox!.x);
     const remove = (await cart.getByRole("button", { name: /LIGHT-01/ }).boundingBox())!;
     expect(remove.x).toBeGreaterThan(lineBox!.x);
-    for (const [input, button] of [[cart.getByLabel(vi ? "Mã giảm giá" : "Discount code"), apply], [cash, exact]] as const) {
-      const [field, action] = await Promise.all([input.boundingBox(), button.boundingBox()]);
-      expect(action!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
-      expect(Math.abs(action!.y - field!.y)).toBeLessThan(1);
-      expect(Math.abs(action!.height - field!.height)).toBeLessThan(1);
-    }
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await expect(take).toBeInViewport({ ratio: 1 });
-    await expect(amount).toBeInViewport({ ratio: 1 });
+    const [field, action, exactBox] = await Promise.all([
+      cart.getByLabel(vi ? "Mã giảm giá" : "Discount code").boundingBox(), apply.boundingBox(), exact.boundingBox(),
+    ]);
+    expect(action!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
+    expect(Math.abs(action!.y - field!.y)).toBeLessThan(1);
+    expect(exactBox!.y).toBeGreaterThan(cashBox!.y + cashBox!.height);
+    await expect(take).toBeVisible();
+    await expect(amount).toBeVisible();
     const [totalBox, takeBox] = await Promise.all([amount.boundingBox(), take.boundingBox()]);
     expect(totalBox!.x + totalBox!.width).toBeLessThan(takeBox!.x);
     expect(totalBox!.y).toBeLessThan(takeBox!.y + takeBox!.height);
@@ -173,8 +172,8 @@ for (const locale of ["vi", "en"] as const) test(`a clerk opens the till, scans,
   await page.getByLabel(text.counted).fill("0");
   await page.getByRole("button", { name: text.close }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: text.close }).click();
-  const past = page.getByRole("region", { name: text.past });
-  await expect(page.getByRole("heading", { name: text.past })).toBeFocused();
+  const past = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: text.past }) });
+  await expect(past.locator("summary")).toBeFocused();
   await expect(past.getByRole("listitem")).toHaveCount(1);
   // The till held nothing, so the start and the sale are missing.
   await expect(past.getByText(/^-[\d.,₫\s]+$/)).toBeVisible();

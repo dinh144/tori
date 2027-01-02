@@ -1,17 +1,20 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
+import { NativeSelect } from "./components/ui/native-select";
 import { orderCode, type Locale } from "./api";
 import { statusLabel } from "./staff-status";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { goodsText, StaffStockBalances } from "./staff-stock-balances";
 import { LoadStatus, PageButtons, StoreSelect, type Store } from "./staff-desk-controls";
-import { Nothing, WaitButton } from "./states";
+import { ErrorState, Nothing, PageHeader, Rows, show, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 import { NoNamesHint } from "./no-names-hint";
+import "./staff-pickup-calendar.css";
 
 type Stock = { sku: string; lot: string; on_hand: number; held: number; revision: number; name?: string | null; options?: Record<string, string> };
 type User = { id: string; email: string; role: string; store_id: number | null; active: boolean; two_step_enabled: boolean };
@@ -23,7 +26,7 @@ function useMutation(locale: Locale) {
   const [error, setError] = useState("");
   const [saves, setSaves] = useState(0);
   const [version, setVersion] = useState(0);
-  async function save(path: string, method: string, payload: object) {
+  async function save(path: string, method: string, payload: object, unconfirmed?: string) {
     setBusy(true);
     setError("");
     try {
@@ -38,7 +41,7 @@ function useMutation(locale: Locale) {
         : code === "password_not_set"
         ? (locale === "vi" ? "Chưa lưu: bước này cần mật khẩu, mà tài khoản của bạn chỉ đăng nhập bằng Google hoặc Facebook. Hãy vào cửa hàng, mở Tài khoản, chọn Bảo mật và dữ liệu để đặt mật khẩu, đăng nhập lại bằng mật khẩu rồi lưu." : "Not saved: this step needs a password, and your account only signs in with Google or Facebook. In the shop, open Account, then Security and data, and set a password. Sign in again with it, then save.")
         : code && code in stockRefusals ? stockRefusals[code][locale]
-        : (locale === "vi" ? "Không xác nhận được thay đổi. Dữ liệu đang được tải lại." : "Could not confirm the change. Refreshing data."));
+        : unconfirmed ?? (locale === "vi" ? "Không xác nhận được thay đổi. Dữ liệu đang được tải lại." : "Could not confirm the change. Refreshing data."));
     } finally {
       setVersion((value) => value + 1);
       setBusy(false);
@@ -58,51 +61,157 @@ const stockRefusals: Record<string, { vi: string; en: string }> = {
   invalid_stock_delta: { vi: "Chưa lưu: nhập hàng cần số lớn hơn 0. Muốn bớt hàng, hãy chọn “Điều chỉnh” và nhập số âm.", en: "Not saved: receiving goods needs a number above 0. To take goods away, choose “Adjust” and enter a negative number." },
 };
 
+function StockEditor({ locale, row, busy, readFailed, error, save }: {
+  locale: Locale; row?: Stock; busy: boolean; readFailed: boolean; error: string; save: (fields: FormData) => void;
+}) {
+  const vi = locale === "vi";
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || readFailed) return;
+    const form = event.currentTarget;
+    const messages = {
+      sku: vi ? "Nhập mã SKU" : "Enter a SKU",
+      lot: vi ? "Nhập số lô" : "Enter a lot number",
+      delta: row
+        ? (vi ? "Nhập số nguyên từ −2.147.483.647 đến 2.147.483.647" : "Enter a whole number from −2,147,483,647 to 2,147,483,647")
+        : (vi ? "Nhập số lượng từ 1 trở lên" : "Enter a quantity of at least 1"),
+      reason: vi ? "Nhập lý do" : "Enter a reason",
+    };
+    const invalid = Array.from(form.querySelectorAll("input")).filter((field) => !field.validity.valid || !field.value.trim());
+    setErrors(Object.fromEntries(invalid.map((field) => [field.name, messages[field.name as keyof typeof messages]])));
+    if (invalid.length) {
+      invalid[0].focus();
+      return;
+    }
+    save(new FormData(form));
+  }
+
+  return <form className="stock-editor" noValidate onSubmit={submit} onChange={(event) => {
+    if (event.target instanceof HTMLInputElement && errors[event.target.name]) {
+      setErrors({ ...errors, [event.target.name]: "" });
+    }
+  }}>
+    {row ? <label>{vi ? "Thao tác" : "Action"}<NativeSelect name="action">
+      <option value="receive">{vi ? "Nhập hàng" : "Receive"}</option><option value="adjust">{vi ? "Điều chỉnh" : "Adjust"}</option>
+    </NativeSelect></label> : <>
+      <div className="stock-field"><Label htmlFor="stock-sku">SKU</Label><Input id="stock-sku" name="sku" required maxLength={200} error={errors.sku} /></div>
+      <div className="stock-field"><Label htmlFor="stock-lot">{vi ? "Lô hàng" : "Lot"}</Label><Input id="stock-lot" name="lot" required maxLength={100} error={errors.lot} /></div>
+    </>}
+    <div className="stock-field"><Label htmlFor="stock-delta">{vi ? "Thay đổi số lượng" : "Quantity change"}</Label>
+      <Input id="stock-delta" type="number" name="delta" required min={row ? -2147483647 : 1} max={2147483647} error={errors.delta} /></div>
+    <div className="stock-field">
+      <Label htmlFor="stock-reason">{vi ? "Lý do" : "Reason"}</Label>
+      <Input id="stock-reason" name="reason" required maxLength={1000} aria-describedby="stock-reason-hint" error={errors.reason} />
+      <NoNamesHint id="stock-reason-hint" locale={locale} />
+    </div>
+    <WaitButton type="submit" busy={busy} disabled={readFailed}>{vi ? "Ghi nhận" : "Record"}</WaitButton>
+    {busy && <p role="status">{vi ? "Đang ghi nhận…" : "Recording…"}</p>}
+    {error && !busy && <p role="alert" ref={show}>{error}</p>}
+  </form>;
+}
+
 export function StaffStock({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
-  const stores = useAdminData<Store[]>("/admin/desk-stores");
+  const [storeRetry, setStoreRetry] = useState(0);
+  const stores = useAdminData<Store[]>(storeRetry ? `/admin/desk-stores?v=${storeRetry}` : "/admin/desk-stores");
   const [params] = useSearchParams();
   const [selected, setSelected] = useState(Number(params.get("store")) || 0);
   const store = selected || stores.data?.[0]?.id;
-  const [sku, setSku] = useState("");
-  const [skuInput, setSkuInput] = useState("");
-  const skuField = useRef<HTMLInputElement>(null);
+  const [panel, setPanel] = useState<{ sku: string } | "new" | null>(null);
+  const [lot, setLot] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
+  const [lotRetry, setLotRetry] = useState(0);
+  const [lastRead, setLastRead] = useState<{ path: string; lots: Stock[] }>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  const moveFocus = useRef(false);
   const mutation = useMutation(locale);
   const path = `/admin/stock/${store}`;
-  const { data, error, refreshing } = useAdminData<Stock[]>(store ? `${path}?${new URLSearchParams({ locale, sku, offset: String(offset), v: String(mutation.version) })}` : null);
+  const sku = panel && panel !== "new" ? panel.sku : undefined;
+  const lotPath = store && sku ? `${path}?${new URLSearchParams({ locale, sku, offset: String(offset) })}` : null;
+  const { data, error, refreshing } = useAdminData<Stock[]>(lotPath ? `${lotPath}&v=${mutation.version + lotRetry}` : null);
+  const displayedLots = data ?? (lastRead?.path === lotPath ? lastRead.lots : undefined);
 
-  function form(place: string | number, row?: Stock) {
-    return <form className="staff-actions" onSubmit={(event) => {
-      event.preventDefault();
-      const fields = new FormData(event.currentTarget);
-      void mutation.save(path, "POST", { ...Object.fromEntries(fields), sku: row?.sku ?? fields.get("sku"), lot: row?.lot ?? fields.get("lot"), action: fields.get("action") ?? "receive", delta: Number(fields.get("delta")), revision: row?.revision ?? 0 });
-    }}>
-      {row ? <label>{vi ? "Thao tác" : "Action"}<select name="action"><option value="receive">{vi ? "Nhập hàng" : "Receive"}</option><option value="adjust">{vi ? "Điều chỉnh" : "Adjust"}</option></select></label> : <>
-        <label>SKU<input name="sku" required maxLength={200} /></label><label>{vi ? "Lô hàng" : "Lot"}<input name="lot" required maxLength={100} /></label>
-      </>}
-      <label>{vi ? "Thay đổi số lượng" : "Quantity change"}<input type="number" name="delta" required min={row ? -2147483647 : 1} max={2147483647} /></label>
-      <label>{vi ? "Lý do" : "Reason"}<input name="reason" required maxLength={1000} aria-describedby={`${place}-reason-hint`} /></label>
-      <NoNamesHint id={`${place}-reason-hint`} locale={locale} />
-      <WaitButton type="submit" busy={mutation.busy || refreshing} error={mutation.error} place={row ? `${row.sku}:${row.lot}` : "new"}>{vi ? "Ghi nhận" : "Record"}</WaitButton>
-    </form>;
+  useEffect(() => {
+    if (lotPath && data) setLastRead({ path: lotPath, lots: data });
+  }, [lotPath, data]);
+
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    if (panel) heading.current?.focus();
+    else returnTo.current?.focus();
+  }, [panel]);
+
+  function open(next: typeof panel, trigger?: HTMLElement) {
+    if (mutation.busy) return;
+    if (trigger) returnTo.current = trigger;
+    moveFocus.current = true;
+    setPanel(next);
+    if (next && next !== "new") setLotRetry((value) => value + 1);
+    setLastRead(undefined);
+    setLot(null);
+    setOffset(0);
+    mutation.forget();
   }
 
-  return <><h1>{vi ? "Kho hàng" : "Inventory"}</h1>
-    {!store || !stores.data ? <LoadStatus locale={locale} error={stores.error} /> : <div className="staff-panels">
-      <div className="staff-actions"><StoreSelect stores={stores.data} value={store} setValue={(id) => { setSelected(id); setOffset(0); mutation.forget(); }} locale={locale} />
-      </div>
-      <StaffStockBalances key={store} locale={locale} store={store} version={mutation.version} quiet={!data && !error} showLots={(value) => { setSkuInput(value); setSku(value); setOffset(0); skuField.current?.focus(); }} />
-      <form className="staff-actions" onSubmit={(event) => { event.preventDefault(); setSku(skuInput.trim()); setOffset(0); }}>
-        <label>{vi ? "Lọc lô theo SKU" : "Filter lots by SKU"}<input ref={skuField} value={skuInput} onChange={(event) => setSkuInput(event.target.value)} maxLength={200} /></label><Button type="submit">{vi ? "Lọc" : "Filter"}</Button>
-      </form>
-      <section className="admin-panel" key={`${store}:${mutation.saves}`}><h2>{vi ? "Nhập lô mới" : "Receive a new lot"}</h2>{form("new")}</section>
-      {!data ? <LoadStatus locale={locale} error={error} /> : !data.length ? <Nothing next={vi ? "Nhập lô mới ở trên hoặc đổi bộ lọc SKU." : "Receive a lot above, or change the SKU filter."}>{vi ? "Không tìm thấy lô hàng." : "No lots found."}</Nothing> : data.map((row, at) => <section className="admin-panel" key={`${store}:${row.sku}:${row.lot}:${row.revision}`}>
-        <h2>{row.sku} · {row.lot === "unverified" ? (vi ? "Không có số lô" : "No lot number") : row.lot}</h2>{goodsText(row, locale) && <p>{goodsText(row, locale)}</p>}<p>{vi ? "Trong kho" : "On hand"}: {row.on_hand} · {vi ? "Đang giữ" : "Held"}: {row.held}</p>{form(at, row)}
-      </section>)}
-      <PageButtons locale={locale} offset={offset} go={setOffset} size={50} more={data?.length === 50} />
-    </div>}
-  </>;
+  function editor(row?: Stock) {
+    const key = JSON.stringify([store, row?.sku, row?.lot, mutation.saves]);
+    return <StockEditor key={key} locale={locale} row={row} busy={mutation.busy || !!refreshing} readFailed={!!row && error} error={mutation.error} save={(fields) => {
+      void mutation.save(path, "POST", {
+        sku: row?.sku ?? fields.get("sku"), lot: row?.lot ?? fields.get("lot"),
+        action: fields.get("action") ?? "receive", delta: Number(fields.get("delta")),
+        revision: row?.revision ?? 0, reason: fields.get("reason"),
+      }, vi ? "Chưa xác nhận được thay đổi. Kiểm tra lại lô hàng." : "Change unconfirmed. Check the lot.");
+    }} />;
+  }
+
+  const receiveLabel = vi ? "Nhập lô mới" : "Receive new lot";
+  const retryLabel = vi ? "Thử lại" : "Retry";
+  const action = store && <Button variant="outline" aria-expanded={panel === "new"} disabled={mutation.busy}
+    onClick={(event) => panel === "new" ? open(null) : open("new", event.currentTarget)}>{receiveLabel}</Button>;
+
+  return <div className="staff-stock">
+    <PageHeader title={vi ? "Kho hàng" : "Inventory"} action={action} />
+    {stores.error ? <ErrorState title={vi ? "Không tải được cửa hàng" : "Could not load stores"} action={
+      <Button variant="outline" onClick={() => setStoreRetry((value) => value + 1)}>{retryLabel}</Button>
+    } /> : !stores.data ? <LoadStatus locale={locale} /> : !store ? <Nothing>{vi ? "Không có cửa hàng" : "No stores"}</Nothing> :
+      <StaffStockBalances key={store} locale={locale} store={store} version={mutation.version}
+        busy={mutation.busy} activeSku={sku} panelOpen={!!panel}
+        showLots={(value, trigger) => open({ sku: value }, trigger)}
+        storeSelect={<StoreSelect stores={stores.data} value={store} setValue={(id) => {
+          setSelected(id); setPanel(null); setLastRead(undefined); setLot(null); setOffset(0); mutation.forget();
+        }} locale={locale} />}>
+        {panel && <section className="stock-detail" aria-labelledby="stock-detail-title">
+          <div className="stock-detail-header">
+            <Button variant="ghost" disabled={mutation.busy} onClick={() => open(null)}>{vi ? "Về danh sách" : "Back to inventory"}</Button>
+            <h2 id="stock-detail-title" ref={heading} tabIndex={-1}>{sku ?? receiveLabel}</h2>
+            {displayedLots?.[0] && goodsText(displayedLots[0], locale) && <p>{goodsText(displayedLots[0], locale)}</p>}
+          </div>
+          {error && <ErrorState title={vi ? "Không tải được lô hàng" : "Could not load lots"} action={
+            <Button variant="outline" onClick={() => setLotRetry((value) => value + 1)}>{retryLabel}</Button>
+          } />}
+          {panel === "new" ? editor() : !displayedLots ? !error && <>
+            <p role="status">{vi ? "Đang tải lô hàng…" : "Loading lots…"}</p><Rows count={3} />
+          </> : !displayedLots.length ? !error && <Nothing>{vi ? "Chưa có lô cho mã này" : "No lots for this SKU"}</Nothing> : <>
+            <div className="stock-lots">{displayedLots.map((row) => <details key={row.lot} open={lot === row.lot}>
+              <summary onClick={(event) => {
+                event.preventDefault();
+                if (!mutation.busy) { setLot(lot === row.lot ? null : row.lot); mutation.forget(); }
+              }}>
+                <span><strong>{row.lot === "unverified" ? (vi ? "Không có số lô" : "No lot number") : row.lot}</strong>
+                  <span>{vi ? "Trong kho" : "On hand"}: {row.on_hand} · {vi ? "Đang giữ" : "Held"}: {row.held}</span></span>
+              </summary>
+              {lot === row.lot && editor(row)}
+            </details>)}</div>
+            {!error && (offset > 0 || displayedLots.length === 50) && <PageButtons locale={locale} offset={offset} size={50} more={!mutation.busy && displayedLots.length === 50} go={(next) => {
+              if (!mutation.busy) { setOffset(next); setLastRead(undefined); setLot(null); mutation.forget(); }
+            }} />}
+          </>}
+        </section>}
+      </StaffStockBalances>}
+  </div>;
 }
 
 const roles = { customer: ["Khách hàng", "Customer"], staff: ["Nhân viên", "Staff"], admin: ["Quản trị viên", "Admin"] };
@@ -224,7 +333,9 @@ const minuteLabel = (minute: number) => `${String(Math.floor(minute / 60)).padSt
 
 export function StaffCalendar({ locale, role, mode }: { locale: Locale; role: string; mode: "pickup" | "workshop" }) {
   const vi = locale === "vi";
-  const stores = useAdminData<Store[]>("/admin/desk-stores");
+  const [storesRetry, setStoresRetry] = useState(0);
+  const [pickupRetry, setPickupRetry] = useState(0);
+  const stores = useAdminData<Store[]>(mode === "pickup" ? `/admin/desk-stores?v=${storesRetry}` : "/admin/desk-stores");
   const { pathname, search } = useLocation();
   const [params, setParams] = useSearchParams();
   const selected = Number(params.get("store")) || 0;
@@ -233,7 +344,7 @@ export function StaffCalendar({ locale, role, mode }: { locale: Locale; role: st
   const store = selected || stores.data?.[0]?.id;
   const mutation = useMutation(locale);
   const path = store && day ? `/admin/${mode}-calendar/${store}/${day}?v=${mutation.version}` : null;
-  const pickup = useAdminData<Slot[]>(mode === "pickup" ? path : null);
+  const pickup = useAdminData<Slot[]>(mode === "pickup" && path ? `/admin/pickup-calendar/${store}/${day}?v=${mutation.version + pickupRetry}` : null);
   const workshop = useAdminData<Workshop>(mode === "workshop" ? path : null);
   const busy = mutation.busy || pickup.refreshing || workshop.refreshing;
 
@@ -250,18 +361,49 @@ export function StaffCalendar({ locale, role, mode }: { locale: Locale; role: st
     </form>;
   }
 
-  return <><h1>{mode === "pickup" ? (vi ? "Lịch nhận hàng" : "Pickup calendar") : (vi ? "Lịch xưởng" : "Workshop calendar")}</h1>
+  if (mode === "pickup") {
+    const instant = new Date(`${day}T00:00:00+07:00`);
+    const readableDay = !Number.isNaN(instant.getTime()) && new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "Asia/Ho_Chi_Minh" }).format(instant);
+    return <div className="staff-panels pickup-agenda">
+      <PageHeader title={vi ? "Lịch nhận hàng" : "Pickup calendar"} />
+      {!stores.data ? stores.error && !stores.refreshing
+        ? <ErrorState title={vi ? "Không tải được cửa hàng" : "Could not load stores"} action={<Button variant="outline" onClick={() => setStoresRetry((value) => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />
+        : <><p role="status">{vi ? "Đang tải cửa hàng…" : "Loading stores…"}</p><Rows count={2} /></>
+        : !store ? <Nothing>{vi ? "Không có cửa hàng." : "No stores available."}</Nothing> : <>
+          <div className="staff-actions">
+            <StoreSelect stores={stores.data} locale={locale} value={store} setValue={(id) => { setParams({ store: String(id), day }, { replace: true }); mutation.forget(); }} />
+            <label>{vi ? "Chọn ngày" : "Choose date"}<input value={day} type="date" onChange={(event) => { setParams({ store: String(store), day: event.target.value }, { replace: true }); mutation.forget(); }} /></label>
+          </div>
+          {readableDay && <h2><time dateTime={day}>{readableDay}</time></h2>}
+          {day && (!pickup.data ? pickup.error && !pickup.refreshing
+            ? <ErrorState title={vi ? "Không tải được khung giờ" : "Could not load slots"} action={<Button variant="outline" onClick={() => setPickupRetry((value) => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />
+            : <><p role="status">{vi ? "Đang tải khung giờ…" : "Loading slots…"}</p><Rows count={3} /></> : <>
+            {role === "admin" && <section className="admin-panel" key={`${store}:${day}:${mutation.saves}`}><h2>{vi ? "Khung giờ mới" : "New pickup slot"}</h2>{slotEditor()}</section>}
+            {!pickup.data.length && <Nothing next={vi ? "Chọn ngày khác." : "Choose another day."}>{vi ? "Không có khung giờ." : "No pickup slots."}</Nothing>}
+            {!!pickup.data.length && <div className="record-list">
+              <div className="pickup-agenda-head" aria-hidden="true">
+                <span>{vi ? "Khung giờ" : "Time"}</span><span>{vi ? "Sức chứa" : "Capacity"}</span><span>{vi ? "Trạng thái" : "Status"}</span><span>{vi ? "Lịch nhận" : "Appointments"}</span>
+              </div>
+              {pickup.data.map((row) => <section className="pickup-agenda-row" key={`${row.id}:${row.revision}`}>
+                <h3>{timeLabel(row.starts_at, locale)}–{timeLabel(row.ends_at, locale)}</h3>
+                <p><span className="pickup-agenda-label">{vi ? "Sức chứa" : "Capacity"} </span>{row.capacity}</p>
+                <p>{row.closed ? (vi ? "Đã đóng" : "Closed") : (vi ? "Đang mở" : "Open")}</p>
+                {row.appointments.length ? <ul className="staff-list">{row.appointments.map((item) => <li key={item.order_id}>
+                  <Link to={`/admin/orders/${item.order_id}`} state={back}>{item.customer_name?.trim() || orderCode(item.order_id)}</Link> · {statusLabel(item.state, locale)}
+                  {item.customer_name?.trim() && <> · <span className="staff-id">{orderCode(item.order_id)}</span></>}
+                </li>)}</ul> : <p>{vi ? "Chưa có lịch nhận" : "No appointments"}</p>}
+                {role === "admin" && slotEditor(row)}
+              </section>)}
+            </div>}
+          </>)}
+        </>}
+    </div>;
+  }
+
+  return <><h1>{vi ? "Lịch xưởng" : "Workshop calendar"}</h1>
     {store && stores.data ? <div className="staff-panels">
       <div className="staff-actions"><StoreSelect stores={stores.data} locale={locale} value={store} setValue={(id) => { setParams({ store: String(id), day }, { replace: true }); mutation.forget(); }} /><label>{vi ? "Ngày (giờ Việt Nam)" : "Date (Vietnam time)"}<input value={day} type="date" onChange={(event) => { setParams({ store: String(store), day: event.target.value }, { replace: true }); mutation.forget(); }} /></label></div>
-      {day && (mode === "pickup" ? !pickup.data ? <LoadStatus locale={locale} error={pickup.error} /> : <>
-        {role === "admin" && <section className="admin-panel" key={`${store}:${day}:${mutation.saves}`}><h2>{vi ? "Khung giờ mới" : "New pickup slot"}</h2>{slotEditor()}</section>}
-        {!pickup.data.length && <Nothing next={role === "admin" ? vi ? "Thêm khung giờ ở trên hoặc chọn ngày khác." : "Add a slot above, or choose another day." : vi ? "Chọn ngày khác." : "Choose another day."}>{vi ? "Không có khung giờ." : "No pickup slots."}</Nothing>}
-        {pickup.data.map((row) => <section className="admin-panel" key={`${row.id}:${row.revision}`}><h2>{timeLabel(row.starts_at, locale)}–{timeLabel(row.ends_at, locale)}</h2>
-          <p>{vi ? "Sức chứa" : "Capacity"}: {row.capacity}{row.closed && (vi ? " · Đã đóng" : " · Closed")}</p>
-          <ul className="staff-list">{row.appointments.map((item) => <li key={item.order_id}><Link to={`/admin/orders/${item.order_id}`} state={back}>{item.customer_name?.trim() || orderCode(item.order_id)}</Link> · {statusLabel(item.state, locale)}</li>)}</ul>
-          {role === "admin" && slotEditor(row)}
-        </section>)}
-      </> : !workshop.data ? <LoadStatus locale={locale} error={workshop.error} /> : <>
+      {day && (!workshop.data ? <LoadStatus locale={locale} error={workshop.error} /> : <>
         {role === "admin" && <section className="admin-panel" key={`${store}:${day}:${workshop.data.revision}`}><h2>{vi ? "Giờ làm việc" : "Workshop hours"}</h2><form className="staff-actions" onSubmit={(event) => {
           event.preventDefault();
           const raw = String(new FormData(event.currentTarget).get("intervals")).trim();

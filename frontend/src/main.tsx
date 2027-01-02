@@ -1,6 +1,6 @@
 import { startTransition, StrictMode, useCallback, useEffect, useLayoutEffect, useOptimistic, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate, useNavigationType, useParams, useSearchParams } from "react-router";
 
 import { getBike, getBikeCategories, getBikes } from "./api";
 import type { ProductCard, Currency, Locale } from "./api";
@@ -39,6 +39,7 @@ import "./workshop.css";
 import "./tokens.css";
 import "virtual:theme.css";
 import "./motion.css";
+import "./missing.css";
 
 const ProductWarranty = extraPart(async () => (await import("./warranty")).ProductWarranty);
 const Ownership = extraPart(async () => (await import("./ownership")).Ownership);
@@ -131,8 +132,19 @@ function Catalogue({ locale, currency }: Display) {
 
 const transitionName = (slug: string) => "bike-" + encodeURIComponent(slug).replace(/%/g, "_");
 
-function Missing({ locale, children }: { locale: Locale; children: string }) {
+function Missing({ locale, children, unknown }: { locale: Locale; children: string; unknown?: boolean }) {
   usePageTitle(children);
+  const navigate = useNavigate();
+  const vi = locale === "vi";
+  const canGoBack = typeof window.history.state?.idx === "number" && window.history.state.idx > 0;
+  if (unknown) return <section className="shop-missing">
+    <PageHeader title={children} description={vi ? "Kiểm tra lại đường dẫn." : "Check the address."} />
+    <div className="shop-missing-actions">
+      {canGoBack ? <Button onClick={() => navigate(-1)}>{vi ? "Quay lại" : "Go back"}</Button>
+        : <Button render={<Link to="/" />}>{vi ? "Về trang chủ" : "Go home"}</Button>}
+      <Link to="/bikes">{messages[locale].all}</Link>
+    </div>
+  </section>;
   return <PageHeader title={children} action={<Button render={<Link to="/bikes" />}>{messages[locale].all}</Button>} />;
 }
 
@@ -306,7 +318,7 @@ function App() {
           <Route path="/rides" element={<Rides locale={locale} />} />
           <Route path="/me/bikes" element={<Bikes locale={locale} />} />
           <Route path="/orders/:orderId/handover" element={<Bikes locale={locale} />} />
-          <Route path="*" element={<Missing locale={locale}>{copy.unknown}</Missing>} />
+          <Route path="*" element={<Missing locale={locale} unknown>{copy.unknown}</Missing>} />
         </Routes></PageBoundary>
       </main>
       {!embeddedSupport && <SiteFooter locale={locale} />}

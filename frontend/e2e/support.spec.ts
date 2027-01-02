@@ -1,5 +1,117 @@
 import { expect, test } from "@playwright/test";
 
+for (const locale of ["vi", "en"] as const) {
+  test(`staff inbox opens a chat before claiming and keeps a refused reply (${locale})`, async ({ page, baseURL }, info) => {
+    const vi = locale === "vi";
+    const phone = info.project.name === "phone";
+    await page.addInitScript(value => localStorage.setItem("tori-locale", value), locale);
+    await page.emulateMedia({ colorScheme: vi ? "light" : "dark", reducedMotion: "reduce" });
+    await page.route("**/*", route => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
+    await page.route("**/api/**", route => route.fulfill({ status: 404 }));
+    await page.route("**/api/me", route => route.fulfill({ json: { role: "staff", email: "staff@example.test" } }));
+    const first = {
+      id: "abc123000", created_at: "2026-12-17T03:12:00Z", customer_name: "Nguyễn An", position: 1,
+      assigned: false, closed: false, preview: "Kiểm tra xe đạp", order_id: "2bc012342", newest_order: true,
+    };
+    const second = { id: "def987000", created_at: "2026-12-17T03:18:00Z", position: 2, assigned: false, closed: false };
+    let claimRefused = true;
+    let sendRefused = true;
+    let reads = 0;
+    let claims = 0;
+    const attempts: { body: string; client_id: string }[] = [];
+    await page.route("**/api/support/**", route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/threads")) return route.fulfill({ json: { role: "staff", threads: [first, second], open: false, next_open: null } });
+      if (path.endsWith("/claim")) {
+        claims++;
+        if (claimRefused) return route.fulfill({ status: 409, json: {} });
+        first.assigned = true;
+        return route.fulfill({ json: first });
+      }
+      if (path.endsWith("/messages") && request.method() === "GET") {
+        reads++;
+        return route.fulfill({ json: { messages: [{ seq: 1, staff: false, body: "Nội dung đầy đủ", sent_at: first.created_at }] } });
+      }
+      if (path.endsWith("/messages")) {
+        attempts.push(request.postDataJSON());
+        return route.fulfill({ status: sendRefused ? 503 : 200, json: first });
+      }
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto("/admin/support");
+    const queue = page.getByRole("heading", { name: vi ? "Hàng chờ" : "Queue", exact: true });
+    const rows = page.getByRole("button", { name: vi ? /^Mở trò chuyện/ : /^Open chat/ });
+    const open = rows.first();
+    await expect(queue).toBeVisible();
+    await expect(rows).toHaveCount(2);
+    await expect(open).toContainText(first.customer_name);
+    await expect(rows.last()).toContainText("def987");
+    const idle = page.getByText(vi ? "Chọn một cuộc trò chuyện" : "Select a conversation");
+    if (phone) await expect(idle).toBeHidden();
+    else await expect(idle).toBeVisible();
+    await open.press("Enter");
+    const title = page.getByRole("heading", { name: first.customer_name });
+    await expect(title).toBeFocused();
+    if (phone) await expect(queue).toBeHidden();
+    else await expect(queue).toBeVisible();
+    expect(claims).toBe(0);
+    expect(reads).toBe(0);
+    await expect(page.getByText(first.preview)).toBeVisible();
+    await expect(page.getByRole("link", { name: vi ? /Đơn mới nhất tại cửa hàng của bạn/ : /Latest order at your store/ })).toHaveAttribute("href", "/admin/orders/" + first.order_id);
+    const claim = page.getByRole("button", { name: vi ? "Tiếp nhận" : "Claim chat" });
+    const message = page.getByRole("textbox", { name: vi ? "Tin nhắn" : "Message" });
+    await page.getByRole("button", { name: vi ? "Về hàng chờ" : "Back to queue" }).press("Enter");
+    await expect(open).toBeFocused();
+    await open.press("Enter");
+    await claim.press("Enter");
+    await expect(page.getByText(vi ? /Không thể hoàn tất/ : /Could not complete the request/)).toBeVisible();
+    await expect(message).toHaveCount(0);
+    expect(reads).toBe(0);
+    claimRefused = false;
+    await claim.press("Enter");
+    await expect(message).toBeFocused();
+    await expect(page.getByRole("log")).toContainText("Nội dung đầy đủ");
+    await message.fill("Mai ghé cửa hàng nhé.");
+    const send = page.getByRole("button", { name: vi ? "Gửi" : "Send", exact: true });
+    await send.press("Enter");
+    await expect(page.getByText(vi ? "Chưa gửi được tin nhắn" : "Message not sent")).toBeVisible();
+    await expect(message).toHaveValue("Mai ghé cửa hàng nhé.");
+    sendRefused = false;
+    await send.press("Enter");
+    await expect(message).toHaveValue("");
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toEqual(attempts[0]);
+  });
+
+  test(`staff inbox retries a failed read and clears refused content (${locale})`, async ({ page, baseURL }) => {
+    const vi = locale === "vi";
+    await page.addInitScript(value => localStorage.setItem("tori-locale", value), locale);
+    await page.route("**/*", route => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
+    await page.route("**/api/**", route => route.fulfill({ status: 404 }));
+    await page.route("**/api/me", route => route.fulfill({ json: { role: "staff", email: "staff@example.test" } }));
+    let status = 503;
+    const inbox = { role: "staff", open: true, next_open: null, threads: [] as object[] };
+    await page.route("**/api/support/threads", route => route.fulfill({ status, json: inbox }));
+    await page.goto("/admin/support");
+    const offline = page.getByText(vi ? "Mất kết nối. Đang kết nối lại…" : "Connection lost. Reconnecting…");
+    const empty = page.getByText(vi ? "Không có yêu cầu đang chờ" : "No requests waiting", { exact: true });
+    await expect(offline).toBeVisible();
+    await expect(empty).toHaveCount(0);
+    status = 200;
+    await page.getByRole("button", { name: vi ? "Thử lại" : "Retry" }).press("Enter");
+    await expect(empty).toBeVisible();
+    await expect(offline).toHaveCount(0);
+    inbox.threads = [{ id: "cec123", assigned: false, closed: false, position: 1, created_at: "2026-12-17T03:12:00Z", customer_name: "Scoped customer" }];
+    const row = page.getByRole("button", { name: /Scoped customer/ });
+    await expect(row).toBeVisible();
+    status = 403;
+    await expect(row).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: vi ? "Tin nhắn" : "Message" })).toHaveCount(0);
+    await expect(page.getByText("Scoped customer")).toHaveCount(0);
+  });
+}
+
 test("Android WebView support omits shop chrome and still requires sign-in", async ({ browser, page }) => {
   const android = "Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/133.0.0.0 Mobile Safari/537.36";
   const embedded = await browser.newContext({ userAgent: android, viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "reduce" });

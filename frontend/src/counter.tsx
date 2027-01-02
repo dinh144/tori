@@ -139,15 +139,21 @@ function TillCount({ locale, store, shift, setTill, reload }: { locale: Locale; 
 
 function PastShifts({ locale, shifts }: { locale: Locale; shifts: Shift[] }) {
   const vi = locale === "vi";
-  const heading = useRef<HTMLHeadingElement>(null);
+  const heading = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
   const newest = shifts[0]?.id;
   const seen = useRef(newest);
   // The form that closed the shift is gone, so the reader goes on at its result.
-  useEffect(() => { if (seen.current !== newest) heading.current?.focus(); seen.current = newest; }, [newest]);
+  useEffect(() => {
+    if (seen.current === newest) return;
+    seen.current = newest;
+    setOpen(true);
+    requestAnimationFrame(() => heading.current?.focus());
+  }, [newest]);
   if (!shifts.length) return null;
   const amount = (value: number | null | undefined) => value == null ? "—" : formatPrice(value, locale, "VND");
-  return <section className="admin-panel" aria-labelledby="till-past">
-    <h2 id="till-past" ref={heading} tabIndex={-1}>{vi ? "Ca đã đóng" : "Closed shifts"}</h2>
+  return <details className="admin-panel" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary ref={heading}>{vi ? "Ca đã đóng" : "Closed shifts"}</summary>
     <ul className="counter-shifts">{shifts.map((row) => <li key={row.id}>
       <p><strong>{time(row.opened_at, locale)} – {row.closed_at && time(row.closed_at, locale)}</strong><br />{vi ? "mở" : "opened by"} {row.opened_by} · {vi ? "đóng" : "closed by"} {row.closed_by}</p>
       <dl>{([
@@ -158,7 +164,7 @@ function PastShifts({ locale, shifts }: { locale: Locale; shifts: Shift[] }) {
       ] as [string, number | null | undefined][]).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{amount(value)}</dd></div>)}</dl>
       {row.note && <p>{row.note}</p>}
     </li>)}</ul>
-  </section>;
+  </details>;
 }
 
 function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale; store: number; place: string; admin: boolean; reload: () => void; desktop: boolean }) {
@@ -330,11 +336,9 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
           {now?.problem && <p role="alert">{now.problem}</p>}
           {!!now?.discount_minor && <p>{vi ? "Giảm giá" : "Discount"} −{money(now.discount_minor)}</p>}
           {!cart.sent && <form id={paymentForm} onSubmit={(event) => { event.preventDefault(); if (canPay) setAsking(true); }}>
-            <div className="staff-actions counter-field">
-              <CashInput locale={locale} name="received" label={vi ? "Khách đưa (₫)" : "Cash received (₫)"} value={received} setValue={setReceived} />
-              <Button type="button" variant="outline" disabled={total === undefined} onClick={() => setReceived(groupDigits(String(total), locale))}>{vi ? "Đưa đủ" : "Exact cash"}</Button>
-            </div>
+            <CashInput locale={locale} name="received" label={vi ? "Khách đưa (₫)" : "Cash received (₫)"} value={received} setValue={setReceived} />
             <p className="counter-total" aria-live="polite">{change !== undefined && change < 0 ? vi ? "Còn thiếu" : "Still missing" : vi ? "Thối lại" : "Change"} <strong>{change === undefined ? "—" : money(Math.abs(change))}</strong></p>
+            <Button type="button" variant="outline" disabled={total === undefined} onClick={() => setReceived(groupDigits(String(total), locale))}>{vi ? "Đưa đủ" : "Exact cash"}</Button>
             <details>
               <summary>{vi ? "Liên hệ của khách (không bắt buộc)" : "Customer contact (optional)"}</summary>
               <p>{vi ? "Có email thì khách nhận được liên kết để xem đơn, trả hàng và bảo hành. Chỉ ghi khi khách đồng ý." : "With an email the customer gets a link to the order, returns and warranty. Write it only if the customer agrees."}</p>
