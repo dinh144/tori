@@ -35,6 +35,31 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
+test("installer sign-in fits both themes and viewport sizes with keyboard and reduced motion", async ({ page }) => {
+  await start(page, (path) => {
+    if (path === "/me") return reply(null, 401);
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const email = page.getByLabel("Email");
+  const password = page.getByLabel("Password");
+  const submit = page.getByRole("button", { name: "Sign in", exact: true });
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      const theme = page.getByRole("button", { name: colorScheme === "dark" ? "Light theme" : "Dark theme" });
+      await expect(theme).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Sign in to the counter" })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      await theme.focus();
+      for (const field of [email, password, submit]) {
+        await page.keyboard.press("Tab");
+        await expect(field).toBeFocused();
+      }
+    }
+  }
+});
+
 test("a delayed /me cannot overlap sign-out, and a refused login does not restore the desk", async ({ page }) => {
   const retry = Promise.withResolvers<ReturnType<typeof reply>>();
   const logout = Promise.withResolvers<ReturnType<typeof reply>>();

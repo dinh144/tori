@@ -2,7 +2,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "f_trade_in_photo_review"
-down_revision = "f_pre_owned_bikes"
+down_revision = "f_seed_box_notes"
 
 
 def photo_fk(*, ondelete: str | None) -> None:
