@@ -71,6 +71,7 @@ def test_only_failed_mail_is_listed_and_retry_is_audited(
         "attempts": max_mail_attempts,
         "can_retry": True,
         "maybe_sent": False,
+        "provider_skips": False,
         "time": row["time"],
     }
     assert abs(datetime.now(UTC) - datetime.fromisoformat(row["time"])) < timedelta(
@@ -179,3 +180,42 @@ def test_a_mail_that_cannot_be_sent_any_more_is_not_offered(
     body = {"key": key, "attempts": 1}
     assert client.post(f"{page}/retry", headers=headers, json=body).status_code == 409
     assert job_state(engine, key) == ("failed", 1)
+
+
+@pytest.mark.parametrize(
+    ("provider", "email", "purpose"),
+    [("1", "buyer@example.org", "reset"), ("", "new@tori.vn", "staff_invite")],
+)
+def test_a_mail_the_provider_would_skip_is_refused_with_its_reason(
+    queued_mail: tuple[Engine, str, str],
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    email: str,
+    purpose: str,
+) -> None:
+    engine, key, recipient = queued_mail
+    assert deliver_mail(engine, Mock(send=Mock(side_effect=MailRejected())))
+    with Session(engine) as db, db.begin():
+        proof_id = db.get_one(OutboxJob, key).payload["proof_id"]
+        proof = db.get_one(MailProof, proof_id)
+        proof.email, proof.purpose = email, purpose
+    staff_login(client, None)
+    body = {"key": key, "attempts": 1}
+    try:
+        monkeypatch.setenv("TORI_SMTP_CONFIGURED", provider)
+        [row] = [row for row in client.get(page).json()["rows"] if row["key"] == key]
+        assert (row["can_retry"], row["provider_skips"]) == (False, True)
+        refused = client.post(f"{page}/retry", headers=headers, json=body)
+        assert refused.status_code == 409
+        assert refused.json()["detail"]["code"] == "mail_provider_skips"
+        assert job_state(engine, key) == ("failed", 1)
+
+        # The other provider sends it.
+        monkeypatch.setenv("TORI_SMTP_CONFIGURED", "" if provider else "1")
+        [row] = [row for row in client.get(page).json()["rows"] if row["key"] == key]
+        assert (row["can_retry"], row["provider_skips"]) == (True, False)
+    finally:
+        # The fixture removes its proof by this address.
+        with Session(engine) as db, db.begin():
+            db.get_one(MailProof, proof_id).email = recipient

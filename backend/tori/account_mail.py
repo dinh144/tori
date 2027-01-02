@@ -1307,6 +1307,8 @@ def queue_ride_mails(db: Session, ride: GroupRide) -> None:
                 OutboxJob.kind == ride_mail_kind,
                 OutboxJob.payload["ride_id"].astext == str(ride.id),
                 OutboxJob.status == "pending",
+                # A superseded one only waits for a retry that sends nothing.
+                ~OutboxJob.payload.has_key("superseded"),
             )
             .with_for_update()
         )
@@ -2017,11 +2019,14 @@ def by_demo_customer() -> ColumnElement[bool]:
     )
 
 
+def provider_skips(email: str, purpose: str, *, smtp: bool) -> bool:
+    return suppressed_recipient(email) if smtp else purpose == "staff_invite"
+
+
 def check_recipient(email: str, purpose: str, adapter: MailAdapter | None) -> None:
-    if (
-        is_demo_activity(email)
-        or (isinstance(adapter, SmtpSender) and suppressed_recipient(email))
-        or (isinstance(adapter, MailtrapSandbox) and purpose == "staff_invite")
+    if is_demo_activity(email) or (
+        isinstance(adapter, (SmtpSender, MailtrapSandbox))
+        and provider_skips(email, purpose, smtp=isinstance(adapter, SmtpSender))
     ):
         raise MailSkipped
 

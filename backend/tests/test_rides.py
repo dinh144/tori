@@ -381,6 +381,33 @@ def test_a_change_that_failed_never_repeats_the_cancellation(
     assert mails(ride["id"]) == []
 
 
+def test_a_cancellation_is_sent_while_an_older_change_waits_to_be_retried(
+    admin: TestClient, stores: list[int]
+) -> None:
+    ride = create(admin, stores[0])
+    client, _ = rider()
+    join(client, ride["id"])
+    assert change(admin, ride, starts_at=soon(days=8)).status_code == 204
+    ride["revision"] += 1
+    with Session(database_engine()) as db, db.begin():
+        job = db.scalars(
+            select(OutboxJob).where(OutboxJob.payload["ride_id"].astext == ride["id"])
+        ).one()
+        key = job.operation_key
+        job.status, job.lease_generation = "leased", 1
+        job.lease_until = database_time(db) + timedelta(minutes=1)
+    assert change(admin, ride, starts_at=soon(days=9)).status_code == 204
+    ride["revision"] += 1
+    with Session(database_engine()) as db, db.begin():
+        job = db.get_one(OutboxJob, key)
+        job.status, job.lease_until = "pending", None
+        job.next_run_at = database_time(db) + timedelta(hours=1)
+    assert len(mails(ride["id"])) == 1
+    assert cancel(admin, ride).status_code == 204
+    [off] = mails(ride["id"])
+    assert "Group ride cancelled" in off.subject
+
+
 def test_a_signup_is_in_the_data_file_and_goes_with_the_account(
     admin: TestClient, stores: list[int]
 ) -> None:

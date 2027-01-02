@@ -13,7 +13,7 @@ for (const width of [390, 1440]) {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), en ? "en" : "vi");
       await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
-      const row = { key, kind: "confirm_order", attempts: 5, order_id: orderId, time: "2026-12-22T06:00:00Z", can_retry: true, maybe_sent: false };
+      const row = { key, kind: "confirm_order", attempts: 5, order_id: orderId, time: "2026-12-22T06:00:00Z", can_retry: true, maybe_sent: false, provider_skips: false };
       let retryCount = 0;
       await page.route((url) => url.pathname === apiPath, (route) => route.fulfill({ json: { rows: retryCount ? [] : [row], more: false } }));
       await page.route("**" + apiPath + "/retry", async (route) => {
@@ -45,7 +45,7 @@ for (const en of [true, false]) {
   test("mail that may have arrived is sent again only after a warning, " + (en ? "en" : "vi"), async ({ page }) => {
     await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), en ? "en" : "vi");
     await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
-    const row = { key, kind: "confirm_order", attempts: 1, order_id: null, time: "2026-12-22T06:00:00Z", can_retry: true, maybe_sent: true };
+    const row = { key, kind: "confirm_order", attempts: 1, order_id: null, time: "2026-12-22T06:00:00Z", can_retry: true, maybe_sent: true, provider_skips: false };
     await page.route((url) => url.pathname === apiPath, (route) => route.fulfill({ json: { rows: [row], more: false } }));
     const sent: unknown[] = [];
     await page.route("**" + apiPath + "/retry", async (route) => {
@@ -64,6 +64,15 @@ for (const en of [true, false]) {
     expect(sent).toEqual([{ key, attempts: 1, may_send_twice: true }]);
   });
 }
+
+test("mail the provider would skip shows why and has no retry", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  const row = { key, kind: "confirm_order", attempts: 1, order_id: null, time: "2026-12-22T06:00:00Z", can_retry: false, maybe_sent: false, provider_skips: true };
+  await page.route((url) => url.pathname === apiPath, (route) => route.fulfill({ json: { rows: [row], more: false } }));
+  await page.goto(pagePath);
+  await expect(page.getByText("dịch vụ thư đang dùng bỏ qua")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Xếp hàng gửi lại" })).toHaveCount(0);
+});
 
 test("staff cannot open failed mail or request its data", async ({ page }) => {
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
