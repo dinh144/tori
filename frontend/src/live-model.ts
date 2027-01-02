@@ -66,6 +66,11 @@ export const models: Record<string, string> = {
   "sram-xx-sl-eagle-transmission-chain": "0deg 70deg auto",
   "wahoo-rpm-cadence-sensor": "0deg 85deg auto",
   "giant-race-day-socks": "0deg 85deg auto",
+  "jett-alloy-rear-kickstand": "8deg 90deg 1.32m unsized",
+  "jett-rear-40mm-2-bolt-kickstand": "8deg 90deg 1.14m",
+  "jett-gear-cable": "0deg 90deg auto unsized",
+  "jett-road-brake-cable": "0deg 90deg auto unsized",
+  "muc-off-wet-weather-lube-50ml": "0deg 90deg 0.39m unsized",
 };
 
 export const modelPath = (name: string) => `/models/${name}.glb`;
