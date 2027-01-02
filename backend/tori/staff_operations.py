@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from tori.accents import fold, folded
 from tori.account_security import require_recent_sign_in
 from tori.admin_audit import audit_change, changed, product_names, store_names
+from tori.auth import clear_two_step_code_attempts
 from tori.availability import sellable_quantity, sellable_variant
 from tori.checkout import conflict
 from tori.db import Database
@@ -48,7 +49,7 @@ from tori.models import (
 from tori.models import Session as LoginSession
 from tori.order_access import account_deleted
 from tori.revenue import is_demo_sale
-from tori.two_step import end_challenges
+from tori.two_step import enabled_factor, end_challenges
 
 router = APIRouter(prefix="/admin")
 Reason = Annotated[
@@ -460,7 +461,7 @@ def change_role(
         if not row.active and (row.role == "customer" or data.role != "customer"):
             raise conflict("account_locked")
         if row.role == data.role and row.store_id == data.store_id:
-            return user_view(row)
+            return user_view(row, enabled_factor(db, row) is not None)
         require_staff_store(db, data.role, data.store_id)
         # Out of a lock it opens the account again, as an unlock does.
         if data.role != "customer" or not row.active:
@@ -504,7 +505,7 @@ def change_role(
             end_challenges(db, row.id)
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
         end_invites_of(db, row)
-        return user_view(row)
+        return user_view(row, enabled_factor(db, row) is not None)
 
 
 class LockEdit(BaseModel):
@@ -526,6 +527,7 @@ def reset_staff_two_step(user_id: UUID, request: Request, db: Database) -> Respo
             raise conflict("two_step_not_enabled")
         end_challenges(db, user.id)
         db.delete(factor)
+        clear_two_step_code_attempts(db, user.id)
         db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
         audit_change(
             db,
@@ -554,7 +556,7 @@ def lock_user(
         if row.role == "customer":
             raise conflict("not_staff")
         if row.active is not data.locked:
-            return user_view(row)
+            return user_view(row, enabled_factor(db, row) is not None)
         if not data.locked:
             require_may_grant(request, db, actor)
         # The same role before and after: the row holds the reason, and a deletion
@@ -584,7 +586,7 @@ def lock_user(
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
         if data.locked:
             end_invites_of(db, row)
-        return user_view(row)
+        return user_view(row, enabled_factor(db, row) is not None)
 
 
 class Revenue(BaseModel):

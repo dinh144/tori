@@ -95,7 +95,7 @@ interface ToriApi {
     suspend fun signIn(@Body credentials: Credentials): SignInResult
 
     @POST("api/auth/two-step")
-    suspend fun verifyTwoStep(@Body code: SignInCode): Profile
+    suspend fun verifyTwoStep(@Body code: SignInCode): TwoStepProfile
 
     @POST("api/logout")
     suspend fun signOut()
@@ -298,6 +298,13 @@ data class SignInResult(
 
 @Serializable
 data class Profile(val email: String, val role: String)
+
+@Serializable
+data class TwoStepProfile(
+    val email: String,
+    val role: String,
+    @SerialName("recovery_codes_left") val recoveryCodesLeft: Int? = null,
+)
 
 @Serializable
 data class AccountOrder(

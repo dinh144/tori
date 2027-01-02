@@ -4,6 +4,7 @@
     <string name="two_step_code">Verification or recovery code</string>
     <string name="two_step_verify">Verify</string>
     <string name="two_step_back">Back to sign-in</string>
+    <string name="two_step_recovery_left">Recovery codes left: %1$d.</string>
     <string name="two_step_invalid">That code is invalid or has already been used. Try a new code.</string>
     <string name="two_step_expired">Your verification session expired. Sign in again.</string>
     <string name="app_name" translatable="false">Tori</string>

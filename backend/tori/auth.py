@@ -154,6 +154,10 @@ class Profile(BaseModel):
     role: str
 
 
+class TwoStepProfile(Profile):
+    recovery_codes_left: int | None = None
+
+
 class SignInResult(BaseModel):
     email: str | None = None
     role: str | None = None
@@ -271,23 +275,17 @@ def token_hash(token: str) -> bytes:
 def two_step_limit(
     db: Session,
     request: Request,
-    user_id: UUID | None,
-    action: Literal["code", "setup", "disable-password"],
-    *,
-    address: bool = True,
+    user_id: UUID,
+    action: Literal["setup", "disable-password"],
 ) -> None:
     now = datetime.now(UTC)
     window = now.replace(minute=now.minute // 30 * 30, second=0, microsecond=0)
     minute = now.replace(second=0, microsecond=0)
     retry = 0
-    if (
-        user_id is not None
-        and count_attempt(db, f"two-step:{action}:{user_id}", window) > 6
-    ):
+    if count_attempt(db, f"two-step:{action}:{user_id}", window) > 6:
         retry = 1800 - int((now - window).total_seconds())
     elif (
-        address
-        and count_attempt(
+        count_attempt(
             db, f"two-step:{action}:address:{client_address(request)}", minute
         )
         > 30
@@ -298,6 +296,54 @@ def two_step_limit(
         raise HTTPException(
             429, {"code": "two_step_limited"}, {"Retry-After": str(retry)}
         )
+
+
+def two_step_code_key(user_id: UUID) -> str:
+    return f"two-step:code:{user_id}"
+
+
+def clear_two_step_code_attempts(db: Session, user_id: UUID) -> None:
+    db.execute(
+        delete(LoginLimit).where(LoginLimit.client == two_step_code_key(user_id))
+    )
+
+
+def lock_two_step_address(db: Session, request: Request) -> str:
+    address_key = f"two-step:code:address:{client_address(request)}"
+    # Take this before any account or session locks on a code-checking route.
+    db.execute(select(func.pg_advisory_xact_lock(15028, func.hashtext(address_key))))
+    return address_key
+
+
+def check_two_step_code(
+    db: Session,
+    address_key: str,
+    user_id: UUID | None,
+    check: Callable[[], bool] | None = None,
+) -> bool:
+    now = datetime.now(UTC)
+    minute = now.replace(second=0, microsecond=0)
+    limits = [(address_key, minute, 30, 60)]
+    if user_id is not None:
+        window = minute.replace(minute=minute.minute // 30 * 30)
+        limits.insert(0, (two_step_code_key(user_id), window, 6, 1800))
+    for key, window, limit, seconds in limits:
+        attempts = db.scalar(
+            select(LoginLimit.attempts).where(
+                LoginLimit.client == key, LoginLimit.window_start == window
+            )
+        )
+        if (attempts or 0) >= limit:
+            retry = seconds - int((now - window).total_seconds())
+            raise HTTPException(
+                429, {"code": "two_step_limited"}, {"Retry-After": str(retry)}
+            )
+    if check is not None and check():
+        return True
+    for key, window, _, _ in limits:
+        count_attempt(db, key, window)
+    db.commit()
+    return False
 
 
 def two_step_challenge_hash(request: Request) -> bytes | None:
@@ -556,14 +602,18 @@ def login(
     return issue_session(db, req, res, user, proved=True)
 
 
-@router.post("/auth/two-step", dependencies=[Depends(require_origin)])
+@router.post(
+    "/auth/two-step",
+    dependencies=[Depends(require_origin)],
+    response_model_exclude_none=True,
+)
 def complete_two_step(
     data: TwoStepCode, req: Request, res: Response, db: Database
-) -> Profile:
-    two_step_limit(db, req, None, "code")
-    db.commit()
+) -> TwoStepProfile:
+    address_key = lock_two_step_address(db, req)
     digest = two_step_challenge_hash(req)
     if digest is None:
+        check_two_step_code(db, address_key, None)
         raise HTTPException(401, {"code": "two_step_expired"})
     user_id = db.scalar(
         select(TwoStepChallenge.user_id).where(
@@ -582,14 +632,25 @@ def complete_two_step(
         .with_for_update()
     )
     if user is None or factor is None or challenge is None:
+        check_two_step_code(db, address_key, None)
         raise HTTPException(401, {"code": "two_step_expired"})
-    two_step_limit(db, req, user.id, "code", address=False)
-    if not accept_code(two_step_cipher(), factor, data.code.get_secret_value()):
-        db.commit()
+    before = len(factor.recovery_hashes)
+    if not check_two_step_code(
+        db,
+        address_key,
+        user.id,
+        lambda: accept_code(two_step_cipher(), factor, data.code.get_secret_value()),
+    ):
         raise HTTPException(400, {"code": "two_step_invalid"})
+    remaining = len(factor.recovery_hashes)
     proved = challenge.password_proved
     db.delete(challenge)
-    return issue_session(db, req, res, user, proved=proved)
+    profile = issue_session(db, req, res, user, proved=proved)
+    return TwoStepProfile(
+        email=profile.email,
+        role=profile.role,
+        recovery_codes_left=remaining if remaining < before else None,
+    )
 
 
 def current_user(request: Request, response: Response, db: Database) -> User:

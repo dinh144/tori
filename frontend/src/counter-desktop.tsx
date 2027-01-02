@@ -9,7 +9,7 @@ import { Label } from "./components/ui/label";
 import { request, RequestError } from "./staff-request";
 import { LoadStatus } from "./staff-desk-controls";
 import { useTheme } from "./use-theme";
-import { TwoStepPrompt, type SignInResult } from "./two-step";
+import { pendingTwoStepSignOut, TwoStepPrompt, type SignInResult } from "./two-step";
 import "./staff-desk.css";
 import "./tokens.css";
 import "virtual:theme.css";
@@ -105,6 +105,7 @@ function DeskApp() {
       form.reset();
       setProblem(undefined);
       try {
+        await pendingTwoStepSignOut();
         const result = await request<SignInResult>("/auth/login", { method: "POST", body });
         if ("two_step_required" in result) setTwoStep(true);
         else setProfile(result);

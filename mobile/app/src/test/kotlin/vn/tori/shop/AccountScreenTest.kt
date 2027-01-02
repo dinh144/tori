@@ -100,6 +100,12 @@ class AccountScreenTest {
     }
 
     @Test
+    fun `a staff member sees when the last recovery code was used`() {
+        show(AccountState(Load.Ready(Profile("an@example.test", "staff")), recoveryCodesLeft = 0))
+        rule.onNodeWithText("Recovery codes left: 0.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun `own orders are listed with their state`() {
         val orders = listOf(
             AccountOrder("o1", "kept", false, "VND", 500_000),

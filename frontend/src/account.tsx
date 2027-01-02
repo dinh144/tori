@@ -8,7 +8,7 @@ import { AccountAddresses } from "./account-addresses";
 import { AssistantMemory } from "./assistant-memory";
 import { clearRecentlyViewed } from "./recently-viewed";
 import { AccountSecurity } from "./account-security";
-import { TwoStepPrompt, type SignInResult } from "./two-step";
+import { pendingTwoStepSignOut, TwoStepPrompt, type SignInResult } from "./two-step";
 import { orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -221,6 +221,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     setFailed(null);
     try {
       if (mode === "login") {
+        await pendingTwoStepSignOut();
         const result = await api<SignInResult>("/auth/login", body);
         if ("two_step_required" in result) {
           navigate("/account/two-step", { replace: true, state: location.state });
@@ -239,6 +240,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
           navigate(role === "customer" ? "/account" : "/admin", { replace: true });
         }
       } else if (mode === "reset") {
+        await pendingTwoStepSignOut();
         const result = await api<SignInResult | undefined>("/auth/email/reset", body);
         if (result && "two_step_required" in result) {
           navigate("/account/two-step", { replace: true, state: { next: "/account" } });

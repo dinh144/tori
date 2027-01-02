@@ -138,7 +138,7 @@ for (const locale of ["vi", "en"] as const) {
 
     await page.route("**/api/auth/login", (route) => route.fulfill({ status: 202, json: { two_step_required: true } }));
     await page.route("**/api/auth/two-step", (route) => route.request().postDataJSON().code === recovery[0]
-      ? route.fulfill({ json: { email: "test@example.test", role: "staff" } })
+      ? route.fulfill({ json: { email: "test@example.test", role: "staff", recovery_codes_left: 0 } })
       : route.fulfill({ status: 400, json: { detail: { code: "two_step_invalid" } } }));
     await page.goto("/account/login");
     await page.locator("input[type=email]").fill("test@example.test");
@@ -152,7 +152,56 @@ for (const locale of ["vi", "en"] as const) {
     await expect(page.getByRole("alert")).toContainText(vi ? "Mã không hợp lệ hoặc đã được dùng." : "That code is invalid or has already been used.");
     await field.fill(recovery[0]);
     await field.press("Enter");
+    const status = page.getByText(vi ? "Bạn còn 0 mã khôi phục." : "Recovery codes left: 0.", { exact: true });
+    await expect(status).toBeFocused();
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      for (const theme of ["light", "dark"]) {
+        const dark = page.getByRole("switch", { name: vi ? "Giao diện tối" : "Dark theme" });
+        if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+        await expect(status).toBeVisible();
+        await noOverflow(page);
+      }
+    }
+    await status.focus();
+    await status.press("Tab");
+    const next = page.getByRole("button", { name: vi ? "Tiếp tục" : "Continue", exact: true });
+    await expect(next).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/admin(?:\/orders)?$/);
+  });
+}
+
+for (const path of ["/account/two-step", "/admin"]) {
+  test(`back from two-step sign-in at ${path} sends sign-out without waiting`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+    await page.route("**/api/me", (route) => route.fulfill({ status: 401 }));
+    await page.route("**/api/auth/login", (route) =>
+      route.fulfill({ status: 202, json: { two_step_required: true } }));
+    const release = Promise.withResolvers<void>();
+    await page.route("**/api/logout", async (route) => {
+      await release.promise;
+      await route.abort("failed");
+    });
+    await page.goto(path);
+    if (path === "/admin") {
+      await page.getByLabel("Email").fill("staff@example.test");
+      await page.getByLabel("Password").fill("local-test-password");
+      await page.getByLabel("Password").press("Enter");
+    }
+    const posted = page.waitForRequest((request) =>
+      request.url().endsWith("/api/logout") && request.method() === "POST");
+    const failed = page.waitForEvent("requestfailed", (request) => request.url().endsWith("/api/logout"));
+    try {
+      await page.getByRole("button", { name: "Back to sign-in" }).press("Enter");
+      await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+      await posted;
+      release.resolve();
+      await failed;
+      await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+    } finally {
+      release.resolve();
+    }
   });
 }
 

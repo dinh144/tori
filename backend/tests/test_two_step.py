@@ -8,11 +8,13 @@ from threading import Barrier
 from typing import Self
 from uuid import UUID, uuid4
 
+import demo_helpers
 import pytest
 from cryptography.fernet import Fernet
+from demo_helpers import run
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, inspect, select, text, update
 from sqlalchemy.orm import Session
 
 from tori.auth import (
@@ -37,6 +39,8 @@ from tori.models import (
 )
 from tori.models import Session as LoginSession
 from tori.two_step import totp
+
+empty_database = demo_helpers.empty_database
 
 pytestmark = pytest.mark.skipif(
     "TORI_TEST_DATABASE_URL" not in os.environ,
@@ -234,16 +238,20 @@ def test_request_waiting_for_account_lock_cannot_use_a_revoked_session() -> None
         assert waiting.result(timeout=5).status_code == 401
 
 
-def test_replay_and_two_requests_racing_for_one_code() -> None:
+@pytest.mark.parametrize("kind", ["authenticator", "recovery"])
+def test_two_requests_racing_for_one_code(kind: str) -> None:
     _, email = account()
     with browser() as here:
-        key, _ = enroll(here, email)
+        key, recovery = enroll(here, email)
     with browser() as first, browser() as second:
         pending(first, email)
         pending(second, email)
-        assert first.post(verify, json={"code": code(key)}).status_code == 400
-        AuthenticatorClock.step += 1
-        new_code = code(key)
+        if kind == "authenticator":
+            assert first.post(verify, json={"code": code(key)}).status_code == 400
+            AuthenticatorClock.step += 1
+            new_code = code(key)
+        else:
+            new_code = recovery[0]
         arrive = Barrier(2, timeout=5)
 
         def submit(client: TestClient) -> Response:
@@ -255,8 +263,12 @@ def test_replay_and_two_requests_racing_for_one_code() -> None:
         assert sorted(response.status_code for response in outcomes) == [200, 400]
         assert sum(session_cookie in response.cookies for response in outcomes) == 1
         for client, response in zip((first, second), outcomes, strict=True):
-            if response.status_code == 400:
-                assert client.get("/api/me").status_code == 401
+            profile = client.get("/api/me")
+            if response.status_code == 200:
+                assert profile.json() == {"email": email, "role": "staff"}
+            else:
+                assert response.json()["detail"]["code"] == "two_step_invalid"
+                assert profile.status_code == 401
 
 
 def test_recovery_code_and_challenge_are_both_single_use() -> None:
@@ -286,6 +298,20 @@ def test_recovery_code_and_challenge_are_both_single_use() -> None:
         assert second.post(verify, json={"code": recovery[1]}).status_code == 200
 
 
+def test_logout_refuses_even_a_copy_of_the_abandoned_challenge() -> None:
+    _, email = account()
+    with browser() as here, browser() as abandoned, browser() as copy:
+        _, recovery = enroll(here, email)
+        pending(abandoned, email)
+        copy.cookies.update(abandoned.cookies)
+        assert abandoned.post("/api/logout").status_code == 204
+        assert two_step_cookie not in abandoned.cookies
+        refused = copy.post(verify, json={"code": recovery[0]})
+        assert refused.status_code == 401
+        assert refused.json()["detail"]["code"] == "two_step_expired"
+        assert copy.get("/api/me").status_code == 401
+
+
 def test_disable_shares_password_and_code_limits_across_addresses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -296,7 +322,7 @@ def test_disable_shares_password_and_code_limits_across_addresses(
     with browser() as here, browser() as sign_in:
         _, recovery = enroll(here, email)
         pending(sign_in, email)
-        for _ in range(4):
+        for _ in range(5):
             assert sign_in.post(verify, json={"code": "wrong"}).status_code == 400
         disable = f"{settings}/disable"
         assert (
@@ -333,19 +359,28 @@ def test_disable_shares_password_and_code_limits_across_addresses(
             assert sign_in.post(verify, json={"code": recovery[0]}).status_code == 200
 
 
-def test_limits_count_account_and_address(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_parallel_failures_count_toward_account_and_address_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     now = datetime.now(UTC).replace(second=0, microsecond=0)
     monkeypatch.setattr(SignInClock, "timestamp_utc", now.timestamp(), raising=False)
     monkeypatch.setattr("tori.auth.datetime", SignInClock)
     _, email = account()
     with browser() as here:
         _, recovery = enroll(here, email)
-    for _ in range(5):
-        with browser() as client:
-            pending(client, email)
-            assert client.post(verify, json={"code": "wrong"}).status_code == 400
     with browser() as client:
         pending(client, email)
+        cookies = dict(client.cookies)
+        arrive = Barrier(7, timeout=10)
+
+        def guess(_: int) -> int:
+            with browser() as parallel:
+                parallel.cookies.update(cookies)
+                arrive.wait()
+                return parallel.post(verify, json={"code": "wrong"}).status_code
+
+        with ThreadPoolExecutor(max_workers=7) as workers:
+            assert sorted(workers.map(guess, range(7))) == [400] * 6 + [429]
         limited = client.post(verify, json={"code": recovery[0]})
         assert limited.status_code == 429 and int(limited.headers["Retry-After"]) > 0
         assert client.get("/api/me").status_code == 401
@@ -353,6 +388,45 @@ def test_limits_count_account_and_address(monkeypatch: pytest.MonkeyPatch) -> No
         for _ in range(30):
             assert client.post(verify, json={"code": "wrong"}).status_code == 401
         assert client.post(verify, json={"code": "wrong"}).status_code == 429
+
+
+def test_successful_codes_preserve_attempt_budgets_and_report_recovery_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime.now(UTC)
+    monkeypatch.setattr(SignInClock, "timestamp_utc", now.timestamp(), raising=False)
+    monkeypatch.setattr("tori.auth.datetime", SignInClock)
+    _, email = account()
+    address = "test-shared-address"
+    with browser(address) as client:
+        key, recovery = enroll(client, email)
+        for _ in range(29):
+            assert client.post(verify, json={"code": "wrong"}).status_code == 401
+        AuthenticatorClock.step += 3
+        assert client.post("/api/logout").status_code == 204
+        pending(client, email)
+        assert client.post(verify, json={"code": code(key)}).json() == {
+            "email": email,
+            "role": "staff",
+        }
+        assert client.post("/api/logout").status_code == 204
+        for index, item in enumerate(recovery):
+            pending(client, email)
+            accepted = client.post(verify, json={"code": item})
+            assert accepted.status_code == 200
+            assert accepted.headers["Cache-Control"] == "no-store"
+            assert accepted.json() == {
+                "email": email,
+                "role": "staff",
+                "recovery_codes_left": 9 - index,
+            }
+            assert client.post("/api/logout").status_code == 204
+    with browser() as replay:
+        pending(replay, email)
+        refused = replay.post(verify, json={"code": recovery[-1]})
+        assert refused.status_code == 400
+        assert "recovery_codes_left" not in refused.json()
+        assert replay.get("/api/me").status_code == 401
 
 
 def test_password_reset_keeps_factor_and_invalidates_old_challenges_and_sessions() -> (
@@ -465,7 +539,11 @@ def test_expired_challenge_and_missing_deployment_key(
         assert client.post(verify, json={"code": recovery[0]}).status_code == 401
 
 
-def test_roles_and_audited_admin_recovery() -> None:
+def test_roles_and_audited_admin_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        SignInClock, "timestamp_utc", datetime.now(UTC).timestamp(), raising=False
+    )
+    monkeypatch.setattr("tori.auth.datetime", SignInClock)
     staff_id, staff_email = account()
     admin_id, admin_email = account("admin")
     _, customer_email = account("customer")
@@ -494,10 +572,18 @@ def test_roles_and_audited_admin_recovery() -> None:
         assert own_lock.json()["detail"]["code"] == "cannot_lock_self"
         assert admin.get("/api/me").status_code == 200
         pending(old, staff_email)
+        for _ in range(6):
+            assert old.post(verify, json={"code": "wrong"}).status_code == 400
+        assert old.post(verify, json={"code": codes[0]}).status_code == 429
         assert admin.post(path).status_code == 204
         assert staff.get("/api/me").status_code == 401
         assert old.post(verify, json={"code": codes[0]}).status_code == 401
-        assert login(staff, staff_email).status_code == 200
+        _, replacement_codes = enroll(staff, staff_email)
+        assert staff.post("/api/logout").status_code == 204
+        pending(staff, staff_email)
+        assert (
+            staff.post(verify, json={"code": replacement_codes[0]}).status_code == 200
+        )
         with Session(database_engine()) as db:
             event = db.scalar(
                 select(AdminAuditEvent).where(
@@ -510,6 +596,163 @@ def test_roles_and_audited_admin_recovery() -> None:
                 and event.actor_id == admin_id
                 and event.details is None
             )
+
+
+def test_role_and_lock_responses_report_enabled_two_step() -> None:
+    staff_id, staff_email = account()
+    _, admin_email = account("admin")
+    path = f"/api/admin/users/{staff_id}"
+    with browser() as staff, browser() as admin:
+        enroll(staff, staff_email)
+        assert login(admin, admin_email).status_code == 200
+        with Session(database_engine()) as db:
+            store_id = db.get_one(User, staff_id).store_id
+        role = {
+            "role": "admin",
+            "previous_role": "staff",
+            "previous_store_id": store_id,
+            "reason": "Grant admin access",
+        }
+        assert staff.put(f"{path}/role", json=role).status_code == 403
+        promoted = admin.put(f"{path}/role", json=role)
+        assert promoted.status_code == 200
+        assert promoted.json()["two_step_enabled"] is True
+        unchanged = admin.put(
+            f"{path}/role",
+            json={**role, "previous_role": "admin", "previous_store_id": None},
+        )
+        assert unchanged.status_code == 200
+        assert unchanged.json()["two_step_enabled"] is True
+        lock = {"locked": True, "reason": "End admin access"}
+        for _ in range(2):
+            locked = admin.put(f"{path}/lock", json=lock)
+            assert locked.status_code == 200
+            assert locked.json()["two_step_enabled"] is True
+        demoted = admin.put(
+            f"{path}/role",
+            json={
+                **role,
+                "role": "customer",
+                "previous_role": "admin",
+                "previous_store_id": None,
+            },
+        )
+        assert demoted.status_code == 200
+        assert demoted.json()["two_step_enabled"] is False
+
+
+def test_last_admin_refusals_and_lost_phone_recovery(
+    empty_database: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status, output = run("alembic", "upgrade", "head")
+    assert status == 0, output
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    monkeypatch.setattr(
+        SignInClock, "timestamp_utc", datetime.now(UTC).timestamp(), raising=False
+    )
+    monkeypatch.setattr("tori.auth.datetime", SignInClock)
+    admin_id, email = account("admin")
+    replacement_id, replacement_email = account("customer")
+    path = f"/api/admin/users/{admin_id}"
+    role = {"role": "customer", "previous_role": "admin", "reason": "End admin access"}
+    lock = {"locked": True, "reason": "Lock admin access"}
+
+    with browser() as admin, browser() as sign_in, browser() as replacement:
+        _, recovery = enroll(admin, email)
+        demote = admin.put(f"{path}/role", json=role)
+        assert demote.status_code == 409
+        assert demote.json()["detail"]["code"] == "cannot_change_own_role"
+        locked = admin.put(f"{path}/lock", json=lock)
+        assert locked.status_code == 409
+        assert locked.json()["detail"]["code"] == "cannot_lock_self"
+        reset = admin.post(f"{path}/two-step/reset")
+        assert reset.status_code == 404
+        assert reset.json()["detail"]["code"] == "staff_not_found"
+        assert admin.get(settings).json()["enabled"]
+        assert admin.post("/api/logout").status_code == 204
+
+        for index, item in enumerate(recovery):
+            if index in (4, 8):
+                SignInClock.timestamp_utc += 1800
+            pending(sign_in, email)
+            assert sign_in.post(verify, json={"code": item}).status_code == 200
+            assert sign_in.get("/api/me").json()["role"] == "admin"
+            assert sign_in.post("/api/logout").status_code == 204
+
+        pending(sign_in, email)
+        refused = sign_in.post(verify, json={"code": recovery[-1]})
+        assert refused.status_code == 400
+        assert session_cookie not in refused.cookies
+        assert sign_in.get("/api/me").status_code == 401
+        assert sign_in.post(f"{path}/two-step/reset").status_code == 403
+
+        # The server-side promotion in DEPLOY.md requires a verified account.
+        promote = text(
+            "UPDATE users SET role = 'admin' "
+            "WHERE email = :email AND email_verified_at IS NOT NULL RETURNING id"
+        )
+        assert login(replacement, replacement_email).status_code == 200
+        assert replacement.put(f"{path}/role", json=role).status_code == 403
+        assert replacement.put(f"{path}/lock", json=lock).status_code == 403
+        assert replacement.post(f"{path}/two-step/reset").status_code == 403
+        with Session(database_engine()) as db, db.begin():
+            params = {"email": replacement_email}
+            assert db.scalar(promote, params) is None
+            db.get_one(User, replacement_id).email_verified_at = datetime.now(UTC)
+            db.flush()
+            assert db.scalar(promote, params) == replacement_id
+        assert replacement.get("/api/me").status_code == 401
+        assert login(replacement, replacement_email).json()["role"] == "admin"
+        assert replacement.get("/api/admin/users").status_code == 200
+        assert sign_in.post(verify, json={"code": recovery[0]}).status_code == 400
+        assert sign_in.get("/api/me").status_code == 401
+
+
+def test_two_step_migration_round_trip_preserves_existing_accounts_and_sessions(
+    empty_database: None,
+) -> None:
+    previous = "f_pre_owned_bikes"
+    revision = "f_two_step"
+    factors = "two_step_factors"
+    challenges = "two_step_challenges"
+    status, output = run("alembic", "upgrade", previous)
+    assert status == 0, output
+    engine = database_engine()
+    assert not inspect(engine).has_table(factors)
+    assert not inspect(engine).has_table(challenges)
+
+    with Session(engine) as db, db.begin():
+        for role in ("admin", "customer"):
+            user_id, _ = account(role)
+            db.add(
+                LoginSession(
+                    token_hash=token_hash(secrets.token_urlsafe(32)),
+                    user_id=user_id,
+                    role=role,
+                    expires_at=datetime.now(UTC) + timedelta(days=1),
+                )
+            )
+
+    users = select(User.__table__).order_by(User.id)
+    sessions = select(LoginSession.__table__).order_by(LoginSession.id)
+    with engine.connect() as connection:
+        accounts_before = connection.execute(users).all()
+        sessions_before = connection.execute(sessions).all()
+    assert len(accounts_before) == len(sessions_before) == 2
+
+    for action, target in (
+        ("upgrade", revision),
+        ("downgrade", previous),
+        ("upgrade", revision),
+    ):
+        status, output = run("alembic", action, target)
+        assert status == 0, output
+        schema = inspect(engine)
+        assert schema.has_table(factors) == (target == revision)
+        assert schema.has_table(challenges) == (target == revision)
+        with engine.connect() as connection:
+            assert connection.execute(users).all() == accounts_before
+            assert connection.execute(sessions).all() == sessions_before
 
 
 def test_recovery_material_is_private(caplog: pytest.LogCaptureFixture) -> None:

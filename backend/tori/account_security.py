@@ -14,9 +14,11 @@ from sqlalchemy.orm import Session
 from tori.account import NewPassword, set_password
 from tori.account_mail import queue_proof
 from tori.auth import (
+    check_two_step_code,
     count_attempt,
     current_user,
     issue_session,
+    lock_two_step_address,
     password_request,
     passwords,
     rate_limit,
@@ -156,6 +158,7 @@ def setup_two_step(request: Request, db: Database) -> TwoStepSetup:
 def confirm_two_step(
     data: TwoStepCode, request: Request, response: Response, db: Database
 ) -> dict[str, list[str]]:
+    address_key = lock_two_step_address(db, request)
     user = lock_account(request, db)
     cipher = two_step_cipher()
     if user.role not in staff_roles or cipher is None:
@@ -164,11 +167,14 @@ def confirm_two_step(
     factor = db.get(TwoStepFactor, user.id)
     if factor is None or factor.last_accepted_step is not None:
         raise HTTPException(400, detail={"code": "two_step_invalid"})
-    two_step_limit(db, request, user.id, "code")
-    if not accept_totp(
-        cipher, factor, data.code.get_secret_value().strip(), pending=True
+    if not check_two_step_code(
+        db,
+        address_key,
+        user.id,
+        lambda: accept_totp(
+            cipher, factor, data.code.get_secret_value().strip(), pending=True
+        ),
     ):
-        db.commit()
         raise HTTPException(400, detail={"code": "two_step_invalid"})
     codes = [secrets.token_hex(16) for _ in range(10)]
     factor.recovery_hashes = [recovery_digest(code) for code in codes]
@@ -199,6 +205,7 @@ def disable_two_step(
     request: Request,
     db: Database,
 ) -> Response:
+    address_key = lock_two_step_address(db, request)
     user = lock_account(request, db)
     if user.role not in staff_roles:
         raise HTTPException(403, detail={"code": "two_step_unavailable"})
@@ -210,9 +217,12 @@ def disable_two_step(
         or not passwords.verify(data.password.get_secret_value(), user.password_hash)
     ):
         raise HTTPException(400, detail={"code": "two_step_disable_refused"})
-    two_step_limit(db, request, user.id, "code")
-    if not accept_code(two_step_cipher(), factor, data.code.get_secret_value()):
-        db.commit()
+    if not check_two_step_code(
+        db,
+        address_key,
+        user.id,
+        lambda: accept_code(two_step_cipher(), factor, data.code.get_secret_value()),
+    ):
         raise HTTPException(400, detail={"code": "two_step_disable_refused"})
     end_challenges(db, user.id)
     db.delete(factor)

@@ -30,6 +30,7 @@ data class AccountState(
     val twoStep: Boolean = false,
     val invalidCode: Boolean = false,
     val expiredCode: Boolean = false,
+    val recoveryCodesLeft: Int? = null,
 )
 
 /**
@@ -47,6 +48,7 @@ class AccountViewModel(
     val state: StateFlow<AccountState> = mutableState.asStateFlow()
 
     private var job: Job? = null
+    private var leavingTwoStep: Job? = null
 
     /** Called each time the page opens; what is shown stays until the answer is here. */
     fun refresh() {
@@ -59,7 +61,7 @@ class AccountViewModel(
             if (answer is Load.Failed && answer.error == LoadError.SIGN_IN) {
                 // The same as a sign-out, unless nobody was signed in: a visitor keeps the visits.
                 if (handOver(null)) onSession()
-                mutableState.update { it.copy(profile = Load.Ready(null), orders = Load.Loading) }
+                mutableState.update { it.copy(profile = Load.Ready(null), orders = Load.Loading, recoveryCodesLeft = null) }
                 return@launch
             }
             if (answer is Load.Failed && state.value.profile.data != null) {
@@ -105,6 +107,7 @@ class AccountViewModel(
         job?.cancel()
         mutableState.update { it.copy(busy = true, error = null) }
         job = viewModelScope.launch {
+            leavingTwoStep?.join()
             when (val answer = load { api.signIn(Credentials(email, password)) }) {
                 is Load.Failed -> mutableState.update { it.copy(busy = false, error = answer.error) }
                 is Load.Ready -> {
@@ -122,20 +125,21 @@ class AccountViewModel(
         }
     }
 
-    fun verifyTwoStep(code: String) = change { api.verifyTwoStep(SignInCode(code)) }
+    fun verifyTwoStep(code: String) = change(
+        { api.verifyTwoStep(SignInCode(code)) },
+    ) { signedIn(Profile(it.email, it.role), it.recoveryCodesLeft) }
 
     fun leaveTwoStep() {
-        if (!state.value.busy) mutableState.update {
+        if (state.value.busy || !state.value.twoStep) return
+        leavingTwoStep = viewModelScope.launch { load { api.signOut() } }
+        mutableState.update {
             it.copy(twoStep = false, error = null, invalidCode = false, expiredCode = false)
         }
     }
 
-    fun signOut() = change {
-        api.signOut()
-        null
-    }
+    fun signOut() = change({ api.signOut() }) { signedIn(null) }
 
-    private fun change(work: suspend () -> Profile?) {
+    private fun <T> change(work: suspend () -> T, done: (T) -> Unit) {
         if (state.value.busy) return
         job?.cancel()
         mutableState.update { it.copy(busy = true, error = null, invalidCode = false, expiredCode = false) }
@@ -152,14 +156,14 @@ class AccountViewModel(
                 }
                 return@launch
             }
-            signedIn(answer.data)
+            if (answer is Load.Ready) done(answer.data)
         }
     }
 
-    private fun signedIn(user: Profile?) {
+    private fun signedIn(user: Profile?, recoveryCodesLeft: Int? = null) {
         handOver(user?.email)
         onSession()
-        mutableState.value = AccountState(profile = Load.Ready(user))
+        mutableState.value = AccountState(profile = Load.Ready(user), recoveryCodesLeft = recoveryCodesLeft)
         refresh()
     }
 }

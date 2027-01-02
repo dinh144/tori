@@ -26,7 +26,7 @@ import { AllReviews, ReviewDesk } from "./review-desk";
 import { StaffCategories, type Category } from "./staff-categories";
 import { StaffProductPhotos } from "./staff-product-photos";
 import { Button } from "./components/ui/button";
-import { TwoStepPrompt, type SignInProfile, type SignInResult } from "./two-step";
+import { pendingTwoStepSignOut, TwoStepPrompt, type SignInProfile, type SignInResult } from "./two-step";
 import { Input } from "./components/ui/input";
 import { Toaster } from "./components/ui/toast";
 import { NativeSelect } from "./components/ui/native-select";
@@ -429,6 +429,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
     setBusy(true);
     setError(false);
     try {
+      await pendingTwoStepSignOut();
       const result = await request<SignInResult>("/auth/login", {
         method: "POST", body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
       });

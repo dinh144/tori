@@ -90,6 +90,12 @@ fun AccountScreen(
                     SignIn(state, onSignIn, onOpenWeb)
                 } else {
                     Text(user.email, style = MaterialTheme.typography.titleMedium)
+                    state.recoveryCodesLeft?.let {
+                        Text(
+                            stringResource(R.string.two_step_recovery_left, it),
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                     if (user.role == "customer") Orders(state.orders, onRefresh, onOpenOrder) else Text(stringResource(R.string.staff_account))
                     state.error?.let { Problem(it) }
                     Soft(stringResource(R.string.sign_out_note))

@@ -4,6 +4,7 @@
     <string name="two_step_code">Mã xác minh hoặc mã khôi phục</string>
     <string name="two_step_verify">Xác minh</string>
     <string name="two_step_back">Quay lại đăng nhập</string>
+    <string name="two_step_recovery_left">Bạn còn %1$d mã khôi phục.</string>
     <string name="two_step_invalid">Mã không hợp lệ hoặc đã được dùng. Hãy thử mã mới.</string>
     <string name="two_step_expired">Phiên xác minh đã hết hạn. Hãy đăng nhập lại.</string>
     <!-- Sent to the shop as `locale`, so its texts match the app. -->

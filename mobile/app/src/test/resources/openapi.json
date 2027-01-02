@@ -88,7 +88,7 @@
       "$ref": "#/components/schemas/SignInResult"
     },
     "POST /api/auth/two-step": {
-      "$ref": "#/components/schemas/Profile"
+      "$ref": "#/components/schemas/TwoStepProfile"
     },
     "POST /api/bookings/assessment-session": null,
     "POST /api/bookings/test-rides": {
@@ -2577,6 +2577,31 @@
       },
       "required": [
         "code"
+      ],
+      "type": "object"
+    },
+    "TwoStepProfile": {
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "recovery_codes_left": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "email",
+        "role"
       ],
       "type": "object"
     },

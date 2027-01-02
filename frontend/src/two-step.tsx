@@ -8,6 +8,14 @@ import { WaitButton } from "./states";
 
 export type SignInProfile = { email: string; role: string };
 export type SignInResult = SignInProfile | { two_step_required: true };
+type TwoStepProfile = SignInProfile & { recovery_codes_left?: number };
+
+let leaving: Promise<unknown> | undefined;
+
+// Let Back return immediately while keeping a new sign-in behind the old logout.
+export function pendingTwoStepSignOut() {
+  return leaving;
+}
 
 const twoStepWords = {
   vi: {
@@ -16,6 +24,8 @@ const twoStepWords = {
     authenticator: "Mã từ ứng dụng xác thực",
     submit: "Xác minh",
     restart: "Quay lại đăng nhập",
+    recoveryLeft: (count: number) => `Bạn còn ${count} mã khôi phục.`,
+    continue: "Tiếp tục",
     invalid: "Mã không hợp lệ hoặc đã được dùng. Hãy thử mã mới.",
     expired: "Phiên xác minh đã hết hạn. Hãy đăng nhập lại.",
     limited: "Bạn đã thử quá nhiều lần. Hãy đợi rồi thử lại.",
@@ -27,6 +37,8 @@ const twoStepWords = {
     authenticator: "Code from your authenticator app",
     submit: "Verify",
     restart: "Back to sign-in",
+    recoveryLeft: (count: number) => `Recovery codes left: ${count}.`,
+    continue: "Continue",
     invalid: "That code is invalid or has already been used. Try a new code.",
     expired: "Your verification session expired. Sign in again.",
     limited: "Too many tries. Wait a while and try again.",
@@ -43,12 +55,24 @@ export function TwoStepPrompt({ locale, onVerified, onBack }: {
   const heading = useId();
   const expired = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  const [recovered, setRecovered] = useState<TwoStepProfile>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<"expired" | "invalid" | "limited" | "failed">();
   useEffect(() => { field.current?.focus(); }, []);
   useEffect(() => {
     if (problem === "expired") expired.current?.focus();
   }, [problem]);
+  useEffect(() => { if (recovered) status.current?.focus(); }, [recovered]);
+
+  function back() {
+    const logout = request("/logout", {
+      method: "POST", keepalive: true, signal: AbortSignal.timeout(15_000),
+    }, true).catch(() => undefined);
+    leaving = logout;
+    void logout.then(() => { if (leaving === logout) leaving = undefined; });
+    onBack();
+  }
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,11 +82,12 @@ export function TwoStepPrompt({ locale, onVerified, onBack }: {
     setBusy(true);
     setProblem(undefined);
     try {
-      const profile = await request<SignInProfile>("/auth/two-step", {
+      const profile = await request<TwoStepProfile>("/auth/two-step", {
         method: "POST", body: JSON.stringify({ code }),
       });
       form.reset();
-      onVerified(profile);
+      if (profile.recovery_codes_left !== undefined) setRecovered(profile);
+      else onVerified(profile);
     } catch (error) {
       form.reset();
       setProblem(error instanceof RequestError
@@ -74,6 +99,11 @@ export function TwoStepPrompt({ locale, onVerified, onBack }: {
     }
   }
 
+  if (recovered?.recovery_codes_left !== undefined) return <div className="grid min-w-0 gap-3">
+    <p ref={status} tabIndex={-1} role="status" className="notice" data-tone="success">{copy.recoveryLeft(recovered.recovery_codes_left)}</p>
+    <Button type="button" onClick={() => onVerified(recovered)}>{copy.continue}</Button>
+  </div>;
+
   return <form method="post" className="grid min-w-0 gap-3" aria-labelledby={heading} onSubmit={(event) => void verify(event)}>
     <h1 id={heading}>{copy.title}</h1>
     {problem && <p role="alert">{copy[problem]}</p>}
@@ -81,7 +111,7 @@ export function TwoStepPrompt({ locale, onVerified, onBack }: {
       <label>{copy.code}<Input ref={field} name="code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={64} /></label>
       <WaitButton type="submit" busy={busy}>{copy.submit}</WaitButton>
     </>}
-    <Button ref={expired} type="button" variant="outline" disabled={busy} onClick={onBack}>{copy.restart}</Button>
+    <Button ref={expired} type="button" variant="outline" disabled={busy} onClick={back}>{copy.restart}</Button>
   </form>;
 }
 
