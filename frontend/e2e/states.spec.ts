@@ -70,6 +70,7 @@ test("only the pressed button shows that it waits, and keeps its width", async (
     "/api/admin/categories/xe-1": wait.reply,
   });
   await page.goto("/admin/categories");
+  await page.getByRole("button", { name: /xe-1/ }).click();
   const save = page.getByRole("form", { name: "xe-1" }).getByRole("button", { name: "Lưu tên" });
   const before = await save.boundingBox();
   await save.click();
@@ -321,7 +322,7 @@ for (const [path, sentence, action] of [
   ["/me/bikes", "Chưa có xe đã nhận.", "Xem đơn hàng của bạn"],
   ["/account", "Bạn chưa có đơn hàng nào.", "Xem xe đạp"],
   ["/admin/orders", "Không có đơn hàng.", "Đổi từ khóa, trạng thái hoặc cửa hàng để tìm đơn khác."],
-  ["/admin/categories", "Chưa có danh mục.", "Thêm danh mục đầu tiên ở biểu mẫu trên."],
+  ["/admin/categories", "Chưa có danh mục.", "Chọn “Thêm danh mục” để tạo danh mục đầu tiên."],
 ] as const) {
   test(`${path} without content says what to do next`, async ({ page }) => {
     await answer(page, { "/api/me": path === "/account" ? { ...staff, role: "customer" } : staff, "/api/me/bikes": [], "/api/me/orders": [], "/api/admin/orders": [], "/api/admin/categories": [],

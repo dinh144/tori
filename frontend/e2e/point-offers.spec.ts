@@ -35,6 +35,7 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
     await page.context().addCookies(await admin.cookies());
     await page.goto("/admin/rewards");
     await page.getByRole("heading", { name: "Ưu đãi điểm cho từng khách" }).scrollIntoViewIfNeeded();
+    await page.locator("summary", { hasText: "Thêm ưu đãi" }).click();
     const form = page.getByRole("form", { name: "Thêm ưu đãi" });
     await form.getByLabel("Dịch vụ").selectOption("ride-ready");
     await form.getByLabel("Điểm tặng mỗi khách").fill("300");
@@ -57,6 +58,8 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
     });
     await page.reload();
     await expect(page.getByText("This service is switched off, so customers do not see the offer.").first()).toBeVisible();
+    await page.locator("summary", { hasText: /^Edit offer/ }).first().click();
+    await page.locator("summary", { hasText: "Add offer" }).click();
     await expect(page.getByRole("form", { name: /^Edit offer/ }).first().locator("select[name=service_code]")).toHaveValue("ride-ready");
     expect(await page.getByRole("form", { name: "Add offer" }).locator("select[name=service_code] option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).not.toContain("ride-ready");
     await page.unroute("**/api/admin/services");

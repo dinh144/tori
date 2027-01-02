@@ -1,0 +1,25 @@
+/* The journal editor: a reading page for a public article, two language columns for a draft. */
+.journal-editor, .journal-editor > form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-16); }
+.journal-editor > *, .journal-editor > form > * { margin: 0; min-width: 0; }
+.journal-editor > .back-link { justify-self: start; }
+.journal-address { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); overflow-wrap: anywhere; }
+.journal-address > span:last-child { min-width: 0; color: var(--muted); }
+.journal-hint { margin: var(--space-4) 0 0; color: var(--muted); font-size: var(--small); }
+.journal-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-24); }
+.journal-columns > fieldset { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-12); min-width: 0; margin: 0; padding: var(--space-16); border: 0; }
+.journal-columns textarea[id$="-body"] { min-height: 16rem; }
+.journal-columns h2 { margin: 0; font-size: var(--h-3); }
+.journal-cover { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-16) var(--space-24); }
+.journal-cover > div { flex: 1 1 18rem; min-width: 0; }
+.journal-cover select { width: 100%; }
+.journal-cover img { max-width: 100%; max-height: 10rem; border-radius: 12px; background: #fff; object-fit: contain; }
+.journal-archive { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-12); padding-top: var(--space-16); border-top: 1px solid var(--line); }
+/* The page has its own title, so the article's comes one step down. */
+.journal-editor .journal-article h1 { font-size: var(--h-2); }
+@media (width < 64em) {
+  .journal-columns > fieldset:not([data-shown]), .journal-columns h2 { display: none; }
+}
+@media (width >= 64em) {
+  .journal-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  form > .journal-languages { display: none; }
+}

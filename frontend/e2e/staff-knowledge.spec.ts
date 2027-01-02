@@ -1,10 +1,16 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const signIn = async (page: Page, baseURL: string) => {
   const response = await page.request.post("/api/auth/login", {
     headers: { Origin: baseURL }, data: { email: "delivery-admin@example.test", password: "aftercare-fixture" },
   });
   expect(response.ok()).toBe(true);
+};
+
+// The first question is open; the others show their form on request.
+const unfold = async (question: Locator) => {
+  const answer = question.locator("details").first();
+  if (await answer.getAttribute("open") === null) await answer.locator("summary").first().press("Enter");
 };
 
 test("staff teach the assistant, and the next visitor is answered", async ({ page, browser, baseURL }, info) => {
@@ -34,6 +40,7 @@ test("staff teach the assistant, and the next visitor is answered", async ({ pag
   const about = (words: string) => page.getByRole("article").filter({ has: page.getByRole("heading", { name: words }) });
   const gap = about(question);
   await expect(gap).toContainText("Trợ lý không trả lời được");
+  await unfold(gap);
   await gap.getByText("Chưa có câu nào hợp, viết câu trả lời mới").click();
   await gap.getByLabel("Tên câu trả lời", { exact: true }).fill(`Mượn xe chụp ảnh ${word}`);
   await gap.getByLabel("Câu trả lời", { exact: true }).fill(body);
@@ -54,6 +61,7 @@ test("staff teach the assistant, and the next visitor is answered", async ({ pag
   await expect(gap).toHaveCount(0);
 
   const second = about(odd);
+  await unfold(second);
   await second.getByLabel("Câu này hỏi về").selectOption({ label: `Mượn xe chụp ảnh ${word}` });
   await second.getByLabel("Viết lại câu hỏi bằng lời của bạn").fill(odd);
   await second.getByRole("button", { name: "Dạy trợ lý" }).press("Enter");

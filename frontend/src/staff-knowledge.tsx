@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from "react";
 import type { Locale } from "./api";
+import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Textarea } from "./components/ui/textarea";
 import { request, RequestError, useAdminData } from "./staff-request";
+import { ErrorState, Loading, Nothing, PageHeader } from "./states";
+import "./staff-knowledge.css";
 
 type Gap = { id: number; question: string; before: string | null; answer: string; reason: string; at: string; closest: string | null };
 type Summary = { key: string; title_vi: string; published: boolean };
@@ -13,9 +16,12 @@ type Answer = Summary & { body_vi: string; title_en: string; body_en: string; re
 const root = "/admin/knowledge";
 const copy = {
   vi: {
-    title: "Dạy trợ lý", loading: "Đang tải…", failed: "Chưa hoàn tất. Tải lại trang rồi thử lại.",
-    gaps: "Câu cần xem lại", none: "Không còn câu nào đang chờ.",
-    gapsHelp: "Trợ lý chưa trả lời tốt những câu này. Chỉ cho nó một lần, những câu gần giống sẽ được trả lời đúng ngay. Số điện thoại, email và địa chỉ đã được lọc theo mẫu, nhưng tên người có thể còn sót. Câu của khách tự xóa sau 90 ngày, nên khi dạy trợ lý bạn viết lại bằng lời của mình.",
+    title: "Dạy trợ lý", intro: "Nối câu khách hỏi với câu trả lời của cửa hàng.", failed: "Chưa hoàn tất. Tải lại trang rồi thử lại.",
+    gaps: "Câu cần xem lại", none: "Không còn câu hỏi chờ xử lý.",
+    gapsHelp: "Trợ lý chưa trả lời tốt những câu này. Chỉ cho nó một lần, những câu gần giống sẽ được trả lời đúng ngay.",
+    limits: "Số điện thoại, email và địa chỉ đã được lọc, nhưng tên người có thể còn sót. Câu của khách tự xóa sau 90 ngày, nên hãy viết lại bằng lời của bạn.",
+    gapsFailed: "Không tải được câu hỏi.", answersFailed: "Không tải được câu trả lời.", retry: "Thử lại", open: "Trả lời câu này", live: "Đang dùng",
+    noMatch: "Không có câu trả lời phù hợp.", noAnswers: "Chưa có câu trả lời nào.", reads: "Trợ lý tự đọc những gì?",
     reasons: { unknown: "Cửa hàng chưa có thông tin này", handover: "Đã chuyển cho nhân viên", unhelpful: "Khách báo chưa hữu ích", fallback: "Trợ lý không trả lời được" } as Record<string, string>,
     before: "Trước đó khách hỏi: ", said: "Trợ lý đáp: ", means: "Câu này hỏi về", choose: "Chọn một câu trả lời", own: "Viết lại câu hỏi bằng lời của bạn", ownHelp: "Không ghi tên hay thông tin riêng của khách.", teach: "Dạy trợ lý", drop: "Bỏ qua",
     write: "Chưa có câu nào hợp, viết câu trả lời mới",
@@ -33,9 +39,12 @@ const copy = {
     answer_not_published: "Trợ lý chưa được dùng câu trả lời này. Hãy cho trợ lý dùng trước, rồi tải lại trang và nối câu hỏi.",
   },
   en: {
-    title: "Teach the assistant", loading: "Loading…", failed: "Not completed. Reload the page and try again.",
-    gaps: "Questions to review", none: "Nothing is waiting.",
-    gapsHelp: "The assistant did not answer these well. Show it once, and questions like them are answered right away. Phone numbers, email and street addresses are filtered out by pattern, but a name can slip through. The words of a visitor delete themselves after 90 days, so teach the assistant in your own words.",
+    title: "Teach the assistant", intro: "Connect what visitors ask with an answer of the shop.", failed: "Not completed. Reload the page and try again.",
+    gaps: "Questions to review", none: "No questions waiting.",
+    gapsHelp: "The assistant did not answer these well. Show it once, and questions like them are answered right away.",
+    limits: "Phone numbers, email and street addresses are filtered out, but a name can slip through. A visitor's words delete themselves after 90 days, so write in your own words.",
+    gapsFailed: "Could not load the questions.", answersFailed: "Could not load the answers.", retry: "Retry", open: "Answer this question", live: "In use",
+    noMatch: "No matching answers.", noAnswers: "No answers yet.", reads: "What does the assistant read by itself?",
     reasons: { unknown: "The shop has not written this down", handover: "Sent to staff", unhelpful: "Marked not helpful", fallback: "The assistant had no answer" } as Record<string, string>,
     before: "Asked before that: ", said: "The assistant said: ", means: "This question is about", choose: "Choose an answer", own: "Ask it in your own words", ownHelp: "Leave out names and private details of the visitor.", teach: "Teach the assistant", drop: "Dismiss",
     write: "Nothing fits, so write a new answer",
@@ -108,7 +117,7 @@ function AnswerForm({ locale, answer, used, gap, onSaved }: {
   const live = !!answer?.published;
   const publish = <Button type="submit" value="publish">{live ? text.save : text.publish}</Button>;
   const draft = <Button type="submit" value="draft" variant="outline">{live ? text.stop : text.keep}</Button>;
-  return <form onSubmit={(event) => void save(event)}>
+  return <form className="knowledge-form" onSubmit={(event) => void save(event)}>
     <fieldset disabled={status === "saving"}>
       <label>{text.name}<Input name="title_vi" required maxLength={200} defaultValue={answer?.title_vi} /></label>
       <label>{text.body}<Textarea name="body_vi" required maxLength={2000} rows={4} defaultValue={answer?.body_vi} /></label>
@@ -118,7 +127,7 @@ function AnswerForm({ locale, answer, used, gap, onSaved }: {
       <label>{text.bodyEn}<Textarea name="body_en" maxLength={2000} rows={3} defaultValue={answer?.body_en} /></label>
       <small>{text.english}</small>
       {/* Enter presses the first button, which therefore leaves a draft a draft. */}
-      <div className="staff-actions">{live ? <>{publish}{draft}</> : <>{draft}{publish}</>}</div>
+      <div className="toolbar">{live ? <>{publish}{draft}</> : <>{draft}{publish}</>}</div>
       {(status === "saved" || status === "waiting") && <p role="status">{text[status]}</p>}
       {status !== "" && status !== "saving" && status !== "saved" && status !== "waiting" && <p role="alert">{text[status]}</p>}
     </fieldset>
@@ -130,10 +139,10 @@ function Entry({ locale, summary, used, onSaved }: { locale: Locale; summary: Su
   const text = copy[locale];
   const [open, setOpen] = useState(false);
   const { data, error, setData } = useAdminData<Answer>(open ? `${root}/answers/${summary.key}` : null);
-  return <details className="admin-panel" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary>{summary.title_vi} {!summary.published && <small>{text.draft}</small>}</summary>
+  return <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary><span>{summary.title_vi}</span> <Badge variant={summary.published ? "secondary" : "warning"}>{summary.published ? text.live : text.draft}</Badge></summary>
     {data ? <AnswerForm locale={locale} answer={data} used={used} onSaved={(saved) => { setData(saved); onSaved(saved); }} />
-      : <p role={error ? "alert" : "status"}>{error ? text.failed : text.loading}</p>}
+      : error ? <p role="alert">{text.failed}</p> : <Loading locale={locale} rows={2} />}
   </details>;
 }
 
@@ -143,7 +152,8 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
   const [before, setBefore] = useState<number>();
   const [version, setVersion] = useState(0);
   const gaps = useAdminData<Gap[]>(`${root}/gaps?${before ? `before=${before}&` : ""}v=${version}`);
-  const answers = useAdminData<Summary[]>(`${root}/answers`);
+  const [answersVersion, setAnswersVersion] = useState(0);
+  const answers = useAdminData<Summary[]>(`${root}/answers${answersVersion ? `?v=${answersVersion}` : ""}`);
   const [sending, setSending] = useState(false);
   const busy = sending || gaps.refreshing;
   const [failed, setFailed] = useState<{ id?: number; why: Problem }>();
@@ -171,58 +181,67 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
     }
   }
 
-  return <div className="staff-panels staff-knowledge">
-    <h1>{text.title}</h1>
-    {(gaps.error || answers.error) && <p role="alert">{text.failed}</p>}
+  const retry = (title: string, again: () => void) => <ErrorState title={title} action={<Button variant="outline" onClick={again}>{text.retry}</Button>} />;
 
-    <section aria-labelledby="gaps">
-      <h2 id="gaps">{text.gaps}</h2>
-      <p>{text.gapsHelp}</p>
-      {!gaps.data && !gaps.error && <p role="status">{text.loading}</p>}
-      {gaps.data?.length === 0 && !before && <p>{text.none}</p>}
-      {answers.data && gaps.data?.map((gap) => <article key={gap.id} className="admin-panel">
-        <h3>{gap.question}</h3>
-        <small>{text.reasons[gap.reason] ?? gap.reason}, {new Date(gap.at).toLocaleString(locale, { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}</small>
-        {(gap.before || gap.answer) && <blockquote>
-          {gap.before && <p>{text.before}{gap.before}</p>}
-          {gap.answer && <p>{text.said}{gap.answer}</p>}
-        </blockquote>}
-        <form className="staff-actions" onSubmit={(event) => {
-          event.preventDefault();
-          const fields = new FormData(event.currentTarget);
-          void send({ answer: String(fields.get("answer")), question: String(fields.get("question")) }, gap.id);
-        }}>
-          <label>{text.means}<NativeSelect name="answer" required defaultValue={gap.closest ?? ""}>
-            <NativeSelectOption value="" disabled>{text.choose}</NativeSelectOption>
-            {all.filter(({ published }) => published).map(({ key, title_vi }) => <NativeSelectOption key={key} value={key}>{title_vi}</NativeSelectOption>)}
-          </NativeSelect></label>
-          <label>{text.own}<Input name="question" required maxLength={640} aria-describedby={`own-${gap.id}`} /></label>
-          <Button type="submit" disabled={busy}>{text.teach}</Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => void send({}, gap.id)}>{text.drop}</Button>
-        </form>
-        <small id={`own-${gap.id}`}>{text.ownHelp}</small>
-        {failed?.id === gap.id && <p role="alert">{text[failed.why]}</p>}
-        <details><summary>{text.write}</summary>
-          <AnswerForm locale={locale} used={used} gap={gap.id} onSaved={(answer) => { saved(answer); if (answer.published) done(); }} />
-        </details>
-      </article>)}
-      {gaps.data && (before || gaps.data.length === 50) && <div className="staff-actions">
-        {before && <Button variant="outline" onClick={() => setBefore(undefined)}>{text.newest}</Button>}
-        {gaps.data.length === 50 && <Button variant="outline" onClick={() => setBefore(gaps.data!.at(-1)!.id)}>{text.older}</Button>}
-      </div>}
-      {gaps.data && gaps.data.length > 1 && <details key={`${before}-${version}`}><summary>{text.dropAll(gaps.data.length)}</summary>
-        <p>{text.dropHelp}</p>
-        <Button variant="outline" disabled={busy} onClick={() => void send({ dismiss: gaps.data!.map(({ id }) => id) })}>{text.drop}</Button>
-        {failed && failed.id === undefined && <p role="alert">{text[failed.why]}</p>}
-      </details>}
-    </section>
+  return <div className="knowledge-page">
+    <PageHeader title={text.title} description={text.intro} />
+    <div className="knowledge-columns" data-waiting={!!gaps.data?.length || undefined}>
+      <section aria-labelledby="gaps">
+        <h2 id="gaps">{text.gaps}</h2>
+        {gaps.error ? retry(text.gapsFailed, done) : !gaps.data ? <Loading locale={locale} rows={2} />
+          : gaps.data.length > 0 ? <p className="knowledge-note">{text.gapsHelp}</p>
+          : !before && <p>{text.none}</p>}
+        {answers.data && gaps.data?.map((gap, index) => <article key={gap.id} className="admin-panel">
+          <h3>{gap.question}</h3>
+          <p className="knowledge-note">{text.reasons[gap.reason] ?? gap.reason}, {new Date(gap.at).toLocaleString(locale, { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}</p>
+          <details open={index === 0}><summary>{text.open}</summary>
+            {(gap.before || gap.answer) && <blockquote>
+              {gap.before && <p>{text.before}{gap.before}</p>}
+              {gap.answer && <p>{text.said}{gap.answer}</p>}
+            </blockquote>}
+            <p className="knowledge-note" id={`own-${gap.id}`}>{text.limits}</p>
+            <form className="knowledge-link" onSubmit={(event) => {
+              event.preventDefault();
+              const fields = new FormData(event.currentTarget);
+              void send({ answer: String(fields.get("answer")), question: String(fields.get("question")) }, gap.id);
+            }}>
+              <label>{text.means}<NativeSelect name="answer" required defaultValue={gap.closest ?? ""}>
+                <NativeSelectOption value="" disabled>{text.choose}</NativeSelectOption>
+                {all.filter(({ published }) => published).map(({ key, title_vi }) => <NativeSelectOption key={key} value={key}>{title_vi}</NativeSelectOption>)}
+              </NativeSelect></label>
+              <label>{text.own}<Input name="question" required maxLength={640} aria-describedby={`own-${gap.id}`} /></label>
+              <div className="toolbar">
+                <Button type="submit" disabled={busy}>{text.teach}</Button>
+                <Button type="button" variant="outline" disabled={busy} onClick={() => void send({}, gap.id)}>{text.drop}</Button>
+              </div>
+            </form>
+            {failed?.id === gap.id && <p role="alert">{text[failed.why]}</p>}
+            <details><summary>{text.write}</summary>
+              <AnswerForm locale={locale} used={used} gap={gap.id} onSaved={(answer) => { saved(answer); if (answer.published) done(); }} />
+            </details>
+          </details>
+        </article>)}
+        {gaps.data && (before || gaps.data.length === 50) && <div className="toolbar">
+          {before && <Button variant="outline" onClick={() => setBefore(undefined)}>{text.newest}</Button>}
+          {gaps.data.length === 50 && <Button variant="outline" onClick={() => setBefore(gaps.data!.at(-1)!.id)}>{text.older}</Button>}
+        </div>}
+        {gaps.data && gaps.data.length > 1 && <details key={`${before}-${version}`}><summary>{text.dropAll(gaps.data.length)}</summary>
+          <p>{text.dropHelp}</p>
+          <Button variant="outline" disabled={busy} onClick={() => void send({ dismiss: gaps.data!.map(({ id }) => id) })}>{text.drop}</Button>
+          {failed && failed.id === undefined && <p role="alert">{text[failed.why]}</p>}
+        </details>}
+      </section>
 
-    <section aria-labelledby="answers">
-      <h2 id="answers">{text.answers}</h2>
-      <p>{text.answersHelp}</p>
-      <details className="admin-panel"><summary>{text.add}</summary><AnswerForm locale={locale} used={used} onSaved={saved} /></details>
-      <Input type="search" aria-label={text.search} placeholder={text.search} value={wanted} onChange={(event) => setWanted(event.target.value)} />
-      {found.map((one) => <Entry key={one.key} locale={locale} summary={one} used={used} onSaved={saved} />)}
-    </section>
+      <section aria-labelledby="answers">
+        <h2 id="answers">{text.answers}</h2>
+        {answers.error ? retry(text.answersFailed, () => setAnswersVersion(answersVersion + 1)) : !answers.data ? <Loading locale={locale} /> : <>
+          <Input type="search" aria-label={text.search} placeholder={text.search} value={wanted} onChange={(event) => setWanted(event.target.value)} />
+          <details className="knowledge-rows"><summary>{text.add}</summary><AnswerForm locale={locale} used={used} onSaved={saved} /></details>
+          {found.length > 0 ? <div className="knowledge-rows">{found.map((one) => <Entry key={one.key} locale={locale} summary={one} used={used} onSaved={saved} />)}</div>
+            : <Nothing>{all.length ? text.noMatch : text.noAnswers}</Nothing>}
+        </>}
+        <details><summary>{text.reads}</summary><p>{text.answersHelp}</p></details>
+      </section>
+    </div>
   </div>;
 }
