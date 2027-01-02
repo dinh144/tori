@@ -52,6 +52,8 @@ class PublicStore(BaseModel):
     place: Point
     bounds: tuple[float, float, float, float]
     area: str
+    address: str | None
+    map_url: str | None
     days: list[StoreDay]
     workshop_path: str = "/workshop"
     pickup_path: str = "/checkout"
@@ -119,6 +121,8 @@ def stores(
             place=routes()[store.code]["store"],
             bounds=routes()[store.code]["bounds"],
             area=nearest_ward(store.code),
+            address=store.address,
+            map_url=store.map_url,
             days=[
                 StoreDay.model_validate(
                     {"day": day, "intervals": planned.get((store.id, day))}

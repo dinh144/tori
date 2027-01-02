@@ -71,6 +71,7 @@ from tori.models import (
     ReturnClaim,
     Service,
     Shipment,
+    Store,
     TillShift,
     TradeIn,
     Transfer,
@@ -182,6 +183,15 @@ class HandoverVisit(BaseModel):
     ends: bool
 
 
+class CashReceipt(BaseModel):
+    amount_minor: int
+    recorded_at: datetime
+    recorded_by: str
+    store_id: int
+    store_name_vi: str
+    store_name_en: str
+
+
 class DeskPickup(BookingView):
     store_id: int
     day: date
@@ -239,6 +249,7 @@ class DeskOrder(DeskOrderSummary):
     repair: OrderRepair | None
     operator_store_id: int | None
     cash: CashPaymentView | None
+    cash_receipt: CashReceipt | None
     cash_deadline: datetime | None
     cash_refunds: list[CashRefundView]
     currency: str
@@ -679,6 +690,34 @@ def order_detail(
         received = old_bike_order(db, credit) if credit is not None else None
         payment = db.get(Payment, order.id)
         cash = cash_view(order, payment)
+        receipt = None
+        if cash is not None and cash.state == "cash_received":
+            receipt_row = db.execute(
+                select(OrderHistory, User.email, Store)
+                .join(User, User.id == OrderHistory.actor_id)
+                .join(Store, Store.id == OrderHistory.details["store_id"].as_integer())
+                .where(
+                    OrderHistory.order_id == order.id,
+                    or_(
+                        OrderHistory.operation == "collect",
+                        OrderHistory.operation.like("deliver:%"),
+                    ),
+                    OrderHistory.details.has_key("amount_minor"),
+                    *([Store.id == store_id] if store_id is not None else []),
+                )
+                .order_by(OrderHistory.recorded_at.desc(), OrderHistory.id.desc())
+            ).first()
+            if receipt_row is not None:
+                history, email, store = receipt_row
+                details = history.details or {}
+                receipt = CashReceipt(
+                    amount_minor=int(details["amount_minor"]),
+                    recorded_at=history.recorded_at,
+                    recorded_by=email,
+                    store_id=store.id,
+                    store_name_vi=store.name_vi,
+                    store_name_en=store.name_en,
+                )
         refunds = scoped_refunds(db, [order.id], store_id)[order.id]
         payment_status = customer_payment_status(
             order.state, order.total_minor, payment, refunds
@@ -772,6 +811,7 @@ def order_detail(
             counter=desk_counter_sale(db, order, now),
             repair=order_repair(db, order.id),
             cash=cash,
+            cash_receipt=receipt,
             cash_deadline=order.deadline if cash is not None else None,
             cash_refunds=[
                 CashRefundView.model_validate(refund)

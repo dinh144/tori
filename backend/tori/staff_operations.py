@@ -1,9 +1,17 @@
 import os
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    Field,
+    StringConstraints,
+    UrlConstraints,
+    field_validator,
+)
 from sqlalchemy import (
     ColumnElement,
     Text,
@@ -22,7 +30,13 @@ from sqlalchemy.orm import Session
 
 from tori.accents import fold, folded
 from tori.account_security import require_recent_sign_in
-from tori.admin_audit import audit_change, changed, product_names, store_names
+from tori.admin_audit import (
+    AuditField,
+    audit_change,
+    changed,
+    product_names,
+    store_names,
+)
 from tori.auth import clear_two_step_code_attempts
 from tori.availability import sellable_quantity, sellable_variant
 from tori.checkout import conflict
@@ -67,6 +81,30 @@ class DeskStore(BaseModel):
     id: int
     name_vi: str
     name_en: str
+    address: str | None
+    map_url: str | None
+
+
+class StoreDetailsUpdate(BaseModel):
+    address: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
+    map_url: Annotated[AnyHttpUrl, UrlConstraints(max_length=2000)] | None = None
+
+    @field_validator("map_url")
+    @classmethod
+    def allowed_map_url(cls, value: AnyHttpUrl | None) -> AnyHttpUrl | None:
+        if value is None:
+            return None
+        parsed = urlsplit(str(value))
+        host = (parsed.hostname or "").lower()
+        allowed = parsed.scheme == "https" and (
+            host in {"maps.app.goo.gl", "maps.google.com", "www.openstreetmap.org"}
+            or (host == "www.google.com" and parsed.path.startswith("/maps/"))
+        )
+        if not allowed:
+            raise ValueError("Map link must point to a supported map service")
+        return value
 
 
 # Below what the column holds: goods sold before can always come back.
@@ -82,9 +120,55 @@ def stores(request: Request, response: Response, db: Database) -> list[DeskStore
         if actor.store_id is not None:
             query = query.where(Store.id == actor.store_id)
         return [
-            DeskStore(id=row.id, name_vi=row.name_vi, name_en=row.name_en)
+            DeskStore(
+                id=row.id,
+                name_vi=row.name_vi,
+                name_en=row.name_en,
+                address=row.address,
+                map_url=row.map_url,
+            )
             for row in db.scalars(query)
         ]
+
+
+@router.put("/stores/{store_id}", dependencies=mutation)
+def update_store(
+    store_id: int,
+    data: StoreDetailsUpdate,
+    request: Request,
+    response: Response,
+    db: Database,
+) -> DeskStore:
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db, admin_only=True)
+        if not 0 < store_id <= 2_147_483_647:
+            raise HTTPException(404, detail={"code": "unknown_store"})
+        store = db.get(Store, store_id, with_for_update=True)
+        if store is None:
+            raise HTTPException(404, detail={"code": "unknown_store"})
+        before: dict[AuditField, str | None] = {
+            "address": store.address,
+            "map_url": store.map_url,
+        }
+        store.address = data.address
+        store.map_url = str(data.map_url) if data.map_url else None
+        audit_change(
+            db,
+            actor.id,
+            "store.update",
+            store_id=store.id,
+            changes=changed(
+                before, {"address": store.address, "map_url": store.map_url}
+            ),
+        )
+        return DeskStore(
+            id=store.id,
+            name_vi=store.name_vi,
+            name_en=store.name_en,
+            address=store.address,
+            map_url=store.map_url,
+        )
 
 
 class DeskStock(BaseModel):

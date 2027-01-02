@@ -237,7 +237,10 @@ def test_a_question_is_forgotten_after_ninety_days_also_without_a_model(
         db.add(translation)
         db.commit()
         try:
-            for question in ("bọc giấy hoa được ko", "có cho mượn xe không"):
+            for question in (
+                f"câu hỏi chưa có câu trả lời {uuid4().hex}",
+                f"câu hỏi khác chưa có câu trả lời {uuid4().hex}",
+            ):
                 ask(client, question)
             younger, older = gaps(admin)
             with db.begin():

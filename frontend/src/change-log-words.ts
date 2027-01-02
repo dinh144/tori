@@ -138,6 +138,7 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "trade_in.decline": { name: ["Từ chối thu cũ", "Decline trade-in"], says: ["đã từ chối thu một xe cũ", "declined a trade-in"] },
   "pre_owned.create": { name: ["Đăng bán xe cũ", "List pre-owned bike"], says: ["đã đăng bán xe cũ {một chiếc xe}", "listed the pre-owned bike {a bike}"] },
   "pre_owned.update": { name: ["Sửa xe cũ bán lại", "Edit pre-owned bike"], says: ["đã sửa thông tin xe cũ {một chiếc xe}", "edited the pre-owned bike {a bike}"] },
+  "store.update": { name: ["Sửa thông tin cửa hàng", "Edit store information"], says: ["đã sửa thông tin cửa hàng", "edited the store information"] },
 };
 
 type Write = (value: never, locale: Locale) => string;
@@ -173,6 +174,7 @@ const states: Record<string, Pair> = {
 };
 
 export const fields: Record<string, Field> = {
+  address: { words: ["địa chỉ cửa hàng", "store address"], write: quoted },
   name_vi: { words: ["tên tiếng Việt", "Vietnamese name"], write: quoted }, name_en: { words: ["tên tiếng Anh", "English name"], write: quoted },
   title_vi: { words: ["tiêu đề tiếng Việt", "Vietnamese title"], write: quoted }, title_en: { words: ["tiêu đề tiếng Anh", "English title"], write: quoted },
   description_vi: { words: ["mô tả tiếng Việt", "Vietnamese description"], write: quoted }, description_en: { words: ["mô tả tiếng Anh", "English description"], write: quoted },
@@ -206,6 +208,7 @@ export const fields: Record<string, Field> = {
   active: { words: ["trạng thái", "status"], write: inUse },
   cover: { words: ["ảnh bìa từ", "cover photo from"] },
   source_url: { words: ["nguồn video", "video URL"] },
+  map_url: { words: ["đường dẫn bản đồ", "map link"], write: quoted },
   poster_path: { words: ["ảnh bìa video", "video poster"] },
   rights_record: { words: ["ghi nhận bản quyền", "rights record"], write: quoted },
   photo_order: { words: ["thứ tự ảnh", "photo order"] },

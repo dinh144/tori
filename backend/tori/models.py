@@ -68,6 +68,8 @@ class Store(Base):
     code: Mapped[str] = mapped_column(Text, unique=True)
     name_vi: Mapped[str] = mapped_column(Text)
     name_en: Mapped[str] = mapped_column(Text)
+    address: Mapped[str | None] = mapped_column(Text)
+    map_url: Mapped[str | None] = mapped_column(Text)
 
 
 class User(Base):

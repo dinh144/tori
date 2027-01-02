@@ -10,6 +10,7 @@ const code = /\b[a-z]+(?:_[a-z]+)+\b/;
 const same = /^(Tori|Email|SKU|TORI10|brake-tune|[\w.]+\.(com|vn)|Giant [\w ]+ \(\d{4}\))$/;
 // The name of the language, and a town, stand in English sentences too.
 const names = /Tiếng Việt|Cần Thơ/g;
+const fixedWords = new Set(["https://maps.google.com/..."]);
 
 const shop = ["/", "/bikes", "/bikes/giant-escape-disc-2", "/bikes/trek-marlin-6-gen-3", "/bikes/trek-precaliber-20-7-speed", "/bikes/brompton-c-line-4-speed",
   "/compare?bike=giant-escape-disc-2&bike=trek-marlin-6-gen-3", "/riding-gear", "/parts-tools", "/gear/bell-sidetrack-2", "/fit", "/bench", "/cart", "/checkout",
@@ -17,7 +18,7 @@ const shop = ["/", "/bikes", "/bikes/giant-escape-disc-2", "/bikes/trek-marlin-6
   "/terms", "/shipping", "/returns", "/privacy", "/faq", "/stores", "/no-such-page"];
 // /admin/users, /admin/journal and the like list what people wrote; their own words are checked all the same.
 const desk = ["orders", "counter", "price-suggestions", "forecast", "returns", "pickup-queue", "pickup-calendar", "support", "workshop/assessments", "workshop-calendar", "trade-ins", "services", "stock", "delivery-areas", "delivery-fees",
-  "products", "products/giant-escape-disc-2", "categories", "discounts", "rewards", "journal", "journal/edit", "reviews", "launch", "revenue", "refunds", "users", "account-deletions", "assistant", "audit", "csv"];
+  "products", "products/giant-escape-disc-2", "categories", "discounts", "rewards", "journal", "journal/edit", "reviews", "launch", "revenue", "refunds", "users", "account-deletions", "assistant", "audit", "csv", "stores"];
 
 /** What a reader sees or hears, piece by piece, without the parts marked as another language. */
 async function words(page: Page, path: string, locale: "vi" | "en") {
@@ -93,7 +94,7 @@ async function check(page: Page, path: string) {
   const vi = await words(page, path, "vi");
   const isFact = await read();
   expect.soft(en.filter((text) => vietnamese.test(text.replace(names, "")) && !isWritten(text)), "Vietnamese on the English page").toEqual([]);
-  expect.soft(vi.filter((text) => en.includes(text) && /[a-z]{3}/i.test(text) && !isFact(text)), "the same words on both pages").toEqual([]);
+  expect.soft(vi.filter((text) => en.includes(text) && /[a-z]{3}/i.test(text) && !fixedWords.has(text) && !isFact(text)), "the same words on both pages").toEqual([]);
   expect.soft([...en, ...vi].filter((text) => code.test(text)), "codes").toEqual([]);
 }
 

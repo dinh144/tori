@@ -6,6 +6,8 @@ import test_checkout
 import test_counter
 import test_rewards
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 from test_abuse_limits import at, book, open_days, visitor
 from test_admin import png
 from test_admin_routes import routes
@@ -19,7 +21,10 @@ from test_returns import ask_with_photos, bought, uploaded
 from test_warranty import order_units
 from test_warranty_photos import ask
 
+from tori.db import database_engine
 from tori.main import app
+from tori.models import AdminAuditEvent, OrderHistory, Payment, Store
+from tori.rates import database_time
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
@@ -72,9 +77,86 @@ def test_admin_authorization(
         visitor(uuid4().hex) as local,
     ):
         staff_login(staff, other)
-        staff_login(local, store)
+        local_id = staff_login(local, store)
         [desk] = staff.get("/api/admin/desk-stores").json()
         assert desk["id"] == other
+        stores_before = admin.get("/api/admin/desk-stores")
+        assert stores_before.status_code == 200
+        original = next(row for row in stores_before.json() if row["id"] == store)
+        updated = admin.put(
+            f"/api/admin/stores/{store}",
+            headers=headers,
+            json={
+                "address": f"  1 Main Street {uuid4().hex}  ",
+                "map_url": "https://maps.google.com/store",
+            },
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["address"].startswith("1 Main Street ")
+        assert updated.json()["map_url"] == "https://maps.google.com/store"
+        with Session(database_engine()) as db:
+            assert (
+                db.scalar(
+                    select(AdminAuditEvent.id).where(
+                        AdminAuditEvent.action == "store.update",
+                        AdminAuditEvent.store_id == store,
+                    )
+                )
+                is not None
+            )
+        assert (
+            admin.put(
+                f"/api/admin/stores/{store}",
+                headers=headers,
+                json={"address": "   ", "map_url": None},
+            ).status_code
+            == 422
+        )
+        assert (
+            admin.put(
+                f"/api/admin/stores/{store}",
+                headers=headers,
+                json={
+                    "address": "1 Main Street",
+                    "map_url": "https://example.com/" + "a" * 2000,
+                },
+            ).status_code
+            == 422
+        )
+        for map_url in (
+            "http://maps.google.com/store",
+            "https://example.com/store",
+            "javascript:alert(1)",
+        ):
+            assert (
+                admin.put(
+                    f"/api/admin/stores/{store}",
+                    headers=headers,
+                    json={"address": "1 Main Street", "map_url": map_url},
+                ).status_code
+                == 422
+            )
+        assert (
+            admin.put(
+                "/api/admin/stores/2147483648",
+                headers=headers,
+                json={"address": "1 Main Street", "map_url": None},
+            ).status_code
+            == 404
+        )
+        assert (
+            admin.put(
+                "/api/admin/stores/2147483647",
+                headers=headers,
+                json={"address": "1 Main Street", "map_url": None},
+            ).status_code
+            == 404
+        )
+        with Session(database_engine()) as db, db.begin():
+            row = db.get(Store, store)
+            assert row is not None
+            row.address = original["address"]
+            row.map_url = original["map_url"]
         suggestions = staff.get("/api/admin/suggestions").json()
         test_counter.close_all()
         shift = test_counter.open_till(admin, store)
@@ -99,6 +181,39 @@ def test_admin_authorization(
         transfer_id = buyer.get(f"/api/orders/{transfer_order}").json()["transfers"][0][
             "id"
         ]
+        original_payment: tuple[str, str, str | None, str | None]
+        with Session(database_engine()) as db, db.begin():
+            payment = db.get(Payment, transfer_order)
+            assert payment is not None
+            original_payment = (
+                payment.method,
+                payment.state,
+                payment.provider_intent_id,
+                payment.provider_session_id,
+            )
+            payment.method = "cash_pickup"
+            payment.state = "cash_received"
+            payment.provider_intent_id = None
+            payment.provider_session_id = None
+            db.add(
+                OrderHistory(
+                    order_id=UUID(transfer_order),
+                    operation="collect",
+                    actor_id=local_id,
+                    recorded_at=database_time(db),
+                    details={"store_id": store, "amount_minor": payment.expected_minor},
+                )
+            )
+        source_detail = staff.get(f"/api/admin/orders/{transfer_order}")
+        assert source_detail.status_code == 200, source_detail.text
+        assert source_detail.json()["cash_receipt"] is None
+        with Session(database_engine()) as db, db.begin():
+            payment = db.get(Payment, transfer_order)
+            assert payment is not None
+            payment.method, payment.state = original_payment[:2]
+            payment.provider_intent_id, payment.provider_session_id = original_payment[
+                2:
+            ]
 
         names = {"name_vi": "City", "name_en": "City"}
         copy = {"name": "City", "description": "Bike"}
@@ -122,6 +237,10 @@ def test_admin_authorization(
             "PATCH categories/{code}": names,
             "POST categories/{code}/retire": None,
             "GET audit": None,
+            "PUT stores/{store_id}": {
+                "address": "1 Main Street",
+                "map_url": None,
+            },
             "POST products": {
                 "slug": sku,
                 "kind": "bike",
@@ -476,9 +595,11 @@ def test_admin_authorization(
                 )
                 context = (case, role, response.status_code)
                 if role == "guest":
-                    assert response.status_code in (401, 403), context
+                    allowed: tuple[int, ...] = (401, 403)
+                    assert response.status_code in allowed, context
                 elif role == "customer" or case in admin_only:
-                    assert response.status_code == 403, context
+                    expected: tuple[int, ...] = (403,)
+                    assert response.status_code in expected, context
                 elif case in store_only:
                     assert response.status_code == 404, context
                     if method == "GET":

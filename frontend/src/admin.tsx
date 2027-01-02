@@ -72,6 +72,7 @@ const StaffRefunds = lazyPage(async () => (await import("./staff-refunds")).Staf
 const StaffReconciliation = lazyPage(async () => (await import("./staff-reconciliation")).StaffReconciliation);
 const StaffWorkshopReport = lazyPage(async () => (await import("./staff-workshop-report")).StaffWorkshopReport);
 const AdminOverview = lazyPage(async () => (await import("./admin-overview")).AdminOverview);
+const AdminStores = lazyPage(async () => (await import("./admin-stores")).AdminStores);
 const StaffRevenue = lazyPage(async () => (await import("./staff-revenue")).StaffRevenue);
 const StaffMailFailures = lazyPage(async () => (await import("./staff-mail-failures")).StaffMailFailures);
 const StaffForecast = lazyPage(async () => (await import("./staff-forecast")).StaffForecast);
@@ -546,6 +547,7 @@ export function Admin({ locale, setLocale, dark, setDark, shopHeader }: { locale
           <Route path="/admin/pickup-queue" element={<StaffPickupQueue locale={locale} />} />
           <Route path="/admin/orders/:orderId" element={<StaffOrder locale={locale} role={profile.role} />} />
           <Route path="/admin/stock" element={<StaffStock locale={locale} />} />
+          <Route path="/admin/stores" element={<PageBoundary locale={locale} path="/admin/stores"><AdminStores locale={locale} editable={profile.role === "admin"} /></PageBoundary>} />
           <Route path="/admin/pickup-calendar" element={<StaffCalendar key="pickup" locale={locale} role={profile.role} mode="pickup" />} />
           <Route path="/admin/delivery-areas" element={<DeliveryAreas locale={locale} role={profile.role} />} />
           <Route path="/admin/delivery-fees" element={<DeliveryFees locale={locale} role={profile.role} />} />

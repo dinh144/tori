@@ -113,7 +113,7 @@ test("terms tell how late and how often each kind of visit can be moved or cance
 
 test("shipping sends to the Stores page for the opening hours, which are published there", () => {
   expect(policyCopy.shipping.vi.sections[1][1][0]).toContain("giờ mở cửa từng ngày có ở trang Cửa hàng");
-  expect(policyCopy.shipping.en.sections[1][1][0]).toContain("opening hours of each day are on the Stores page");
+  expect(policyCopy.shipping.en.sections[1][1][0]).toContain("their addresses, where published, and each day's opening hours are on the Stores page");
 });
 
 test("privacy tells how long backups stay and what holds up a deletion", () => {

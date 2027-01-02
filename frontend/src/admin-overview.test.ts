@@ -6,8 +6,8 @@ test("daily links and the page search share the role boundary", () => {
   const admin = pagesFor("admin");
   const staff = pagesFor("staff").flatMap(group => group.items.map(([path]) => path));
   expect(admin[0].items).toHaveLength(8);
-  expect(admin.flatMap(group => group.items)).toHaveLength(41);
-  expect(staff).toHaveLength(17);
+  expect(admin.flatMap(group => group.items)).toHaveLength(42);
+  expect(staff).toHaveLength(18);
   expect(staff).not.toContain("");
   expect(staff).toContain("orders");
   expect(staff).not.toContain("revenue");
