@@ -23,6 +23,7 @@ function DeskApp() {
   const [profile, setProfile] = useState<Profile | null>();
   const [problem, setProblem] = useState<"connection" | "login" | "request">();
   const [busy, setBusy] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const operation = useRef(false);
   const profileRead = useRef<AbortController>(null);
   const { dark, setDark } = useTheme(true);
@@ -113,6 +114,7 @@ function DeskApp() {
 
   function signOut() {
     void run(async () => {
+      setSigningOut(true);
       setProblem(undefined);
       try {
         await request("/logout", { method: "POST" });
@@ -120,6 +122,8 @@ function DeskApp() {
         setProblem(undefined);
       } catch (failure) {
         setProblem(failure instanceof RequestError && failure.status < 500 ? "request" : "connection");
+      } finally {
+        setSigningOut(false);
       }
     });
   }
@@ -136,7 +140,7 @@ function DeskApp() {
         <p role="alert">{vi ? "Không kết nối được với cửa hàng. Kiểm tra mạng; không thu tiền khi chưa xác nhận giao dịch." : "Could not reach the shop. Check your connection; do not take payment until the sale is confirmed."}</p>
         <Button variant="outline" disabled={busy} onClick={() => void run(() => readProfile(profile))}>{vi ? "Thử kết nối lại" : "Retry connection"}</Button>
       </section> : problem && <p className="counter-screen" role="alert">{problem === "login" ? (vi ? "Không thể đăng nhập." : "Could not sign in.") : (vi ? "Không thể hoàn tất yêu cầu." : "Could not complete the request.")}</p>}
-      {profile === undefined ? <LoadStatus locale={locale} error={false} /> : profile === null ?
+      {signingOut || profile === undefined ? <LoadStatus locale={locale} error={false} /> : profile === null ?
         problem !== "connection" && <section className="admin-panel counter-desktop-signin">
           <h1>{vi ? "Đăng nhập quầy bán hàng" : "Sign in to the counter"}</h1>
           <form className="staff-panels" method="post" onSubmit={signIn}>

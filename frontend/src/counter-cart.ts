@@ -19,6 +19,13 @@ export const maxQuantity = 10;
 
 export const emptyCart = (): CounterCart => ({ key: crypto.randomUUID(), lines: [], codes: [], sent: false });
 
+type SaleDraft = { cart: CounterCart; received: string; contact: { name: string; email: string; phone: string } };
+
+export function withSaleCart(draft: SaleDraft | undefined, cart: CounterCart): SaleDraft {
+  if (draft?.cart.key === cart.key && cart.lines.length && !cart.sent) return { ...draft, cart };
+  return { cart, received: "", contact: { name: "", email: "", phone: "" } };
+}
+
 /** The cart this clerk left at this store. It holds goods only, never the customer's contact. */
 export function loadCart(place: string): CounterCart {
   try {

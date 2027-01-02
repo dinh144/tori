@@ -1,7 +1,19 @@
 import { expect, test } from "vitest";
-import { cashDigits, cashText, emptyCart, maxLines, maxQuantity, withItem } from "./counter-cart";
+import { cashDigits, cashText, emptyCart, maxLines, maxQuantity, withItem, withSaleCart } from "./counter-cart";
 
 const item = (sku: string) => ({ sku, name_vi: sku, name_en: sku, options: {}, unit_vnd: 10_000, available: 20, exact: true });
+
+test("customer details and cash belong only to the current unsent basket", () => {
+  const cart = withItem(emptyCart(), item("A"));
+  const contact = { name: "Customer A", email: "first@example.test", phone: "0123456789" };
+  const draft = { cart, contact, received: "10000" };
+  expect(withSaleCart(draft, withItem(cart, item("B")))).toMatchObject({ contact, received: "10000" });
+  for (const next of [emptyCart(), { ...cart, lines: [] }, withItem(emptyCart(), item("A")), { ...cart, sent: true }]) {
+    const cleared = withSaleCart(draft, next);
+    expect(cleared).toEqual({ cart: next, contact: { name: "", email: "", phone: "" }, received: "" });
+    expect(withSaleCart(cleared, { ...cart, sent: false }).contact.email).toBe("");
+  }
+});
 
 test("scanning counts up one line and stops at the limits of an order", () => {
   let cart = emptyCart();

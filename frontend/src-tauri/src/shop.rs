@@ -56,6 +56,7 @@ fn route(method: &Method, path: &str) -> Option<Route> {
 
 impl Shop {
     pub fn new(origin: &str) -> Result<Self, &'static str> {
+        let origin = origin.strip_suffix('/').unwrap_or(origin);
         let url = Url::parse(origin).map_err(|_| "configuration")?;
         if url.scheme() != "https" || url.origin().ascii_serialization() != origin {
             return Err("configuration");
@@ -145,7 +146,8 @@ mod tests {
     #[test]
     fn origin_must_be_one_canonical_https_origin() {
         assert!(Shop::new("https://shop.test:9443").is_ok());
-        for invalid in ["http://shop.test", "https://shop.test/", "https://shop.test:443", "https://user@shop.test", "https://shop.test?x=1"] {
+        assert_eq!(Shop::new("https://shop.test:9443/").unwrap().origin, "https://shop.test:9443");
+        for invalid in ["http://shop.test", "https://shop.test//", "https://shop.test/path/", "https://shop.test:443", "https://user@shop.test", "https://shop.test?x=1/"] {
             assert!(Shop::new(invalid).is_err(), "{invalid}");
         }
     }
