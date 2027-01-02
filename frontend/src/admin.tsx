@@ -490,7 +490,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/pickup-queue" element={<StaffPickupQueue locale={locale} />} />
           <Route path="/admin/orders/:orderId" element={<StaffOrder locale={locale} role={profile.role} />} />
           <Route path="/admin/stock" element={<StaffStock locale={locale} />} />
-          <Route path="/admin/stores" element={<AdminStores locale={locale} editable={profile.role === "admin"} />} />
+          <Route path="/admin/stores" element={<PageBoundary locale={locale} path="/admin/stores"><AdminStores locale={locale} editable={profile.role === "admin"} /></PageBoundary>} />
           <Route path="/admin/pickup-calendar" element={<StaffCalendar key="pickup" locale={locale} role={profile.role} mode="pickup" />} />
           <Route path="/admin/delivery-areas" element={<DeliveryAreas locale={locale} role={profile.role} />} />
           <Route path="/admin/delivery-fees" element={<DeliveryFees locale={locale} role={profile.role} />} />
