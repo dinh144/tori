@@ -27,7 +27,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       return route.continue();
     });
     await page.goto("/admin");
-    await expect(page.getByRole("heading", { name: "Tổng quan" })).toBeVisible();
+    await expect(page).toHaveURL("/admin/orders");
+    await page.goto("/admin/stock");
+    await expect(page.getByRole("heading", { name: "Kho hàng", level: 1 })).toBeVisible();
     await page.keyboard.press("Control+k");
     const search = page.getByRole("dialog").getByRole("combobox");
     await expect(search).toBeFocused();
@@ -95,9 +97,11 @@ for (const { locale, headline, refunds, reason } of [
     } }));
     await page.goto("/admin/orders");
     const order = page.getByRole("link", { name: "FC9AA5B0" });
-    await expect(order).toContainText(headline);
+    await expect(page.getByRole("row").filter({ has: order })).toContainText(headline);
     await order.click();
-    await expect(page.getByText(`${orderId} · ${headline}`)).toBeVisible();
+    await expect(page).toHaveURL(`/admin/orders/${orderId}`);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("FC9AA5B0");
+    await expect(page.getByRole("main").getByRole("status").filter({ hasText: headline })).toBeVisible();
     await expect(page.getByRole("alert")).toContainText(reason);
     await expect(page.getByRole("main").getByRole("listitem")).toHaveText(refunds);
     await expect(page.getByRole("note").getByRole("link")).toHaveAttribute("href", "/admin/refunds");
@@ -277,7 +281,7 @@ test("staff announce a pickup order and its customer sees that it is ready", asy
     const sent: string[] = [];
     desk.on("request", (request) => { if (request.method() === "POST") sent.push(new URL(request.url()).pathname); });
     await ready.click();
-    await expect(desk.getByText(/^Sẵn sàng để nhận · /)).toBeFocused();
+    await expect(desk.locator("section", { has: desk.getByRole("heading", { name: "Nhận tại cửa hàng" }) }).getByText("Sẵn sàng để nhận", { exact: true })).toBeFocused();
     await expect(ready).toHaveCount(0);
     // A late second click or Enter must not mark the order collected.
     await desk.mouse.down();
@@ -312,7 +316,7 @@ test("a refused role grant says what to do next", async ({ page }) => {
     const vi = locale === "vi";
     await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
     await page.goto("/admin/users");
-    const person = page.locator(".admin-panel", { has: page.getByRole("heading", { name: "employee@example.test" }) });
+    const person = page.locator(".desk-record", { has: page.getByRole("heading", { name: "employee@example.test" }) });
     await person.getByRole("combobox", { name: vi ? "Vai trò" : "Role" }).selectOption("admin");
     await person.getByLabel(vi ? "Lý do" : "Reason").fill("New hire");
     for (const [status, code, text] of [
