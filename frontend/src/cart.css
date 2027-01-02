@@ -85,7 +85,7 @@
   .cart-summary dd { margin-block-end: .75rem; text-align: start; }
 }
 .cart-empty .nothing { width: 100%; gap: .75rem; }
-.cart-empty .nothing p { font: 700 var(--h-1)/1.25 var(--display); }
+.cart-empty .nothing h1 { margin: 0; }
 .cart-empty .nothing > a:last-child { padding-block: .75rem; }
 .cart-tray { min-height: 0; overflow-y: auto; }
 .cart-tray-items { overscroll-behavior: contain; }

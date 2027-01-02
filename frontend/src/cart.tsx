@@ -13,6 +13,7 @@ import { Tick, useReflow } from "./reflow";
 import { optionText } from "./variant-choices";
 import { RateCredit } from "./rate-credit";
 import { Button } from "./components/ui/button";
+import { Empty } from "./components/ui/empty";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Loading, Nothing, PageHeader, WaitButton } from "./states";
 import "./cart.css";
@@ -394,10 +395,9 @@ export function CartPage({ locale, currency }: Display) {
     hadItems.current = count > 0;
   }, [count, empty]);
   if (empty) return <section className="cart-page cart-empty" ref={page} tabIndex={-1}>
-    <Nothing next={<><Button render={<Link to="/bikes" />}>{vi ? "Xem xe đạp" : "Shop bikes"}</Button>
-      <Link to="/riding-gear">{vi ? "Xem đồ đi xe" : "Shop riding gear"}</Link></>}>
-      {text.empty}
-    </Nothing>
+    <Empty className="nothing"><h1>{text.empty}</h1>
+      <Button render={<Link to="/bikes" />}>{vi ? "Xem xe đạp" : "Shop bikes"}</Button>
+      <Link to="/riding-gear">{vi ? "Xem đồ đi xe" : "Shop riding gear"}</Link></Empty>
   </section>;
   return <section className="cart-page">
     <PageHeader title={text.title}
