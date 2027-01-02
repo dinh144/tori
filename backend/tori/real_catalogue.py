@@ -3,6 +3,7 @@
 import argparse
 import csv
 import re
+from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
 from itertools import product as combinations
@@ -21,7 +22,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import func, literal, or_, select, update
+from sqlalchemy import Update, cast, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.orm import Session
 
@@ -108,9 +109,9 @@ def read_box_notes(path: Path) -> dict[str, BoxNotes]:
     return TypeAdapter(dict[str, BoxNotes]).validate_json(path.read_bytes())
 
 
-def fill_box_notes(db: Session, notes: dict[str, BoxNotes]) -> None:
+def box_note_updates(notes: dict[str, BoxNotes]) -> Iterator[Update]:
     for slug, pair in sorted(notes.items()):
-        db.execute(
+        yield (
             update(Product)
             .where(
                 Product.slug == slug,
@@ -120,15 +121,20 @@ def fill_box_notes(db: Session, notes: dict[str, BoxNotes]) -> None:
             .values(
                 box_contents=func.coalesce(
                     Product.box_contents,
-                    literal(pair.box_contents.model_dump(mode="json"), JSONB),
+                    cast(literal(pair.box_contents.model_dump_json()), JSONB),
                 ),
                 assembly=func.coalesce(
                     Product.assembly,
-                    literal(pair.assembly.model_dump(mode="json"), JSONB),
+                    cast(literal(pair.assembly.model_dump_json()), JSONB),
                 ),
                 revision=Product.revision + 1,
             )
         )
+
+
+def fill_box_notes(db: Session, notes: dict[str, BoxNotes]) -> None:
+    for statement in box_note_updates(notes):
+        db.execute(statement)
 
 
 # "From 11.3 kg" is the lightest build, not the weight of the bike on sale.

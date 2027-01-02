@@ -12,9 +12,12 @@ from uuid import uuid4
 import anthropic
 import httpx2
 import pytest
-from fastapi import FastAPI, Request
+from anyio import CancelScope
+from anyio.lowlevel import checkpoint
+from fastapi import FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from test_checkout import (
     checkout_data,
@@ -27,19 +30,20 @@ from test_revenue import Till, till
 
 from tori import revenue, revenue_query
 from tori.account_mail import demo_activity_domain
-from tori.admin import administrator
-from tori.auth import require_origin
-from tori.db import database_engine, db_session
+from tori.assistant_budget import Reservation
+from tori.auth import current_user, require_origin
+from tori.db import database_engine, db_session, long_session
 from tori.main import app
 from tori.models import Session as LoginSession
+from tori.models import User
 from tori.rates import local_time
 
 __all__ = ["checkout_data", "till"]
 
 path = "/api/admin/revenue/ask"
 question = "Net revenue in the last 30 days?"
-Parameters = ParamSpec("Parameters")
-Result = TypeVar("Result")
+P = ParamSpec("P")
+T = TypeVar("T")
 
 
 def selection(period: str = "30d") -> SimpleNamespace:
@@ -64,7 +68,7 @@ def model(monkeypatch: pytest.MonkeyPatch) -> tuple[AsyncMock, Mock, Mock]:
     async def fake_provider(key: str) -> AsyncIterator[SimpleNamespace]:
         yield SimpleNamespace(messages=SimpleNamespace(create=create))
 
-    reserve = Mock(return_value=object())
+    reserve = Mock(return_value=Reservation(date(2027, 1, 2), 12_000_000, uuid4()))
     settle = Mock()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "local-test")
     monkeypatch.setattr(revenue_query, "provider", fake_provider)
@@ -94,8 +98,7 @@ def authorized_endpoint(monkeypatch: pytest.MonkeyPatch) -> RevenueClient:
     endpoint = FastAPI()
     endpoint.include_router(revenue_query.router, prefix="/api")
 
-    async def actor() -> SimpleNamespace:
-        return SimpleNamespace(id=uuid4())
+    user = SimpleNamespace(id=uuid4(), role="admin")
 
     async def database() -> Mock:
         return Mock(spec=Session)
@@ -104,16 +107,15 @@ def authorized_endpoint(monkeypatch: pytest.MonkeyPatch) -> RevenueClient:
         require_origin(request)
 
     async def run_inline(
-        function: Callable[Parameters, Result],
-        *args: Parameters.args,
-        **kwargs: Parameters.kwargs,
-    ) -> Result:
+        function: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+    ) -> T:
         return function(*args, **kwargs)
 
-    endpoint.dependency_overrides[administrator] = actor
     endpoint.dependency_overrides[db_session] = database
+    endpoint.dependency_overrides[long_session] = database
     endpoint.dependency_overrides[require_origin] = origin_check
     monkeypatch.setattr(revenue_query, "run_in_threadpool", run_inline)
+    monkeypatch.setattr(revenue_query, "current_user", lambda *_: user)
     monkeypatch.setenv("APP_ORIGIN", origin)
     return RevenueClient(endpoint)
 
@@ -161,6 +163,7 @@ def test_fresh_admin_answer_matches_report_and_settles_priced_usage(
     create, reserve, settle = model
     create.assert_awaited_once()
     assert reserve.call_args.args[2] >= 41_750
+    assert reserve.call_args.kwargs == {"customer_assistant": False}
     settle.assert_called_once_with(reserve.return_value, 41_750)
 
 
@@ -208,9 +211,7 @@ def test_budget_refusal_never_calls_provider(
     model: tuple[AsyncMock, Mock, Mock],
 ) -> None:
     create, reserve, settle = model
-    reserve.side_effect = lambda principal, address, maximum: (
-        "budget" if maximum > 40_000 else reserve.return_value
-    )
+    reserve.return_value = "budget"
     response = authorized_endpoint.post(
         path, headers=headers, json={"question": question}
     )
@@ -233,6 +234,97 @@ def test_provider_failure_settles_and_does_not_return_figures(
     assert response.status_code == 503
     assert response.json() == {"detail": {"code": "ai_unavailable"}}
     settle.assert_called_once_with(reserve.return_value, reserve.call_args.args[2])
+
+
+def test_revenue_asks_without_taking_a_shop_database_slot(
+    authorized_endpoint: RevenueClient, model: tuple[AsyncMock, Mock, Mock]
+) -> None:
+    async def shop_slots_are_busy() -> None:
+        pytest.fail("Revenue questions must not take a regular database slot")
+
+    authorized_endpoint.endpoint.dependency_overrides[db_session] = shop_slots_are_busy
+    model[0].return_value.content = []
+    response = authorized_endpoint.post(
+        path, headers=headers, json={"question": question}
+    )
+    assert response.status_code == 200
+    model[0].assert_awaited_once()
+    assert model[1].call_args.kwargs == {"customer_assistant": False}
+
+
+@pytest.mark.parametrize(("role", "status"), [(None, 401), ("staff", 403)])
+def test_revenue_refuses_unauthorized_call_before_reserving(
+    authorized_endpoint: RevenueClient,
+    model: tuple[AsyncMock, Mock, Mock],
+    monkeypatch: pytest.MonkeyPatch,
+    role: str | None,
+    status: int,
+) -> None:
+    if role is not None:
+        monkeypatch.setattr(revenue_query, "current_user", lambda *_: User(role=role))
+    else:
+        monkeypatch.setattr(revenue_query, "current_user", current_user)
+    response = authorized_endpoint.post(
+        path, headers=headers, json={"question": question}
+    )
+    assert response.status_code == status
+    model[0].assert_not_awaited()
+    model[1].assert_not_called()
+
+
+@pytest.mark.parametrize("during", ["reservation", "provider"])
+def test_cancelled_request_settles_reservation(
+    model: tuple[AsyncMock, Mock, Mock],
+    monkeypatch: pytest.MonkeyPatch,
+    during: str,
+) -> None:
+    create, reserve, settle = model
+    request = Request({"type": "http", "headers": []})
+    user = User(id=uuid4(), role="admin")
+    monkeypatch.setattr(revenue_query, "current_user", lambda *_: user)
+
+    async def send() -> None:
+        with Session() as db, CancelScope() as scope:
+
+            async def run_and_cancel(
+                function: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+            ) -> T:
+                await checkpoint()
+                result = function(*args, **kwargs)
+                if during == "reservation" and function is reserve:
+                    scope.cancel()
+                    await checkpoint()
+                return result
+
+            async def cancelled_provider(**_: object) -> None:
+                if during == "provider":
+                    scope.cancel()
+                await checkpoint()
+
+            monkeypatch.setattr(revenue_query, "run_in_threadpool", run_and_cancel)
+            create.side_effect = cancelled_provider
+            await revenue_query.ask_revenue(
+                revenue_query.Query(question=question), request, db, Response()
+            )
+        assert scope.cancelled_caught
+
+    asyncio.run(send())
+    settle.assert_called_once_with(reserve.return_value, reserve.return_value.maximum)
+
+
+def test_settlement_database_error_preserves_provider_refusal(
+    authorized_endpoint: RevenueClient, model: tuple[AsyncMock, Mock, Mock]
+) -> None:
+    create, _, settle = model
+    create.side_effect = anthropic.APIConnectionError(
+        request=httpx2.Request("POST", "https://example.test")
+    )
+    settle.side_effect = SQLAlchemyError("database unavailable")
+    response = authorized_endpoint.post(
+        path, headers=headers, json={"question": question}
+    )
+    assert response.status_code == 503
+    assert response.json() == {"detail": {"code": "ai_unavailable"}}
 
 
 @requires_db
@@ -288,11 +380,17 @@ def test_question_too_long(authorized_endpoint: RevenueClient) -> None:
     assert response.status_code == 422
 
 
-def test_no_key_returns_503(
+@pytest.mark.parametrize("key", [None, " \t"])
+def test_missing_or_blank_key_returns_503_before_reserving(
     authorized_endpoint: RevenueClient,
+    model: tuple[AsyncMock, Mock, Mock],
     monkeypatch: pytest.MonkeyPatch,
+    key: str | None,
 ) -> None:
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    if key is None:
+        monkeypatch.delenv("ANTHROPIC_API_KEY")
+    else:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", key)
     response = authorized_endpoint.post(
         "/api/admin/revenue/ask",
         headers=headers,
@@ -300,3 +398,5 @@ def test_no_key_returns_503(
     )
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "ai_unavailable"
+    model[0].assert_not_awaited()
+    model[1].assert_not_called()

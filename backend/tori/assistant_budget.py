@@ -128,14 +128,19 @@ def prune(db: Session, day: date) -> None:
 
 
 def reserve(
-    principal: UUID | None, address: str, maximum: int, turns: int | None = None
+    principal: UUID | None,
+    address: str,
+    maximum: int,
+    turns: int | None = None,
+    *,
+    customer_assistant: bool = True,
 ) -> Reservation | str:
     with Session(database_engine()) as db, db.begin():
         db.execute(text("SET LOCAL statement_timeout = '2s'"))
         # One admission at a time, before the clock is read: two admissions on both
         # sides of midnight lock different days and would not see each other's money.
         settings = db.get(AssistantSetting, 1, with_for_update=True)
-        if settings is None or not settings.enabled:
+        if settings is None or (customer_assistant and not settings.enabled):
             return "disabled"
         day = database_time(db).astimezone(local_time).date()
         first_of_day = db.scalar(
@@ -191,7 +196,9 @@ def reserve(
     return Reservation(day, maximum, network)
 
 
-def settle(reservation: Reservation, charged: int) -> None:
+def settle(
+    reservation: Reservation, charged: int, *, return_address_turn: bool = False
+) -> None:
     with Session(database_engine()) as db, db.begin():
         db.execute(text("SET LOCAL statement_timeout = '2s'"))
         change = charged - reservation.maximum
@@ -200,13 +207,25 @@ def settle(reservation: Reservation, charged: int) -> None:
             .where(AssistantDailySpend.day == reservation.day)
             .values(nanodollars=AssistantDailySpend.nanodollars + change)
         )
+        address = (
+            AssistantDailyTurn.day == reservation.day,
+            AssistantDailyTurn.principal == reservation.network,
+        )
+        # A failed scan can return its provisional turn. The last turn's row
+        # must be removed because a row with zero turns is invalid.
+        if return_address_turn:
+            db.execute(
+                delete(AssistantDailyTurn).where(
+                    *address, AssistantDailyTurn.turns == 1
+                )
+            )
         db.execute(
             update(AssistantDailyTurn)
-            .where(
-                AssistantDailyTurn.day == reservation.day,
-                AssistantDailyTurn.principal == reservation.network,
+            .where(*address)
+            .values(
+                nanodollars=AssistantDailyTurn.nanodollars + change,
+                turns=AssistantDailyTurn.turns - int(return_address_turn),
             )
-            .values(nanodollars=AssistantDailyTurn.nanodollars + change)
         )
 
 

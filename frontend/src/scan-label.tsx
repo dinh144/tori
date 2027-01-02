@@ -10,7 +10,7 @@ type Result = { found: boolean; slug?: string; section?: "bikes" | "gear"; name?
 export function ScanLabel({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const input = useRef<HTMLInputElement>(null);
-  const outcome = useRef<HTMLDivElement>(null);
+  const outcome = useRef<HTMLHeadingElement>(null);
   const [selected, setSelected] = useState<{ file: File; preview: string }>();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>();
@@ -75,31 +75,27 @@ export function ScanLabel({ locale }: { locale: Locale }) {
       </Button></p>}
     </>}
 
-    <div ref={outcome} tabIndex={-1}>
-    <p role="status">{busy ? (vi ? "Đang đọc nhãn…" : "Reading the label…") : result?.found && result.name && <>
-      {vi ? "Sản phẩm gợi ý:" : "Suggested product:"} <strong>{result.name}</strong>
-    </>}</p>
-
-    {error && <p role="alert">{error === "unsupported_format"
+    <p role="status">{busy && (vi ? "Đang đọc nhãn…" : "Reading the label…")}</p>
+    {(result || error) && <h2 ref={outcome} tabIndex={-1} style={{ fontSize: "1rem" }}>
+      {error ? (error === "unsupported_format"
       ? (vi ? "Hãy chọn ảnh JPEG hoặc PNG hợp lệ." : "Choose a valid JPEG or PNG photo.")
       : error === "file_too_large"
         ? (vi ? "Ảnh quá lớn, tối đa 4 MiB." : "Photo too large, 4 MiB max.")
         : error === "ai_unavailable"
           ? (vi ? "Hiện không thể đọc nhãn." : "Label scanning is unavailable right now.")
-          : (vi ? "Có lỗi, hãy thử lại." : "Something went wrong. Try again.")}</p>}
-
-    {result && !result.found && <div role="alert">
-      <p>{result.message === "unreadable"
+          : (vi ? "Có lỗi, hãy thử lại." : "Something went wrong. Try again."))
+      : result?.found
+        ? <>{vi ? "Sản phẩm gợi ý:" : "Suggested product:"} <strong>{result.name}</strong></>
+        : result?.message === "unreadable"
         ? (vi ? "Không đọc được nhãn trong ảnh. Hãy thử chụp rõ hơn hoặc chọn ảnh khác." : "Could not read the label. Try a clearer photo.")
-        : (vi ? "Không tìm thấy sản phẩm này trong cửa hàng." : "This product was not found in the shop.")}</p>
-    </div>}
+        : (vi ? "Không tìm thấy sản phẩm này trong cửa hàng." : "This product was not found in the shop.")}
+    </h2>}
 
     {result?.found && result.slug && result.section && <div>
       <Button render={<Link to={`/${result.section}/${encodeURIComponent(result.slug)}`} />}>
         {vi ? "Xem sản phẩm" : "View product"}
       </Button>
     </div>}
-    </div>
     <p><button className="button-line" type="button" popoverTarget="search-bar">
       <Search aria-hidden /> {vi ? "Tìm bằng chữ" : "Search by text"}
     </button></p>
