@@ -989,5 +989,6 @@ if "psql" in " ".join(args):
         assert ("Not rolled back" in result.stderr) == (state in ("held", "exchanged"))
         assert active.read_text() == "new\nold\n"
         # The shop is open again on the release it had.
-        tried = switch[:1] if state == "old release fails" else []
+        failed = state == "old release fails"
+        tried = [switch[0], "new up api web"] if failed else []
         assert steps == question + tried + back
