@@ -120,8 +120,8 @@ function PageSearch({ pages, locale }: { pages: Item[]; locale: Locale }) {
   }
   const fold = (word: string) => word.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
   return <>
-    <button className="desk-search" aria-label={label} aria-keyshortcuts="Control+k Meta+k" onClick={() => toggle(true)}>
-      <Search aria-hidden="true" /> <span>{label}</span><kbd>Ctrl K</kbd>
+    <button className="desk-search" aria-keyshortcuts="Control+k Meta+k" onClick={() => toggle(true)}>
+      <Search aria-hidden="true" /> <span>{label}</span><kbd aria-hidden="true">Ctrl K</kbd>
     </button>
     <CommandDialog open={open} onOpenChange={toggle} title={label} description={vi ? "Dùng phím mũi tên để chọn." : "Use the arrow keys to select."}>
       <Command label={label} shouldFilter={false} className="desk-palette">
