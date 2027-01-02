@@ -355,6 +355,39 @@ class AccountTest {
     }
 
     @Test
+    fun `an ended session takes its cookies along, so that the next visitor is a guest`() {
+        serve()
+        model.signIn("an@example.test", "a long password")
+        settled { it.orders is Load.Ready }
+        Cookies.kept += Cookie.Builder().name("__Host-tori-guest").value("old").domain("localhost").build()
+        shop.answers["GET /api/me"] = { shop.reply("""{"detail":"Sign-in required"}""", 401) }
+        model.refresh()
+        settled { it.profile is Load.Ready && it.profile.data == null }
+        assertEquals(emptyList<Cookie>(), Cookies.kept)
+    }
+
+    @Test
+    fun `a refused cart drops an ended session, also when nobody is known to be signed in`() {
+        Cookies.kept = listOf(Cookie.Builder().name("__Host-tori").value("ended").domain("localhost").build())
+        shop.answers["GET /api/cart"] = { shop.refuse("customer_session_required", 401) }
+        runBlocking { load { shop.api(Cookies).cart() } }
+        assertEquals(1, Cookies.kept.size)
+        shop.answers["GET /api/cart"] = { shop.refuse("session_required", 401) }
+        runBlocking { load { shop.api(Cookies).cart() } }
+        assertEquals(emptyList<Cookie>(), Cookies.kept)
+    }
+
+    @Test
+    fun `a guest keeps the guest cookie when the shop says that nobody is signed in`() {
+        serve()
+        model
+        Cookies.kept = listOf(Cookie.Builder().name("__Host-tori-guest").value("g").domain("localhost").build())
+        model.refresh()
+        settled { it.profile is Load.Ready }
+        assertEquals(listOf("g"), Cookies.kept.map { it.value })
+    }
+
+    @Test
     fun `a session that ended while the app was closed is forgotten too`() {
         serve()
         owner = "an@example.test"
