@@ -1,10 +1,116 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { fileURLToPath } from "node:url";
 
 const password = "aftercare-fixture";
 const sku = "TORI-WAHOO-RPM-CADENCE-SENSOR-1";
 const headers = (page: Page) => ({ Origin: new URL(page.url()).origin });
+
+const receiptId = "0190a1b2-0000-7000-8000-000000000000";
+const receiptPath = "/admin/orders/" + receiptId + "/receipt";
+const receiptFixture = {
+  order_id: receiptId, store_name_vi: "Thành phố Hồ Chí Minh", store_name_en: "Ho Chi Minh City",
+  sold_at: "2026-12-25T03:00:00Z", repair_visit: null, total_minor: 1_100_000,
+  received_minor: 1_100_000, change_minor: 0, discount_minor: 50_000, discount_codes: ["GIAM50"],
+  lines: [{ name: "Cảm biến guồng chân Wahoo RPM", sku, options: {}, quantity: 1, unit_minor: 1_150_000 }],
+};
+
+async function setupReceipt(page: Page, locale: string, theme: "light" | "dark") {
+  await page.addInitScript(({ locale, theme }) => {
+    localStorage.setItem("tori-locale", locale);
+    localStorage.setItem("tori-admin-theme", theme);
+  }, { locale, theme });
+  await page.route("**/api/me", (route) => route.fulfill({ json: { role: "staff", email: "clerk@example.test" } }));
+  await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+}
+
+for (const theme of ["light", "dark"] as const) test("staff receipt prints black on white in " + theme, async ({ page }, info) => {
+  await setupReceipt(page, "vi", theme);
+  await page.route("**/api" + receiptPath, (route) => route.fulfill({ json: receiptFixture }));
+  await page.goto(receiptPath);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  const slip = page.locator(".counter-receipt");
+  await expect(slip.getByRole("heading", { name: "Phiếu bán hàng" })).toBeVisible({ timeout: 15_000 });
+  const print = page.getByRole("button", { name: "In hoặc lưu PDF" });
+  await print.focus();
+  await expect(print).toBeFocused();
+  await page.emulateMedia({ media: "print" });
+  await expect(print).toBeHidden();
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
+  for (const layer of [page.locator("html"), page.locator("body"), page.locator(".admin-shell"), page.locator(".admin-main"), slip]) {
+    await expect(layer).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  }
+  await expect(slip).toHaveCSS("color", "rgb(0, 0, 0)");
+  await expect(slip).toHaveCSS("border-radius", "0px");
+  await expect(slip.locator("p br").last()).toHaveCSS("display", "none");
+  await expect(slip.locator("dl")).toHaveCSS("break-inside", "avoid");
+  await expect(slip.getByText("GIAM50", { exact: false })).toBeVisible();
+  await expect(slip.locator("dd").last()).toHaveText(/^0\s*[₫đ]$/);
+  for (const width of info.project.name === "phone" ? [390] : [768, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const box = await slip.boundingBox();
+    expect(box?.x).toBe(0);
+    expect(box?.width).toBeCloseTo(80 * 96 / 25.4, 0);
+    await page.screenshot({ path: info.outputPath("staff__counter-print__" + width + "__" + theme + "__vi.jpg"), fullPage: true });
+  }
+  await page.evaluate(() => document.documentElement.style.fontSize = "200%");
+  expect(await slip.getByRole("listitem").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
+test("a refused or empty staff receipt leaves no printable sheet", async ({ page }) => {
+  await setupReceipt(page, "en", "dark");
+  const request = "**/api" + receiptPath;
+  await page.route(request, (route) => route.fulfill({ status: 404, json: { detail: { code: "receipt_not_found" } } }));
+  const print = page.getByRole("button", { name: "Print or save as PDF" });
+  const slip = page.locator(".counter-receipt");
+  await page.goto(receiptPath);
+  await expect(page.getByRole("alert")).toHaveText("Could not load data.", { timeout: 15_000 });
+  await expect(print).toHaveCount(0);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".admin-shell")).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+  await page.unroute(request);
+  await page.route(request, (route) => route.fulfill({ json: { ...receiptFixture, lines: [] } }));
+  await page.reload();
+  await expect(slip.getByRole("heading", { name: "Sales receipt" })).toBeVisible();
+  await expect(print).toBeHidden();
+  await page.emulateMedia({ media: "print" });
+  await expect(slip).toBeHidden();
+});
+
+test("desktop counter centering does not carry over to the print roll", async ({ page }) => {
+  await setupReceipt(page, "vi", "dark");
+  await page.route("**/api" + receiptPath, (route) => route.fulfill({ json: receiptFixture }));
+  await page.goto(receiptPath);
+  const slip = page.locator(".counter-receipt");
+  await expect(slip.getByRole("heading", { name: "Phiếu bán hàng" })).toBeVisible();
+  await page.locator(".admin-shell").evaluate((shell) => shell.classList.add("counter-desktop"));
+  await page.addStyleTag({ path: fileURLToPath(new URL("../src/counter-desktop.css", import.meta.url)) });
+  await page.emulateMedia({ media: "print" });
+  await expect(slip).toHaveCSS("margin-left", "0px");
+  await expect(slip).toHaveCSS("padding-left", /15\.11/);
+  await expect(slip).toHaveCSS("width", /302\.3/);
+});
+
+test("a workshop repair prints the description and amount with no empty SKU row", async ({ page }) => {
+  await setupReceipt(page, "vi", "dark");
+  const description = "Thay và căn chỉnh dây phanh";
+  await page.route("**/api" + receiptPath, (route) => route.fulfill({ json: {
+    ...receiptFixture, repair_visit: receiptId, discount_minor: 0, discount_codes: [],
+    lines: [{ name: description, sku: "", options: {}, quantity: 1, unit_minor: receiptFixture.total_minor }],
+  } }));
+  await page.goto(receiptPath);
+  const slip = page.locator(".counter-receipt");
+  await expect(slip.getByRole("heading", { name: "Phiếu thu tiền sửa xe" })).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  const line = slip.getByRole("listitem");
+  await expect(line.getByText(description)).toBeVisible();
+  await expect(line.locator("small")).toBeHidden();
+  await expect(line.locator("span").first()).toBeHidden();
+  await expect(line.locator("span").last()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Lịch sửa xe" })).toBeHidden();
+});
 
 async function signIn(page: Page, email: string, locale = "vi") {
   await page.emulateMedia({ colorScheme: test.info().project.name === "phone" ? "dark" : "light", reducedMotion: "reduce" });

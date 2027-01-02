@@ -22,15 +22,54 @@
 .counter-receipt :is(li > strong, li > small) { grid-column: 1 / -1; }
 .counter-receipt dl { display: grid; grid-template-columns: 1fr auto; gap: .35rem .75rem; font-variant-numeric: tabular-nums; }
 .counter-receipt dd { margin: 0; text-align: end; }
+.counter-receipt-actions:has(+ .counter-receipt ul:empty) > button { display: none; }
 
 /* Without a page margin the browser prints no address and date of its own; the slip keeps the space. */
 @page receipt { margin: 0; }
 
 @media print {
-  body:has(.counter-receipt) :is(.admin-sidebar, .admin-account, .site-footer, .counter-screen, .astryx-toast) { display: none; }
-  body:has(.counter-receipt) .admin-shell { display: block; min-height: 0; background: none; }
-  body:has(.counter-receipt) .admin-main { padding: 0; }
-  .counter-receipt, .counter-receipt * { color: #000; background: none; border-color: #000; }
-  .counter-receipt { page: receipt; max-width: 80mm; padding: 4mm; }
-  .counter-receipt li { break-inside: avoid; }
+  :root:has(.counter-receipt-actions) { color-scheme: light; }
+  :root:has(.counter-receipt-actions),
+  body:has(.counter-receipt-actions),
+  .admin-shell:has(.counter-receipt-actions),
+  .admin-main:has(.counter-receipt-actions),
+  .admin-main:has(.counter-receipt-actions) > .counter-receipt {
+    color: #000;
+    background: #fff;
+  }
+
+  body:has(.counter-receipt-actions) :is(.admin-sidebar, .admin-account, .site-footer, .counter-screen, .skip-link, .admin-drawer, .astryx-toast) {
+    display: none;
+  }
+
+  .admin-shell:has(.counter-receipt-actions) { display: block; min-height: 0; }
+  .admin-shell:has(.counter-receipt-actions):not(:has(.counter-receipt li)) { display: none; }
+  .admin-main:has(.counter-receipt-actions) { display: block; max-width: none; margin: 0; padding: 0; }
+
+  .admin-main:has(.counter-receipt-actions) > .counter-receipt {
+    page: receipt;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 80mm;
+    margin: 0;
+    padding: 4mm;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-main > .counter-receipt h1 { font-size: 1.375rem; margin-block: 0 .5rem; break-after: avoid; }
+  .counter-receipt p { margin-block: .5rem; }
+  .counter-receipt p:has(> .wrap-anywhere) { display: flex; flex-wrap: wrap; gap: 0 .5rem; }
+  .counter-receipt p:has(> .wrap-anywhere) br { display: none; }
+  .counter-receipt p > .wrap-anywhere { font-weight: 700; }
+  .counter-receipt ul { border-color: #000; margin-block: .75rem; }
+  .counter-receipt :is(li, dl) { grid-template-columns: minmax(0, 1fr) minmax(0, max-content); break-inside: avoid; }
+  .counter-receipt li > small:empty { display: none; }
+  .counter-receipt li > span:last-child { text-align: end; }
+
+  /* Repair charges have no SKU or options in the receipt response. */
+  .counter-receipt li:has(> small:empty) > strong { grid-column: 1; }
+  .counter-receipt li:has(> small:empty) > span:first-of-type { display: none; }
 }

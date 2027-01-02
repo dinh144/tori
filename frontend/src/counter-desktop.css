@@ -16,6 +16,3 @@
   max-width: 26rem;
   margin-inline: auto;
 }
-@media print {
-  .counter-desktop .counter-receipt { width: auto; max-width: 80mm; margin-inline: 0; }
-}

@@ -135,19 +135,13 @@ def test_old_waiting_jobs_are_closed_without_mail(
     [
         (
             "vi",
-            "Hàng trong đơn Tori của bạn đã có tại cửa hàng nhận",
-            (
-                "Hàng của bạn đã có tại cửa hàng nhận. "
-                "Mở đơn hàng để chọn hoặc xem giờ nhận."
-            ),
+            "Hàng đã sẵn sàng để nhận",
+            ("Chọn hoặc kiểm tra giờ nhận trong đơn hàng."),
         ),
         (
             "en",
-            "The goods of your Tori order are at the pickup store",
-            (
-                "Your goods are at the pickup store. "
-                "Open your order to choose or check your pickup time."
-            ),
+            "Ready for pickup",
+            ("Choose or check your pickup time in the order."),
         ),
     ],
 )
@@ -161,7 +155,10 @@ def test_pickup_mail_promises_only_that_the_goods_are_there(
         order.snapshot = {**order.snapshot, "request": {"locale": locale}}
     queue_job(order_id, "invite_pickup", timedelta(minutes=1))
     [message] = order_mails(order_id)
-    assert (message.subject, message.body) == (subject, body)
+    assert message.subject == subject
+    assert message.body.splitlines()[-1] == body
+    assert str(order_id)[:8].upper() in message.body
+    assert message.action == ("Xem giờ nhận hàng", "View pickup times")
 
 
 def test_shipped_mail_follows_the_order_language(
@@ -172,15 +169,18 @@ def test_shipped_mail_follows_the_order_language(
         order_id, "notify_shipped", timedelta(hours=23), shipment_id=str(shipment_id)
     )
     [message] = order_mails(order_id)
-    assert message.subject == "A shipment of your Tori order has been sent"
+    assert message.subject == "One parcel is on its way"
     assert message.recipient == "buyer@example.test"
+    assert "Estimated delivery" in message.body
+    assert "Tracking number" not in message.body
+    assert message.action[1] == "Track order"
 
 
 @pytest.mark.parametrize(
     "kind, shipment_status, subject",
     [
-        ("notify_shipped", "shipped", "Một kiện hàng trong đơn Tori đã được gửi"),
-        ("notify_delivered", "delivered", "Một kiện hàng trong đơn Tori đã được giao"),
+        ("notify_shipped", "shipped", "Một kiện hàng đang được giao"),
+        ("notify_delivered", "delivered", "Đã giao một kiện hàng"),
     ],
 )
 def test_parcel_mail_speaks_of_one_parcel_not_of_the_order(
