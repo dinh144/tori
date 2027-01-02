@@ -147,7 +147,7 @@ class CategoryView(CategoryCopy):
     code: str
     retired: bool
 
-    @computed_field
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def kinds(self) -> list[Kind]:
         return category_kinds(self.code)
