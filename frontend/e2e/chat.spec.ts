@@ -312,7 +312,7 @@ test("the next person in this tab does not see the talk", async ({ page }) => {
   await page.getByLabel("Địa chỉ email").fill("delivery-admin@example.test");
   await page.getByLabel("Mật khẩu").fill("aftercare-fixture");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/orders$/); // Staff land at the desk.
+  await expect(page).toHaveURL(/\/admin$/); // Staff land at the desk.
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("tori-talk"))).not.toContain("Đơn của tôi");
 });
 
@@ -326,16 +326,18 @@ test("the panel that covers a phone keeps the keyboard inside", async ({ page, i
   expect(outside).toBe(false);
 });
 
-test("the bird leaves the pay button of the cart free on a tablet", async ({ page }) => {
+test("the chat button leaves the pay button of the cart free on a tablet", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/bikes/giant-escape-disc-2");
   await page.getByRole("button", { name: "Thêm vào giỏ" }).click();
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
   await page.setViewportSize({ width: 800, height: 900 });
   await page.goto("/cart");
-  const bar = (await page.locator(".cart-checkout").boundingBox())!;
-  const bird = (await open(page).boundingBox())!;
-  expect(bird.y + bird.height).toBeLessThanOrEqual(bar.y);
+  const pay = page.getByRole("link", { name: "Tiếp tục thanh toán" });
+  await pay.click({ trial: true }); // Scrolls to it and fails when something lies over it.
+  const button = (await pay.boundingBox())!;
+  const chat = (await open(page).boundingBox())!;
+  expect(chat.y + chat.height).toBeLessThanOrEqual(button.y);
 });
 
 test("scrolls to the newest question also in a long talk", async ({ page }) => {

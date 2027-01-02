@@ -427,7 +427,8 @@ export function ChatDock({ locale }: { locale: Locale }) {
     <Dialog.Portal keepMounted={enabled}>
       <Dialog.Popup className="chat-panel" data-shop-peek={compact || undefined} onClick={follow} initialFocus={(type) => {
         focusOnMount.current = type !== "touch" && !input.current;
-        return type === "touch" ? true : input.current ?? false;
+        // A panel that covers the page takes the keyboard even while its field still loads.
+        return type === "touch" ? true : input.current ?? covers;
       }}>
         {/* Not a <header>: the page has its banner already. */}
         <div>
