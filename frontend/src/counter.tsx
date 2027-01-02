@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router";
-import { formatPrice, type Locale } from "./api";
+import { formatPrice, orderCode, type Locale } from "./api";
 import { RecallWarning } from "./recall";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
@@ -15,7 +15,7 @@ import { NoNamesHint } from "./no-names-hint";
 import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
-import { WaitButton } from "./states";
+import { show, WaitButton } from "./states";
 import { useScans } from "./use-scans";
 import { optionText } from "./variant-choices";
 import "./counter.css";
@@ -66,6 +66,7 @@ export function CounterSales({ locale, email, admin, desktop = false }: { locale
     <h1>{vi ? "Bán tại quầy" : "Counter sales"}</h1>
     {!stores || store === undefined ? <LoadStatus locale={locale} error={error} /> : <>
       {stores.length > 1 && <div className="staff-actions"><StoreSelect stores={stores} value={store} setValue={setChosen} locale={locale} /></div>}
+      {stores.length === 1 && <p>{vi ? stores[0].name_vi : stores[0].name_en}</p>}
       <Desk key={`${email} ${store}`} locale={locale} store={store} place={`tori-counter ${email} ${store}`} admin={admin} desktop={desktop} />
     </>}
   </>;
@@ -162,6 +163,7 @@ function PastShifts({ locale, shifts }: { locale: Locale; shifts: Shift[] }) {
 
 function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale; store: number; place: string; admin: boolean; reload: () => void; desktop: boolean }) {
   const vi = locale === "vi";
+  const paymentForm = useId();
   const online = useOnline();
   const [{ cart, received, contact }, setDraft] = useState(() => withSaleCart(undefined, loadCart(place)));
   const setCart = useCallback((change: (cart: CounterCart) => CounterCart) => {
@@ -288,6 +290,7 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
   return <>
     {sold && <section className="admin-panel counter-done" aria-labelledby="counter-done">
       <h2 id="counter-done" ref={done} tabIndex={-1}>{vi ? "Đã bán xong" : "Sale recorded"}</h2>
+      <p>{vi ? "Mã đơn hàng" : "Order ID"} {orderCode(sold.order_id)}</p>
       <p className="counter-total">{vi ? "Tiền thối lại" : "Change"} <strong>{money(sold.change_minor)}</strong></p>
       <p>{vi ? "Tổng" : "Total"} {money(sold.total_minor)} · {vi ? "khách đưa" : "received"} {money(sold.received_minor)}</p>
       <div className="staff-actions">
@@ -300,29 +303,34 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
       <Button variant="outline" onClick={() => setTries((value) => value + 1)}>{vi ? "Thử lại" : "Try again"}</Button></div>}
     {unknown && <div role="alert" className="notice"><p>{vi ? "Chưa biết lần bán vừa rồi đã được ghi nhận hay chưa. Đừng bán lại giỏ này trước khi kiểm tra." : "It is not known whether the last sale was recorded. Check before you sell this cart again."}</p>
       <Button disabled={busy} onClick={() => void check()}>{vi ? "Kiểm tra" : "Check"}</Button></div>}
-    <div className="counter-desk">
-      <ItemSearch locale={locale} store={store} admin={admin} add={add} look={look} input={search} locked={cart.sent} quiet={!!sold || !!cart.over} />
-      <section className="admin-panel" aria-labelledby="counter-cart">
-        <h2 id="counter-cart">{vi ? "Giỏ hàng" : "Cart"}</h2>
-        {!cart.lines.length ? <p>{vi ? "Chưa có món nào. Quét hoặc tìm một món để thêm." : "Nothing yet. Scan or search for an item to add it."}</p> : <>
-          <ul className="counter-lines">{cart.lines.map((line) => <li key={line.sku}>
-            <div><strong>{itemName(line, locale)}</strong><RecallWarning slug={line.slug} locale={locale} /><small>{[line.sku, optionText(line.options, locale), money(now?.units?.[line.sku] ?? line.unit_vnd)].filter(Boolean).join(" · ")}</small></div>
-            <label><span className="sr-only">{vi ? "Số lượng" : "Quantity"} {line.sku}</span><NativeSelect value={line.quantity} disabled={cart.sent} onChange={(event) => { const quantity = Number(event.target.value); edit((old) => ({ ...old, lines: old.lines.map((row) => row.sku === line.sku ? { ...row, quantity } : row) })); }}>
-              {Array.from({ length: maxQuantity }, (_, index) => <NativeSelectOption key={index} value={index + 1}>{index + 1}</NativeSelectOption>)}
-            </NativeSelect></label>
-            <Button variant="outline" disabled={cart.sent} aria-label={`${vi ? "Bỏ" : "Remove"} ${line.sku}`} onClick={() => edit((old) => {
-              const lines = old.lines.filter((row) => row.sku !== line.sku);
-              return lines.length ? { ...old, lines } : emptyCart();
-            })}>{vi ? "Bỏ" : "Remove"}</Button>
-          </li>)}</ul>
-          {cart.over && <p role="alert">{vi ? `${cart.over.join(", ")} không được thêm: một đơn có tối đa ${maxLines} món khác nhau, mỗi món ${maxQuantity} cái. Hãy bán phần còn lại ở đơn sau.` : `${cart.over.join(", ")} was not added: one order holds at most ${maxLines} different items and ${maxQuantity} of each. Sell the rest in another order.`}</p>}
-          {cart.lines.length === maxLines && <p>{vi ? `Một đơn có tối đa ${maxLines} món khác nhau.` : `One order holds at most ${maxLines} different items.`}</p>}
+    <section className="counter-desk" aria-labelledby="counter-cart">
+      <div className="counter-work">
+        <ItemSearch locale={locale} store={store} admin={admin} add={add} look={look} input={search} locked={cart.sent} quiet={!!sold || !!cart.over} />
+        <div className="admin-panel counter-basket">
+          <h2 id="counter-cart">{vi ? "Giỏ hàng" : "Cart"}</h2>
+          {!cart.lines.length ? <p>{vi ? "Chưa có món nào. Quét hoặc tìm một món để thêm." : "Nothing yet. Scan or search for an item to add it."}</p> : <>
+            <ul className="counter-lines">{cart.lines.map((line) => <li key={line.sku}>
+              <div><strong>{itemName(line, locale)}</strong><RecallWarning slug={line.slug} locale={locale} /><small>{[line.sku, optionText(line.options, locale), money(now?.units?.[line.sku] ?? line.unit_vnd)].filter(Boolean).join(" · ")}</small></div>
+              <label><span className="sr-only">{vi ? "Số lượng" : "Quantity"} {line.sku}</span><NativeSelect value={line.quantity} disabled={cart.sent} onChange={(event) => { const quantity = Number(event.target.value); edit((old) => ({ ...old, lines: old.lines.map((row) => row.sku === line.sku ? { ...row, quantity } : row) })); }}>
+                {Array.from({ length: maxQuantity }, (_, index) => <NativeSelectOption key={index} value={index + 1}>{index + 1}</NativeSelectOption>)}
+              </NativeSelect></label>
+              <Button variant="outline" disabled={cart.sent} aria-label={`${vi ? "Bỏ" : "Remove"} ${line.sku}`} onClick={() => edit((old) => {
+                const lines = old.lines.filter((row) => row.sku !== line.sku);
+                return lines.length ? { ...old, lines } : emptyCart();
+              })}>{vi ? "Bỏ" : "Remove"}</Button>
+            </li>)}</ul>
+            {cart.over && <p role="alert">{vi ? `${cart.over.join(", ")} không được thêm: một đơn có tối đa ${maxLines} món khác nhau, mỗi món ${maxQuantity} cái. Hãy bán phần còn lại ở đơn sau.` : `${cart.over.join(", ")} was not added: one order holds at most ${maxLines} different items and ${maxQuantity} of each. Sell the rest in another order.`}</p>}
+            {cart.lines.length === maxLines && <p>{vi ? `Một đơn có tối đa ${maxLines} món khác nhau.` : `One order holds at most ${maxLines} different items.`}</p>}
+          </>}
+        </div>
+      </div>
+      {!!cart.lines.length && <div className="counter-payment">
+        <div className="admin-panel">
           <Codes locale={locale} cart={cart} edit={edit} />
           {now?.problem && <p role="alert">{now.problem}</p>}
           {!!now?.discount_minor && <p>{vi ? "Giảm giá" : "Discount"} −{money(now.discount_minor)}</p>}
-          <p className="counter-total" aria-live="polite">{vi ? "Tổng" : "Total"} <strong>{total === undefined ? "…" : money(total)}</strong></p>
-          {!cart.sent && <form onSubmit={(event) => { event.preventDefault(); if (canPay) setAsking(true); }}>
-            <div className="staff-actions">
+          {!cart.sent && <form id={paymentForm} onSubmit={(event) => { event.preventDefault(); if (canPay) setAsking(true); }}>
+            <div className="staff-actions counter-field">
               <CashInput locale={locale} name="received" label={vi ? "Khách đưa (₫)" : "Cash received (₫)"} value={received} setValue={setReceived} />
               <Button type="button" variant="outline" disabled={total === undefined} onClick={() => setReceived(groupDigits(String(total), locale))}>{vi ? "Đưa đủ" : "Exact cash"}</Button>
             </div>
@@ -335,14 +343,17 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
               <Label>{vi ? "Điện thoại" : "Phone"}<Input type="tel" value={contact.phone} maxLength={40} autoComplete="off" onChange={(event) => setContact({ ...contact, phone: event.target.value })} /></Label>
             </details>
             <div className="staff-actions">
-              <WaitButton type="submit" busy={busy} disabled={!canPay} error={problem}>{vi ? "Thu tiền" : "Take payment"}</WaitButton>
               <ConfirmButton locale={locale} disabled={busy || cart.sent} label={vi ? "Xóa giỏ" : "Empty cart"} title={vi ? "Xóa giỏ hàng này?" : "Empty this cart?"} text={vi ? "Chưa có gì được bán." : "Nothing has been sold."} onConfirm={() => edit(emptyCart)} />
             </div>
           </form>}
-        </>}
-        {problem && !busy && <p role="alert">{problem}</p>}
-      </section>
-    </div>
+          {problem && !busy && <p role="alert" ref={show}>{problem}</p>}
+        </div>
+        <div className="counter-checkout">
+          <p aria-live="polite">{vi ? "Tổng" : "Total"} <strong>{total === undefined ? "…" : money(total)}</strong></p>
+          {!cart.sent && <WaitButton type="submit" form={paymentForm} busy={busy} disabled={!canPay}>{vi ? "Thu tiền" : "Take payment"}</WaitButton>}
+        </div>
+      </div>}
+    </section>
     <AlertDialog open={asking} onOpenChange={setAsking}>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -367,7 +378,7 @@ function Codes({ locale, cart, edit }: { locale: Locale; cart: CounterCart; edit
     if (code && !cart.codes.includes(code)) edit((old) => ({ ...old, codes: [...old.codes, code] }));
   }
   return <>
-    {cart.codes.length < 3 && <form className="staff-actions" onSubmit={apply}>
+    {cart.codes.length < 3 && <form className="staff-actions counter-field" onSubmit={apply}>
       <Label>{vi ? "Mã giảm giá" : "Discount code"}<Input name="code" maxLength={80} autoComplete="off" disabled={cart.sent} /></Label>
       <Button type="submit" variant="outline" disabled={cart.sent}>{vi ? "Dùng mã" : "Apply"}</Button>
     </form>}
@@ -449,7 +460,7 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
   };
   return <section className="admin-panel" aria-labelledby="counter-search">
     <h2 id="counter-search">{vi ? "Tìm hàng" : "Find items"}</h2>
-    <form className="staff-actions" role="search" onSubmit={(event) => {
+    <form className="staff-actions counter-field" role="search" onSubmit={(event) => {
       event.preventDefault();
       const term = input.current!.value.trim();
       // Emptied at once: the next scan must not be typed behind this one.
@@ -457,9 +468,9 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
       if (term) void look(term);
     }}>
       <Label className="grow">{vi ? "Quét mã vạch, hoặc gõ mã hàng hay tên" : "Scan a bar code, or type an item code or a name"}<Input ref={input} type="search" maxLength={128} autoComplete="off" autoFocus disabled={locked} /></Label>
-      <Button type="submit" disabled={locked}>{vi ? "Tìm" : "Search"}</Button>
+      <Button type="submit" variant="outline" disabled={locked}>{vi ? "Tìm" : "Search"}</Button>
     </form>
-    <p role="status">{!quiet && message}</p>
+    <p className="counter-search-status" role="status">{!quiet && message}</p>
     {failed && <p role="alert">{failed}</p>}
     {!!unread.length && <div role="alert" className="notice">{unread.map(({ term, reason }, index) => <p key={index}>{missedCopy[reason](term)}</p>)}
       <Button variant="outline" onClick={() => { setMissed((old) => old.filter((row) => !unread.includes(row))); input.current?.focus(); }}>{vi ? "Đã xem" : "Got it"}</Button></div>}

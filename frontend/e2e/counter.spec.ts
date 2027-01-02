@@ -39,6 +39,86 @@ const words = {
   },
 };
 
+for (const locale of ["vi", "en"] as const) test(`counter payment layout and cash refusal in ${locale}`, async ({ page }, info) => {
+  const vi = locale === "vi";
+  const copy = words[locale];
+  const phone = info.project.name === "phone";
+  await page.emulateMedia({ colorScheme: vi ? "dark" : "light", reducedMotion: "reduce" });
+  await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
+  const store = { id: 1, name_vi: "Cửa hàng Quận 1", name_en: "District 1 store" };
+  let sales = 0;
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    switch (url.pathname) {
+      case "/api/me": return route.fulfill({ json: { email: "counter@example.test", role: "staff" } });
+      case "/api/admin/desk-stores": return route.fulfill({ json: [store] });
+      case "/api/admin/till/1": return route.fulfill({ json: { shift: { id: "shift", opened_at: "2027-01-02T01:00:00Z", opened_by: "counter@example.test", opening_vnd: 0 }, past: [] } });
+      case "/api/admin/counter/1/items": return route.fulfill({ json: [{ sku: url.searchParams.get("q"), name_vi: "Đèn xe đạp đường phố", name_en: "City bike light", options: {}, unit_vnd: 125000, available: 10, exact: true }] });
+      case "/api/admin/counter/1/quote": return route.fulfill({ json: { total_minor: 125000 * url.searchParams.getAll("sku").length, discount_minor: 0, units: {} } });
+      case "/api/admin/counter/1/sales":
+        sales++;
+        return route.fulfill({ json: { order_id: "abcd1234-order", received_minor: 500000, total_minor: 500000, change_minor: 0 } });
+      default: return route.fulfill({ status: 404, json: {} });
+    }
+  });
+  await page.goto("/admin/counter");
+  await expect(page.getByText(vi ? store.name_vi : store.name_en, { exact: true })).toBeVisible();
+  const scan = page.getByLabel(copy.scan);
+  const cart = page.getByRole("region", { name: copy.cart });
+  for (const item of ["LIGHT-01", "LIGHT-02", "LIGHT-03", "LIGHT-04"]) {
+    await scan.fill(item);
+    await scan.press("Enter");
+    await expect(cart.getByText(item, { exact: false }).first()).toBeVisible();
+  }
+  const apply = cart.getByRole("button", { name: vi ? "Dùng mã" : "Apply" });
+  const exact = cart.getByRole("button", { name: copy.exact });
+  const cash = cart.getByLabel(copy.received);
+  const take = cart.getByRole("button", { name: copy.take });
+  const amount = cart.getByText(vi ? /^500\.000\s*₫$/ : /^₫\s*500,000$/);
+  for (const width of phone ? [390] : [1024, 1440]) {
+    await page.setViewportSize({ width, height: phone ? 844 : 900 });
+    const [scanBox, lineBox, cashBox] = await Promise.all([scan.boundingBox(), cart.getByRole("combobox").first().boundingBox(), cash.boundingBox()]);
+    expect(lineBox!.y).toBeGreaterThan(scanBox!.y);
+    if (!phone) expect(lineBox!.x + lineBox!.width).toBeLessThan(cashBox!.x);
+    const remove = (await cart.getByRole("button", { name: /LIGHT-01/ }).boundingBox())!;
+    expect(remove.x).toBeGreaterThan(lineBox!.x);
+    for (const [input, button] of [[cart.getByLabel(vi ? "Mã giảm giá" : "Discount code"), apply], [cash, exact]] as const) {
+      const [field, action] = await Promise.all([input.boundingBox(), button.boundingBox()]);
+      expect(action!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
+      expect(Math.abs(action!.y - field!.y)).toBeLessThan(1);
+      expect(Math.abs(action!.height - field!.height)).toBeLessThan(1);
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(take).toBeInViewport({ ratio: 1 });
+    await expect(amount).toBeInViewport({ ratio: 1 });
+    const [totalBox, takeBox] = await Promise.all([amount.boundingBox(), take.boundingBox()]);
+    expect(totalBox!.x + totalBox!.width).toBeLessThan(takeBox!.x);
+    expect(totalBox!.y).toBeLessThan(takeBox!.y + takeBox!.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  await cash.fill("1000");
+  await cash.press("Enter");
+  await expect(cart.getByText(copy.missing)).toBeVisible();
+  await expect(take).toBeDisabled();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(sales).toBe(0);
+  await exact.press("Enter");
+  await expect(take).toBeEnabled();
+  const [fill, other] = await Promise.all([take, exact].map((button) => button.evaluate((el) => getComputedStyle(el).backgroundColor)));
+  expect(fill).not.toBe(other);
+  expect(await amount.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(24);
+  await scan.focus();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: info.outputPath("counter-payment.png") });
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await take.press("Enter");
+  await page.getByRole("alertdialog").getByRole("button", { name: copy.yes }).press("Enter");
+  const sold = page.getByRole("region", { name: copy.done });
+  await expect(sold.getByText(/ABCD1234/)).toBeVisible();
+  await expect(sold.getByRole("link", { name: copy.print })).toBeVisible();
+  expect(sales).toBe(1);
+});
+
 for (const locale of ["vi", "en"] as const) test(`a clerk opens the till, scans, sells, prints and counts in ${locale}`, async ({ page }) => {
   test.slow(); // A whole shift.
   const text = words[locale];

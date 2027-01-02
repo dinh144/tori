@@ -1,5 +1,32 @@
 import { expect, test } from "@playwright/test";
 
+test("Android WebView support omits shop chrome and still requires sign-in", async ({ browser, page }) => {
+  const android = "Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/133.0.0.0 Mobile Safari/537.36";
+  const embedded = await browser.newContext({ userAgent: android, viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "reduce" });
+  try {
+    const webview = await embedded.newPage();
+    await webview.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+    await webview.route("**/api/**", (route) => route.fulfill({ status: 401, json: {} }));
+    await webview.goto(new URL("/support", test.info().project.use.baseURL).href);
+    await expect(webview.getByRole("heading", { name: "Hỗ trợ trực tuyến" })).toBeVisible();
+    await expect(webview.getByRole("banner")).toHaveCount(0);
+    await expect(webview.getByRole("contentinfo")).toHaveCount(0);
+    await expect(webview.getByRole("textbox", { name: "Tin nhắn" })).toHaveCount(0);
+    await webview.getByRole("link", { name: "Đăng nhập để trò chuyện" }).press("Enter");
+    await expect(webview).toHaveURL(/\/account\/login$/);
+    await expect(webview.getByRole("banner")).toBeVisible();
+    await expect(webview.getByRole("contentinfo")).toBeVisible();
+  } finally {
+    await embedded.close();
+  }
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/**", (route) => route.fulfill({ status: 401, json: {} }));
+  await page.goto("/support");
+  await expect(page.getByRole("heading", { name: "Live support" })).toBeVisible();
+  await expect(page.getByRole("banner")).toBeVisible();
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test("Support queue, reconnect, claim and hours in " + colorScheme, async ({ page }, info) => {
     const vi = colorScheme === "light";
