@@ -1,4 +1,4 @@
-import { startTransition, StrictMode, useCallback, useEffect, useLayoutEffect, useOptimistic, useRef, useState } from "react";
+import { startTransition, StrictMode, Suspense, useCallback, useEffect, useLayoutEffect, useOptimistic, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
 
@@ -15,7 +15,7 @@ import "./assistant.css";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
-import { extraPart, lazyPage, PageBoundary, PageFailed } from "./lazy-page";
+import { extraPart, lazyPage, PageBoundary, PageFailed, PartBoundary, ReloadButton } from "./lazy-page";
 import { PhoneMenu, SearchBar, ShopMenu, gearEntries } from "./shop-menu";
 import { CartPage, CartProvider, CartTray } from "./cart";
 import { Look } from "./look";
@@ -42,7 +42,7 @@ import "./motion.css";
 
 const ProductWarranty = extraPart(async () => (await import("./warranty")).ProductWarranty);
 const Ownership = extraPart(async () => (await import("./ownership")).Ownership);
-const ProductReviews = extraPart(async () => (await import("./reviews")).ProductReviews);
+const ProductReviews = lazyPage(async () => (await import("./reviews")).ProductReviews);
 const Discussion = extraPart(async () => (await import("./discussion")).Discussion);
 const ProductList = lazyPage(async () => (await import("./product-list")).ProductList<ProductCard>);
 const Admin = lazyPage(async () => (await import("./admin")).Admin);
@@ -75,7 +75,7 @@ const FavouritesPage = lazyPage(async () => (await import("./favourites-page")).
 const Rides = lazyPage(async () => (await import("./group-rides")).Rides);
 const RideBench = lazyPage(async () => (await import("./ride-bench")).RideBench);
 const PreOwnedPage = lazyPage(async () => (await import("./pre-owned")).PreOwnedPage);
-const PreOwnedPanel = extraPart(async () => (await import("./pre-owned-panel")).PreOwnedPanel);
+const PreOwnedPanel = lazyPage(async () => (await import("./pre-owned-panel")).PreOwnedPanel);
 const BikeScaleDemo = lazyPage(async () => (await import("./bike-scale-demo")).BikeScaleDemo);
 
 const messages = {
@@ -172,7 +172,8 @@ function BikePage({ locale, currency }: Display) {
             back={<Link className="back-link" to={`/bikes?category=${encodeURIComponent(bike.category)}`}>← {bike.category_name ?? bike.category}{bike.demo && ` · ${copy.demo}`}</Link>}
             extra={<div className="product-links"><Link className="link" to={`/compare?bike=${encodeURIComponent(bike.slug)}`}>{vi ? "So với xe khác" : "Compare"}</Link><Link className="link" to={`/test-ride?product=${encodeURIComponent(bike.slug)}${variant ? `&sku=${encodeURIComponent(variant.sku)}` : ""}`}>{vi ? "Đặt lịch thử xe" : "Test ride"}</Link></div>} />
           <SimilarProducts slug={bike.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
-          {bike.pre_owned && <PreOwnedPanel preOwned={bike.pre_owned} locale={locale} />}
+          {bike.pre_owned && <PartBoundary message={<>{vi ? "Không tải được tình trạng của xe cũ này." : "The condition of this pre-owned bike could not load."} <ReloadButton locale={locale} /></>}>
+            <Suspense><PreOwnedPanel preOwned={bike.pre_owned} locale={locale} /></Suspense></PartBoundary>}
           <ProductFacts product={bike} size={variant?.size} estimatedWeight={variant?.estimated_weight} locale={locale} />
           {!bike.pre_owned && <ProductWarranty slug={bike.slug} locale={locale} />}
           <Ownership locale={locale} />
@@ -182,7 +183,8 @@ function BikePage({ locale, currency }: Display) {
     </article>
     <ProductQuestions locale={locale} slug={bike.slug} />
     <Discussion key={`talk-${slug}`} topic="product" id={slug} locale={locale} />
-    <ProductReviews key={slug} slug={slug} locale={locale} />
+    <PartBoundary message={<>{vi ? "Không tải được đánh giá của khách hàng." : "The customer reviews could not load."} <ReloadButton locale={locale} /></>}>
+      <Suspense><ProductReviews key={slug} slug={slug} locale={locale} /></Suspense></PartBoundary>
   </>;
 }
 
