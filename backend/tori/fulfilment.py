@@ -78,6 +78,7 @@ from tori.models import (
 from tori.order_access import grant_cookie, has_grant
 from tori.orders import (
     CashPaymentView,
+    card_hold_until,
     cash_view,
     expire_due,
     lock_units,
@@ -352,6 +353,7 @@ class OrderDetail(BaseModel):
     # Unknown for an order from before the time was stored.
     placed_at: datetime | None
     deadline: datetime
+    card_hold_until: datetime | None
     currency: str
     total_minor: int
     payment_status: PaymentStatus
@@ -802,7 +804,7 @@ def order_cancelled() -> ColumnElement[bool]:
     A refused handover cancels the order, also when a visit was checked in and stays.
     """
     items = select(OrderUnit.id).join(OrderLine).where(OrderLine.order_id == Order.id)
-    return and_(
+    goods_cancelled = and_(
         items.exists(),
         ~items.where(OrderUnit.disposition == "active").exists(),
         ~exists().where(
@@ -820,6 +822,16 @@ def order_cancelled() -> ColumnElement[bool]:
             exists().where(
                 OrderHistory.order_id == Order.id,
                 OrderHistory.details.has_key("trade_in_problem"),
+            ),
+        ),
+    )
+    return or_(
+        goods_cancelled,
+        and_(
+            Order.state == "closed",
+            exists().where(
+                OrderHistory.order_id == Order.id,
+                OrderHistory.operation == "cancel_card_hold",
             ),
         ),
     )
@@ -937,6 +949,9 @@ def get_order(
             server_time=now,
             placed_at=order.snapshot.get("reserved_at"),
             deadline=order.deadline,
+            card_hold_until=card_hold_until(order, payment)
+            if now < order.deadline
+            else None,
             currency=order.currency,
             total_minor=order.total_minor,
             payment_status=customer_payment_status(

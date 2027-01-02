@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useCart } from "./cart";
+import { CardHold } from "./card-hold";
 import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
 import { StockAlertConfirm, StockAlertList } from "./stock-alert";
@@ -122,7 +123,7 @@ const oauthErrors: Record<Locale, Record<string, string>> = {
 const modes = ["login", "signup", "verify", "forgot", "reset", "order-access", "claim"] as const;
 type OrderReference = { order_id: string };
 type AccountProfile = { email: string; role: string; name: string | null; phone: string | null };
-type AccountOrder = OrderReference & { state: "pending" | "checking" | "kept" | "closed"; cancelled?: boolean; payment_status?: string; has_bike?: boolean; placed_at?: string | null; name_en?: string | null; name_vi?: string | null; item_count?: number; currency: "VND" | "USD"; total_minor: number };
+type AccountOrder = OrderReference & { state: "pending" | "checking" | "kept" | "closed"; cancelled?: boolean; payment_status?: string; has_bike?: boolean; placed_at?: string | null; name_en?: string | null; name_vi?: string | null; item_count?: number; currency: "VND" | "USD"; total_minor: number; card_hold_until?: string | null; revision: number };
 
 async function api<T>(path: string, body?: Record<string, FormDataEntryValue | string>, method = body ? "POST" : "GET"): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -553,6 +554,7 @@ function AccountHome({ locale }: { locale: Locale }) {
         {order.state === "kept" && !order.cancelled && order.has_bike !== false && <span><Link to={`/orders/${order.order_id}/handover`}>{locale === "vi" ? "Phiếu bàn giao" : "Handover Card"}</Link></span>}
         <span>{copy[order.cancelled ? "cancelled" : order.state]} · {new Intl.NumberFormat(locale, { style: "currency", currency: order.currency }).format(order.total_minor / (order.currency === "USD" ? 100 : 1))}{paidState(order, locale) && ` · ${paidState(order, locale)}`}</span>
         {orderName(order, locale) !== orderCode(order.order_id) && <span>{copy.order}: {orderCode(order.order_id)}</span>}
+        <CardHold locale={locale} path={`/orders/${order.order_id}`} revision={order.revision} until={order.card_hold_until} reload={async () => setOrders(await api<AccountOrder[]>("/me/orders"))} />
       </li>)}
     </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><AccountTestRides locale={locale} /><StockAlertList locale={locale} /><RewardWallet offers={offers.offers} locale={locale} /><TradeIns locale={locale} /></>}
   </section>;

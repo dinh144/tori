@@ -20,8 +20,8 @@ from tori.fetch_catalogue_photos import (
 from tori.models import Product
 from tori.real_catalogue import seed_real_catalogue
 
-# No official photo of these two was found. The shop says so instead of guessing.
-without_photo = {"giant-illuminator-light-combo", "giant-race-day-short-sleeve-jersey"}
+# The maker's jersey page shows a different product.
+without_photo = {"giant-race-day-short-sleeve-jersey"}
 
 
 def test_every_catalogue_photo_is_a_file_of_ours() -> None:

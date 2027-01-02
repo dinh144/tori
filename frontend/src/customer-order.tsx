@@ -9,6 +9,7 @@ import type { RepairFacts } from "./order-repair";
 import { useCart } from "./cart";
 import { hasLeft, TripCard, TripNotes, TripUnknown, useTrips } from "./delivery-trip";
 import { CustomerAftercare } from "./customer-aftercare";
+import { CardHold } from "./card-hold";
 import type { Aftercare } from "./customer-aftercare";
 import { DeliveryRange, type Estimate } from "./delivery-range";
 import { optionText } from "./variant-choices";
@@ -46,6 +47,7 @@ export interface Order {
   offer_points?: number;
   trade_in_minor?: number;
   deadline?: string;
+  card_hold_until?: string | null;
   /** The last closing time before a deadline outside the store's hours. */
   collect_by?: string | null;
   cash?: { method: string; state: string; amount_minor: number; deposit_minor?: number } | null;
@@ -60,7 +62,7 @@ export interface Order {
   lines: { id: string; sku?: string; unit_minor?: number; name: string; options: Record<string, string>; quantity: number; photos?: { url: string; alt_vi: string; alt_en: string }[] }[];
   units: { id: string; line_id: string; shipment_id: string | null; net_minor: number; disposition: string }[];
   delivery?: { name: string; address: string; phone: string } | null;
-  shipments: { id: string; store_id: number; status: string; promised_on: string; estimate?: Estimate | null; tracking: string | null; cash_delivery_attempts?: number }[];
+  shipments: { id: string; store_id: number; status: string; promised_on: string; delivered_at?: string | null; estimate?: Estimate | null; tracking: string | null; cash_delivery_attempts?: number }[];
   transfers: { id: string; status: string }[];
   refunds: { amount_minor: number; status: string; includes_delivery_fee: boolean }[];
   workshop: { id: string; name: string; name_en?: string; name_vi?: string; starts_at: string; state: string; net_minor: number }[];
@@ -250,6 +252,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
         ? `Bạn được hoàn lại toàn bộ tiền đặt cọc ${money(deposit)} và không phải trả phần còn lại.`
         : `You get the whole deposit of ${money(deposit)} back and do not have to pay the rest.`}</p>}
       {order.state === "pending" && order.payment_status === "unpaid" && order.total_minor > 0 && !order.bank && <p className="no-print"><Link to={`/checkout?payment=${encodeURIComponent(order.id)}`}>{text.resume}</Link></p>}
+      <div className="no-print"><CardHold locale={locale} path={path} revision={order.revision} until={order.card_hold_until} reload={async () => setOrder(await shopRequest<Order>(path))} /></div>
       <dl className="checkout-totals">
         {!result && <>{!!order.trade_in_minor && <><dt>{vi ? "Giá trước khi trừ" : "Price before credit"}</dt><dd>{money(order.total_minor + order.trade_in_minor + order.discount_minor + (order.reward_minor ?? 0) - order.fee_minor)}</dd></>}<dt>{text.fee}</dt><dd>{money(order.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(order.discount_minor)}</dd>{!!order.reward_minor && <><dt>{text.rewards} ({rewardNumber(order.reward_points ?? 0, locale)})</dt><dd>{money(order.reward_minor)}</dd></>}{!!order.trade_in_minor && <><dt>{text.tradeIn}</dt><dd>{money(order.trade_in_minor)}</dd></>}</>}
         <dt>{text.total}</dt><dd>{money(order.total_minor)}</dd>
@@ -275,9 +278,10 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
           const name = order.shipments.length > 1 ? `${locale === "vi" ? "Kiện hàng" : "Shipment"} ${index + 1}` : undefined;
           const ride = trips.seen?.deliveries.find((row) => row.shipment_id === shipment.id);
           // The simulated ride says when it arrives, so no range of days stands beside it.
-          const estimate = (trips.seen ? !ride : !hasLeft(shipment)) && shipment.estimate;
+          const showEstimate = !["delivered", "returning", "returned", "cancelled"].includes(shipment.status);
+          const estimate = showEstimate && (trips.seen ? !ride : !hasLeft(shipment)) && shipment.estimate;
           const rideName = name && `${locale === "vi" ? "Giao hàng mô phỏng" : "Simulated delivery"}, ${name.toLowerCase()}`;
-          return <li key={shipment.id}>{name && `${name} · `}{status(shipment.status)}{!estimate && !["returning", "returned", "cancelled"].includes(shipment.status) && ` · ${text.promise}: ${day(shipment.promised_on, locale)}`}{shipment.tracking && <> · {text.tracking}: {trackingText(shipment.tracking, locale)}</>}{estimate && <DeliveryRange estimate={estimate} locale={locale} />}{order.shipments.length > 1 && goodsIn(shipment) && <p>{goodsIn(shipment)}</p>}{deliveryNote(shipment) && <p>{deliveryNote(shipment)}</p>}
+          return <li key={shipment.id}>{name && `${name} · `}{status(shipment.status)}{shipment.status === "delivered" && shipment.delivered_at && <> · <time dateTime={shipment.delivered_at}>{day(shipment.delivered_at, locale)}</time></>}{showEstimate && !estimate && ` · ${text.promise}: ${day(shipment.promised_on, locale)}`}{shipment.tracking && <> · {text.tracking}: {trackingText(shipment.tracking, locale)}</>}{estimate && <DeliveryRange estimate={estimate} locale={locale} />}{order.shipments.length > 1 && goodsIn(shipment) && <p>{goodsIn(shipment)}</p>}{deliveryNote(shipment) && <p>{deliveryNote(shipment)}</p>}
             {trips.seen && ride ? <TripCard locale={locale} path={path} row={ride} seen={trips.seen} name={rideName} cash={order.cash?.state === "cash_due" ? money(order.cash.amount_minor) : undefined} /> : <TripUnknown locale={locale} shipment={shipment} name={rideName} {...trips} />}</li>;
         })}</ul><TripNotes locale={locale} {...trips} /></>}
         {order.transfers.length > 0 && <><h2>{text.transfers}</h2><ul>{order.transfers.map((transfer) => <li key={transfer.id}>{status(transfer.status)}</li>)}</ul></>}

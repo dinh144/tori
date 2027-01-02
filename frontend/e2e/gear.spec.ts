@@ -77,6 +77,26 @@ test("shows the missing photo message for gear without verified photos", async (
   await expect(page.getByText("Chưa có ảnh sản phẩm")).toBeVisible();
 });
 
+test("half shoe sizes fit their targets and can be selected", async ({ page, isMobile }) => {
+  await page.emulateMedia({ colorScheme: isMobile ? "dark" : "light", reducedMotion: "reduce" });
+  await page.goto("/gear/fizik-tempo-powerstrap-r5");
+  const sizes = page.getByRole("group", { name: /Cỡ/ });
+  const half = sizes.getByRole("radio", { name: /^42[.,]5$/ });
+  await half.check();
+  await expect(half).toBeChecked();
+  const fits = await sizes.locator("label").evaluateAll((labels) => labels.every((label) =>
+    label.querySelector("span")!.getBoundingClientRect().width + 4 <= label.getBoundingClientRect().width));
+  expect(fits).toBe(true);
+  await half.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(sizes.getByRole("radio", { name: "43", exact: true })).toBeChecked();
+});
+
+test("shows the verified Illuminator light set photo", async ({ page }) => {
+  await page.goto("/gear/giant-illuminator-light-combo");
+  await expect(page.locator(".product-still img").first()).toHaveAttribute("src", /\/photos\/giant-illuminator-light-combo\//);
+});
+
 test("lists a part from a newly added category", async ({ page }) => {
   await page.goto("/parts-tools?kind=part");
   await expect(page.getByRole("link", { name: /Schwalbe Tube SV19L/ })).toBeVisible();

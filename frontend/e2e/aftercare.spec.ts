@@ -3,6 +3,34 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { painted } from "./painted";
 
+test("shows the card hold and accepts a keyboard cancellation from either order page", async ({ page, isMobile }) => {
+  const path = "/orders/card-hold";
+  const until = "2099-01-02T10:00:00Z";
+  const order = { id: "card-hold", order_id: "card-hold", state: "pending", revision: 1, payment_status: "unpaid", card_hold_until: until, currency: "VND", total_minor: 100_000, fee_minor: 0, discount_minor: 0, lines: [], units: [], shipments: [], refunds: [], workshop: [], transfers: [] };
+  await page.emulateMedia({ colorScheme: isMobile ? "dark" : "light", reducedMotion: "reduce" });
+  await page.route("**/api/me", (route) => route.fulfill({ json: { role: "customer", email: "buyer@example.test" } }));
+  await page.route("**/api/me/orders", (route) => route.fulfill({ json: [order] }));
+  await page.route(`**/api${path}`, (route) => route.fulfill({ json: order }));
+  await page.route(`**/api${path}/cancel`, (route) => {
+    expect(route.request().postDataJSON()).toEqual({ revision: 1, pending_card: true });
+    expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+    Object.assign(order, { state: "checking", payment_status: "checking", card_hold_until: null, revision: 2 });
+    return route.fulfill({ json: { revision: 2 } });
+  });
+  for (const url of ["/account", path]) {
+    Object.assign(order, { state: "pending", payment_status: "unpaid", card_hold_until: until, revision: 1 });
+    await page.goto(url);
+    await expect(page.getByText(/Giữ hàng đến/).locator("time")).toHaveAttribute("datetime", until);
+    await page.getByRole("button", { name: "Hủy đơn hàng", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog", { name: "Hủy đơn chưa thanh toán?" });
+    await dialog.getByRole("button", { name: "Hủy đơn hàng", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(/Đã gửi yêu cầu hủy/)).toBeFocused();
+    await expect(page.getByText(/Giữ hàng đến/)).toHaveCount(0);
+  }
+});
+
 test("offers only available pickup times at or after the arrived order's cutoff", async ({ page }) => {
   const path = "/orders/arrived-bike";
   const cutoff = "2027-01-12T09:00:00+07:00";
@@ -120,6 +148,7 @@ test("selects only eligible shipment and received unit, reviewing the order afte
   await cancel.click();
   await question.getByRole("button", { name: "Hủy các kiện hàng đã chọn" }).click();
   await expect(page.getByText(/Chờ hoàn tiền — chưa hoàn/)).toBeVisible();
+  await expect(page.getByText(/^Đã ghi nhận hủy hàng\./)).toBeFocused();
   expect(cancelKeys[0]).not.toEqual(cancelKeys[1]);
   await page.getByRole("combobox", { name: "Loại yêu cầu trả hàng" }).selectOption("change_of_mind");
   await expect(page.getByRole("checkbox", { name: /Giant Escape Disc 2.*Món 2/ })).toHaveCount(0);
@@ -240,6 +269,7 @@ test("requests a return for only the selected delivered unit", async ({ page, br
   await deliver(browser, baseURL!, path, before.shipments[0].id);
   await openOrderDetails(page, path);
   await expect(page.getByText(/Đã giao.*E2E-DELIVERY/)).toBeVisible();
+  await expect(page.getByText(/Đã giao.*Dự kiến/)).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: /Kiện hàng 1/ })).toHaveCount(0);
   await page.getByRole("combobox", { name: "Loại yêu cầu trả hàng" }).selectOption("change_of_mind");
   await expect(page.getByRole("checkbox", { name: /Món 1.*Hạn đổi ý/ })).not.toBeChecked();

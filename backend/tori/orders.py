@@ -1042,6 +1042,18 @@ def release(db: Session, order: Order, locked: LockedReservations) -> None:
             booking.revision += 1
 
 
+def card_hold_until(order: Order, payment: Payment | None) -> datetime | None:
+    if (
+        order.state == "pending"
+        and payment is not None
+        and payment.method == "card"
+        and payment.state == "pending"
+        and payment.review_reason is None
+    ):
+        return order.deadline
+    return None
+
+
 def expire_due(
     bind: Engine | Connection,
     *,

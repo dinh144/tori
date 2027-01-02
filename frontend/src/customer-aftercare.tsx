@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShopApiError, shopRequest } from "./api";
 import type { Locale } from "./api";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./components/ui/alert-dialog";
@@ -104,6 +104,10 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
   const sending = useRef(false);
   const [notice, setNotice] = useState<Attempt["done"] | typeof exchangeErrors[number] | "stale" | "refreshError" | "uncertain" | "photoInvalid" | "photoLimit" | "photoFailed">();
   const [failedRefresh, setFailedRefresh] = useState<number>();
+  const cancellationNotice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (notice === "cancelled") cancellationNotice.current?.focus();
+  }, [notice]);
   const [selectionRevision, setSelectionRevision] = useState(order.revision);
   const eligibleShipments = order.shipments.filter((shipment) => aftercare.cancel_shipment_ids.includes(shipment.id));
   const exchanging = issue === "exchange";
@@ -272,7 +276,7 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
         <Button type="submit" disabled={disabled || !issue || !selectedUnits.length || selectedUnits.length > 100 || !reason.trim() || photoProblem || targetMissing}>{text.send}</Button>
       </form>
     </>}
-    {notice && <p role={successes.includes(notice) ? "status" : "alert"} className="notice" data-tone={successes.includes(notice) ? "success" : undefined}>{text[notice === "cancelled" && order.cash?.state === "void" && !order.cash.deposit_minor ? "cancelledUnpaid" : notice]}</p>}
+    {notice && <p ref={cancellationNotice} tabIndex={notice === "cancelled" ? -1 : undefined} role={successes.includes(notice) ? "status" : "alert"} className="notice" data-tone={successes.includes(notice) ? "success" : undefined}>{text[notice === "cancelled" && order.cash?.state === "void" && !order.cash.deposit_minor ? "cancelledUnpaid" : notice]}</p>}
     {attempt && <WaitButton type="button" busy={busy} onClick={() => void submit(attempt)}>{text.retry}</WaitButton>}
     {aftercare.return_claims.length > 0 && <><h2>{text.claims}</h2><ul>{aftercare.return_claims.map((claim) => <li key={claim.id}>
       {unitLabel(claim.unit_id, !claim.exchange)} · {text.statuses[claim.status as keyof typeof text.statuses] ?? claim.status} · {time(claim.requested_at)}
