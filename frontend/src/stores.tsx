@@ -18,7 +18,7 @@ import "./stores.css";
 
 const TripMap = lazy(() => import("./trip-map"));
 
-type Store = { code: Road["store"]; name: string; workshop_path: string; pickup_path: string; place: Point; bounds: Road["bounds"]; area: string; days: StoreDay[] };
+type Store = { code: Road["store"]; name: string; workshop_path: string; pickup_path: string; place: Point; bounds: Road["bounds"]; area: string; address: string | null; map_url: string | null; days: StoreDay[] };
 type Level = "in_stock" | "few" | "none";
 type Found = { slug: string; kind: string; name: string; finish: string | null; sizes: { size: string; stores: Record<string, Level> }[] };
 type Answer = { total: number; sizes: string[]; products: Found[] };
@@ -53,14 +53,14 @@ function StoreCard({ store, locale }: { store: Store; locale: Locale }) {
     <h2 id={title}>{store.name}</h2>
     <p><strong>{now}</strong></p>
     <h3>{vi ? "Địa điểm" : "Place"}</h3>
-    <p>{vi ? "Khoảng" : "Around"} <span lang="vi">{store.area}</span>{vi ? ". Đây là vị trí gần đúng, chưa có địa chỉ đường." : ". The place is approximate; there is no street address."}</p>
+    <p>{store.address ?? <>{vi ? "Khoảng" : "Around"} <span lang="vi">{store.area}</span>{vi ? ". Đây là vị trí gần đúng, chưa có địa chỉ đường." : ". The place is approximate; there is no street address."}</>}</p>
     {map && <div className="trip"><div className="trip-view" data-map><MapBoundary onFail={fail}><Suspense fallback={<p role="status">{vi ? "Đang mở bản đồ…" : "Opening the map…"}</p>}>
       <TripMap key={`${locale}:${theme}`} locale={locale} road={road} share={noShare} stand={0} tilted={false} store={store.name} onFail={fail} />
     </Suspense></MapBoundary></div></div>}
     {broken && <p role="status">{vi ? "Không mở được bản đồ." : "The map could not open."}</p>}
     <div className="toolbar">
       <Button variant="outline" aria-expanded={map} onClick={() => { setBroken(false); setMap(!map); }}>{map ? (vi ? "Đóng bản đồ" : "Close map") : vi ? "Xem bản đồ" : "View map"}</Button>
-      <Button variant="outline" render={<a href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noreferrer" />}>{vi ? "Chỉ đường tới khu vực này" : "Directions to this area"}</Button>
+      <Button variant="outline" render={<a href={store.map_url ?? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noreferrer" />}>{vi ? "Chỉ đường tới cửa hàng" : "Directions to the store"}</Button>
     </div>
     <h3>{vi ? "Giờ mở cửa" : "Opening hours"}</h3>
     <dl className="store-hours">{store.days.map((day) => <div key={day.day}><dt>{dayName(day.day, locale)}</dt><dd>{dayHours(day, locale)}</dd></div>)}</dl>

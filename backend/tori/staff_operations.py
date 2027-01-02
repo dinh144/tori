@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AnyHttpUrl, BaseModel, Field, StringConstraints
 from sqlalchemy import (
     ColumnElement,
     and_,
@@ -62,6 +62,13 @@ class DeskStore(BaseModel):
     id: int
     name_vi: str
     name_en: str
+    address: str | None
+    map_url: str | None
+
+
+class StoreDetailsUpdate(BaseModel):
+    address: str = Field(min_length=1, max_length=500)
+    map_url: AnyHttpUrl | None = None
 
 
 # Below what the column holds: goods sold before can always come back.
@@ -77,9 +84,50 @@ def stores(request: Request, response: Response, db: Database) -> list[DeskStore
         if actor.store_id is not None:
             query = query.where(Store.id == actor.store_id)
         return [
-            DeskStore(id=row.id, name_vi=row.name_vi, name_en=row.name_en)
+            DeskStore(
+                id=row.id,
+                name_vi=row.name_vi,
+                name_en=row.name_en,
+                address=row.address,
+                map_url=row.map_url,
+            )
             for row in db.scalars(query)
         ]
+
+
+@router.put("/stores/{store_id}", dependencies=mutation)
+def update_store(
+    store_id: int,
+    data: StoreDetailsUpdate,
+    request: Request,
+    response: Response,
+    db: Database,
+) -> DeskStore:
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db, admin_only=True)
+        store = db.get(Store, store_id, with_for_update=True)
+        if store is None:
+            raise HTTPException(404, detail={"code": "unknown_store"})
+        before = {"address": store.address, "map_url": store.map_url}
+        store.address = data.address.strip()
+        store.map_url = str(data.map_url) if data.map_url else None
+        audit_change(
+            db,
+            actor.id,
+            "store.update",
+            store_id=store.id,
+            changes=changed(
+                before, {"address": store.address, "map_url": store.map_url}
+            ),
+        )
+        return DeskStore(
+            id=store.id,
+            name_vi=store.name_vi,
+            name_en=store.name_en,
+            address=store.address,
+            map_url=store.map_url,
+        )
 
 
 class DeskStock(BaseModel):

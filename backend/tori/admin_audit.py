@@ -36,6 +36,7 @@ AuditAction = Literal[
     "sku.edit",
     "stock.receive",
     "stock.adjust",
+    "store.update",
     "role.change",
     "delivery.coverage",
     "delivery.fee",

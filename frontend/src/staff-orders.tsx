@@ -44,6 +44,7 @@ type Order = Summary & {
   units: { last_event_id: number; owned_bike: OwnedBike | null; can_hand_over?: boolean; id: string; name: string; sku: string; size: string | null; finish: string | null; disposition: string; shipment_id: string | null; pickup_store_id?: number | null }[];
   pickup: { store_id: number; starts_at: string; state: string; ready?: boolean; can_mark_ready?: boolean; trade_in_refund_minor?: number | null; trade_in_visits?: HandoverVisit[] } | null;
   cash?: { state: string; amount_minor: number; deposit_minor?: number } | null;
+  cash_receipt?: { amount_minor: number; recorded_at: string; recorded_by: string; store_id: number; store_name_vi: string; store_name_en: string } | null;
   cash_deadline?: string | null;
   cash_refunds?: { id: string; amount_minor: number; status: string }[];
   trade_in?: TradeInCredit | null;
@@ -239,6 +240,13 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
       {data.delivery && <p>{vi ? "Giao đến" : "Deliver to"}: <strong>{data.delivery.address}</strong> · {vi ? "Điện thoại" : "Phone"}: <strong>{data.delivery.phone}</strong></p>}
       {!!data.payment_reviews.length && <p role="alert">{reviewText(data.payment_reviews, locale)}</p>}
       <StaffCash locale={locale} path={path} order={data} missed={trips.seen?.deliveries.some(({ trip }) => trip.state === "failed")} reload={async () => { setData(await request<Order>(path)); setActed((count) => count + 1); }} />
+      {data.cash_receipt && <section className="admin-panel" aria-labelledby="cash-receipt">
+        <h2 id="cash-receipt">{vi ? "Thông tin thu tiền mặt" : "Cash collection record"}</h2>
+        <p>{vi ? "Đã thu" : "Collected"}: <strong>{formatPrice(data.cash_receipt.amount_minor, locale, data.currency)}</strong></p>
+        <p>{vi ? "Người thu" : "Collected by"}: {data.cash_receipt.recorded_by}</p>
+        <p>{vi ? "Cửa hàng" : "Store"}: {locale === "vi" ? data.cash_receipt.store_name_vi : data.cash_receipt.store_name_en}</p>
+        <p><time dateTime={data.cash_receipt.recorded_at}>{new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(data.cash_receipt.recorded_at))}</time></p>
+      </section>}
       {data.counter && <CounterAftercare locale={locale} repair={!!data.repair} path={path} facts={data.counter} units={data.units} reload={async () => { setData(await request<Order>(path)); }} />}
       {data.repair ? <section className="admin-panel"><OrderRepair locale={locale} repair={data.repair} visit={(id) => `/admin/workshop/assessments?visit=${id}`} /></section>
       : <section className="admin-panel"><h2>{vi ? "Sản phẩm" : "Items"}</h2>

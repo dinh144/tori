@@ -268,6 +268,10 @@ def test_cash_pickup_exact_amount_store_and_replay(
         collected = staff.post(path, headers=cash_headers("cash"), json=receipt)
         assert collected.status_code == 200, collected.text
         assert collected.json()["cash"]["state"] == "cash_received"
+        cash_record = staff.get(desk).json()["cash_receipt"]
+        assert cash_record["amount_minor"] == amount
+        assert cash_record["recorded_by"].endswith("@example.test")
+        assert cash_record["store_id"] == store
         assert (
             staff.post(path, headers=cash_headers("cash"), json=receipt).json()
             == collected.json()
