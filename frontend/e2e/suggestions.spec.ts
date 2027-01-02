@@ -199,6 +199,8 @@ test("staff see demo orders marked, and how many teach the add-ons", async ({ pa
   await page.goto("/admin/products");
   await expect(page.getByText("Gợi ý mua kèm dựa trên 12 đơn, gồm 9 đơn mẫu.")).toBeVisible();
   await page.goto("/admin/orders");
-  await expect(page.getByRole("link", { name: /Khách demo 01/ })).toContainText("Dữ liệu demo");
-  await expect(page.getByRole("link", { name: /An/ })).not.toContainText("Dữ liệu demo");
+  const order = (name: RegExp) => page.getByRole("row").filter({ has: page.getByRole("link", { name }) });
+  await expect(order(/Khách demo 01/).locator(".desk-orders-fulfilment").getByText(/Dữ liệu demo/)).toBeVisible();
+  await expect(order(/\bAn\b/)).toBeVisible();
+  await expect(order(/\bAn\b/)).not.toContainText("Dữ liệu demo");
 });

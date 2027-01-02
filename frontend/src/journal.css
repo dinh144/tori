@@ -5,12 +5,14 @@ span.journal-photo { background: var(--stage); }
 .journal-list { --journal-cover: 88px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .journal-list > li { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .journal-card, .journal-list > div { min-height: 88px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.journal-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-decoration: none; }
+.journal-list > .journal-card { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.journal-card a { color: inherit; text-decoration: none; }
+.journal-card a::after { content: ""; position: absolute; inset: 0; }
 .journal-card > div { min-width: 0; }
 .journal-card img { width: var(--journal-cover); height: auto; flex: none; border-radius: 8px; background: #fff; }
 .journal-card h2 { margin: 0 0 4px; font-size: 1.25rem; line-height: 1.25; }
 .journal-card p { margin: 0; color: var(--muted); }
-.journal-card:hover, .journal-card:focus-visible { border-color: var(--text); }
+.journal-card:hover, .journal-card:focus-within { border-color: var(--text); }
 .journal-card:hover h2 { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .2em; }
 .journal-list > div { display: grid; align-content: center; }
 .journal-list > div .journal-photo { display: none; }
@@ -18,7 +20,7 @@ span.journal-photo { background: var(--stage); }
 @media (min-width: 1024px) {
   .journal-list { --journal-cover: 160px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
   .journal-card, .journal-list > div { min-height: 144px; padding: 16px 24px; }
-  .journal-card { gap: 24px; }
+  .journal-list > .journal-card { gap: 24px; }
   .journal-card h2 { font-size: 1.5rem; }
 }
 

@@ -337,7 +337,7 @@ function SizeTable({ product, size, locale }: { product: BikeDetail; size?: stri
         <tbody>{rows.map(([name, values]) => <tr key={name}><th scope="row">{name}</th>{values.map((value, index) => <td key={index} data-chosen={chosen(index) || undefined}>{value.split(" | ").map((entry, position) => {
           const units = entry.split(" / ");
           return units.length === 2 && units[0].endsWith(" mm") && units[1].endsWith(" in")
-            ? <span className="size-units" key={position}><span>{units[0]}</span><span>{units[1].replace(/ in$/, " inch")}</span></span>
+            ? <span className="size-units" key={position}><span>{units[0]}</span><span>{vi ? units[1].replace(".", ",") : units[1].replace(/ in$/, " inch")}</span></span>
             : <span className="size-units" key={position}>{entry}</span>;
         })}</td>)}</tr>)}</tbody>
       </table>

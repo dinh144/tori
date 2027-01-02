@@ -4,7 +4,7 @@ const bar = (page: Page) => page.getByRole("search", { name: "Tìm sản phẩm"
 const field = (page: Page) => bar(page).getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" });
 const opener = (page: Page) => page.getByRole("button", { name: "Tìm sản phẩm" });
 const edit = (page: Page) => page.getByRole("search", { name: "Sửa từ khóa" }).getByRole("textbox");
-const count = (page: Page) => page.locator(".list-state").getByRole("status");
+const count = (page: Page) => page.locator(".list-state, .bike-count").getByRole("status");
 const names = (page: Page) => page.getByRole("list", { name: "Tìm sản phẩm" }).getByRole("heading", { level: 2 });
 
 async function search(page: Page, words: string) {

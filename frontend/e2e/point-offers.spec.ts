@@ -74,6 +74,8 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
     const mine = page.getByRole("region", { name: "Ưu đãi dành cho bạn" });
     // Off until the customer asks, and then the keyboard alone turns it on.
     const choice = page.getByRole("switch", { name: "Cho tôi xem ưu đãi điểm cá nhân" });
+    const preferences = page.getByText("Tùy chọn cá nhân", { exact: true });
+    await preferences.press("Enter");
     await expect(choice).not.toBeChecked();
     await expect(mine).toHaveCount(0);
     await choice.press("Space");
@@ -86,6 +88,7 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
     await expect(mine).toHaveCount(0);
     await expect(choice).toBeFocused();
     await page.reload();
+    await preferences.press("Enter");
     await expect(choice).not.toBeChecked();
     await expect(mine).toHaveCount(0);
     await choice.press("Space");

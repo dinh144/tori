@@ -344,10 +344,10 @@ function WorkshopAgenda({ bookings, day, locale, back }: { bookings: Workshop["b
       const code = `#${row.id.slice(0, 8)}`;
       return <li key={row.id}>
         <h3>{row[`name_${locale}`] ?? row.name}</h3>
-        <p>{row.contact && <>{row.contact} · </>}{vi ? "Lịch" : "Booking"} {code}</p>
+        <p>{row.contact && <>{row.contact} · </>}{`${vi ? "Lịch" : "Booking"} ${code}`}</p>
         <p>{vi ? "đến" : "until"} {timeLabel(row.ends_at, locale)} · {statusLabel(row.state, locale)}</p>
-        {row.visit_id ? <Link to={`/admin/workshop/assessments?visit=${row.visit_id}`}>{vi ? "Mở lịch hẹn" : "Open booking"}<span className="sr-only"> {code}</span></Link>
-          : row.order_id && <Link to={`/admin/orders/${row.order_id}`} state={back}>{vi ? "Xem đơn hàng" : "View order"}<span className="sr-only"> {code}</span></Link>}
+        {row.visit_id ? <Link to={`/admin/workshop/assessments?visit=${row.visit_id}`} aria-label={`${vi ? "Mở lịch hẹn" : "Open booking"} ${code}`}>{vi ? "Mở lịch hẹn" : "Open booking"}</Link>
+          : row.order_id && <Link to={`/admin/orders/${row.order_id}`} state={back} aria-label={`${vi ? "Xem đơn hàng" : "View order"} ${code}`}>{vi ? "Xem đơn hàng" : "View order"}</Link>}
       </li>;
     })}</ul>
   </li>)}</ol>;

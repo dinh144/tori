@@ -22,16 +22,14 @@ export function JournalList({ locale }: { locale: Locale }) {
     }}><JournalShapes /></JournalLoad> : result.data.length === 0
       ? <Nothing next={<Button render={<Link to="/bikes" />}>{vi ? "Xem xe đạp" : "Browse bikes"}</Button>}>{vi ? "Chưa có bài viết." : "No articles yet."}</Nothing>
       : <ul className="journal-list">
-        {result.data.map((post, index) => <li key={post.slug}>
-          <Link className="journal-card" to={`/journal/${post.slug}`} aria-label={vi ? `Đọc bài ${post.title}` : `Read ${post.title}`}
-            aria-describedby={post.description ? `journal-summary-${post.slug}` : undefined}>
-            <div>
-              <h2>{post.title}</h2>
-              {post.description && <p id={`journal-summary-${post.slug}`}>{post.description}</p>}
-            </div>
-            {post.cover_url && <img src={post.cover_url} srcSet={photoSet(post.cover_url)} sizes="(min-width: 1024px) 160px, 88px" alt=""
-              width={1420} height={1000} referrerPolicy="no-referrer" loading={index < 2 ? "eager" : "lazy"} />}
-          </Link>
+        {result.data.map((post, index) => <li className="journal-card" key={post.slug}>
+          <div>
+            <h2><Link to={`/journal/${post.slug}`} aria-label={vi ? `Đọc bài ${post.title}` : `Read ${post.title}`}
+              aria-describedby={post.description ? `journal-summary-${post.slug}` : undefined}>{post.title}</Link></h2>
+            {post.description && <p id={`journal-summary-${post.slug}`}>{post.description}</p>}
+          </div>
+          {post.cover_url && <img src={post.cover_url} srcSet={photoSet(post.cover_url)} sizes="(min-width: 1024px) 160px, 88px" alt=""
+            width={1420} height={1000} referrerPolicy="no-referrer" loading={index < 2 ? "eager" : "lazy"} />}
         </li>)}
       </ul>}
   </section>;

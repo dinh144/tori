@@ -97,17 +97,19 @@ for (const [locale, reason, fix] of [
   await page.route("**/api/cart", (route) => route.fulfill({ json: { checkout_id: "fixture", revision: 2, usd_rate: null, card_limit_vnd: 99999999, services: [], lines } }));
   await page.goto("/cart");
   const row = (name: string) => page.locator(".cart-line").filter({ hasText: name });
+  const checkout = page.getByRole("link", { name: locale === "vi" ? "Tiếp tục thanh toán" : "Continue to checkout" });
   const note = row("Rim Brake Pads").getByRole("status");
   await expect(note).toHaveText(`${reason} ${fix}`);
   // Unknown (the rack), fitting (the mudguards) and no part of a bike (the helmet): not a word.
   await expect(page.locator(".cart-misfit")).toHaveCount(1);
-  await expect(page.locator(".cart-checkout a")).toBeVisible();
+  await expect(checkout).toBeVisible();
+  await expect(checkout).toHaveAttribute("href", "/checkout");
   await noOverflow(page);
   await note.getByRole("link").focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/bench\?bike=giant-escape-disc-2$/);
   await expect(page.locator(".bench-bike select")).toHaveValue("giant-escape-disc-2");
-  await expect(page.locator(".bench-intro .eyebrow")).toContainText("Giant Escape Disc 2");
+  await expect(page.locator(".bench-bike select").locator("option:checked")).toHaveText("Giant Escape Disc 2");
 
   // Without a bike there is nothing to compare with, and nothing is asked.
   benches.length = 0;
@@ -122,7 +124,8 @@ for (const [locale, reason, fix] of [
   lines = [bike, ...parts];
   await page.route("**/api/bench/*", (route) => route.fulfill({ status: 503, json: {} }));
   await page.goto("/cart");
-  await expect(page.locator(".cart-checkout a")).toBeVisible();
+  await expect(checkout).toBeVisible();
+  await expect(checkout).toHaveAttribute("href", "/checkout");
   await expect(page.locator(".cart-misfit")).toHaveCount(0);
 });
 
@@ -220,7 +223,9 @@ test("a price drag cut off by the phone layout leaves no price behind", async ({
   await page.goto("/bikes");
   const wide = page.locator(".bike-filter-rail");
   await expect(wide.getByRole("slider", { name: "Giá tối đa (VND)" })).toBeEnabled();
-  const box = (await wide.locator('[data-slot="slider-track"]').boundingBox())!;
+  const track = wide.locator('[data-slot="slider-track"]');
+  await track.scrollIntoViewIfNeeded();
+  const box = (await track.boundingBox())!;
   const highest = wide.getByRole("textbox", { name: "Giá tối đa (VND)" });
   await page.mouse.move(box.x + box.width * .75, box.y + 2);
   await page.mouse.down();

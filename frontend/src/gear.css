@@ -12,6 +12,7 @@
 
 .gear-catalogue .page-header { margin-block-end: var(--space-12); }
 .gear-layout > .list-state { grid-area: count; }
+.gear-layout > .list-state .search-price-note { min-block-size: 1lh; flex-basis: 100%; color: var(--muted); font-size: var(--small); font-weight: 400; }
 .gear-layout > .catalogue-kinds {
   grid-area: kinds;
   display: grid;
@@ -28,7 +29,6 @@
 .gear-controls select { min-height: var(--control-height); max-width: 100%; }
 .gear-results { grid-area: results; min-width: 0; }
 .gear-results .search-chips { margin-block-end: var(--space-8); }
-.gear-results .search-price-note { color: var(--muted); font-size: var(--small); margin: 0 0 var(--space-8); }
 .gear-empty .nothing { align-items: start; text-align: start; }
 
 .gear-results .shop-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); }

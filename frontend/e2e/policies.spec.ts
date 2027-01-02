@@ -116,11 +116,13 @@ for (const locale of ["vi", "en"] as const) {
     await expect(article.locator("#retention")).toBeInViewport();
     await expect(article.locator('a[href="#retention"]')).toHaveCount(2);
     await expect(article.locator('a[href="#recipients"]')).toHaveCount(2);
-    const rejected = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/me/sessions" && response.status() === 401);
+    const rejected = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/me" && response.status() === 401);
     await manage.press("Enter");
     await expect(page).toHaveURL(/\/account\/security$/);
     await rejected;
-    await expect(page.getByRole("main").getByRole("link", { name: vi ? "Đăng nhập lại" : "Sign in again" }).first()).toBeVisible();
+    const signIn = page.getByRole("main").getByRole("link", { name: vi ? "Đăng nhập" : "Sign in", exact: true });
+    await expect(signIn).toBeVisible();
+    await expect(signIn).toHaveAttribute("href", "/account/login");
     await expect(page.getByRole("heading", { name: vi ? "Tải dữ liệu của tôi" : "Download my data" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: vi ? "Xóa tài khoản" : "Delete my account" })).toHaveCount(0);
     expect(privateActions).toBe(0);

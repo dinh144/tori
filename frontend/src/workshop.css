@@ -19,6 +19,7 @@
 .workshop-catalogue h2 { font-size: clamp(1.375rem, 2vw, 1.5rem); line-height: 1.25; }
 .workshop-safety { max-inline-size: 68ch; padding-inline-start: 1rem; border-inline-start: .1875rem solid var(--inverse); }
 .workshop-service-list:has(.workshop-service) { gap: .5rem; }
+.workshop-service-loading .loading-row { height: 5rem; }
 .workshop-service-choice {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem;
   width: 100%; min-height: 3rem; padding: .75rem 1rem; text-align: start; font: inherit;
