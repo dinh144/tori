@@ -10,11 +10,10 @@ from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tori.catalogue import MakerNote
 from tori.db import database_engine
 from tori.demo import catalogue_path
 from tori.models import Product
-from tori.real_catalogue import seed_real_catalogue
+from tori.real_catalogue import MakerNote, seed_real_catalogue
 
 notes_filename = "box-notes-2026-12-29.json"
 source_slug = "canyon-endurace-cf-6"

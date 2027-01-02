@@ -209,11 +209,15 @@ def test_a_photo_shows_when_the_item_does(
     admin: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TORI_PRODUCT_PHOTO_DIR", str(tmp_path))
+    item = add(admin, opened=False)
+    path = f"/api/admin/launch/items/{item}/photo"
+    assert admin.put(path, content=b"not an image").status_code == 403
+    invalid = admin.put(path, headers=headers, content=b"not an image")
+    assert invalid.status_code == 415, invalid.text
+    assert not list(tmp_path.iterdir())
     monkeypatch.setattr(
         launch, "reencode", lambda content, output: output.write_bytes(content)
     )
-    item = add(admin, opened=False)
-    path = f"/api/admin/launch/items/{item}/photo"
     saved = admin.put(path, headers=headers, content=b"photo")
     assert saved.status_code == 200, saved.text
     photo = saved.json()["photo_url"]

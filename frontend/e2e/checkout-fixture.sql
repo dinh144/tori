@@ -39,7 +39,7 @@ FROM users WHERE email = 'aftercare-staff@example.test';
 -- Buyers per browser size who pay at the counter and at the door (a cart each), and a colleague of the other store.
 INSERT INTO users (id, email, password_hash, role, email_verified_at)
 SELECT gen_random_uuid(), 'cash-' || size || '@example.test', password_hash, 'customer', now()
-FROM users CROSS JOIN (VALUES ('desktop'), ('phone'), ('door-desktop'), ('door-phone')) AS sizes(size)
+FROM users CROSS JOIN (VALUES ('desktop'), ('phone'), ('door-desktop'), ('door-phone'), ('keyboard-desktop'), ('keyboard-phone')) AS sizes(size)
 WHERE email = 'aftercare-staff@example.test';
 INSERT INTO users (id, email, password_hash, role, store_id)
 SELECT gen_random_uuid(), 'cash-other-store@example.test', password_hash, 'staff', stores.id

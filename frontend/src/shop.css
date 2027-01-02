@@ -117,10 +117,16 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 
 /* Lists */
 .list-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; padding-block: 1.1rem .4rem; }
-.list-filters-wide { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.6rem; }
-/* The sizes, stores, brands and colours arrive later and take a second row, for bikes and riding gear a third. */
-.list-filters-wide[data-loading] { min-height: 6.7rem; align-content: start; }
-.list-filters-wide[data-loading="3"] { min-height: 10.15rem; }
+.list-filters-wide { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+.catalogue-filter-primary { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.6rem; }
+/* Options from the API fill these rows without changing the space they take. */
+.catalogue-filter-choices { display: flex; align-items: start; gap: 1.6rem; height: 4rem; padding: .25rem; overflow-x: auto; white-space: nowrap; }
+.catalogue-filter-choices > * { flex-shrink: 0; }
+.catalogue-filter-choices .filter-sizes { flex-wrap: nowrap; }
+.catalogue-filter-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 15rem)); gap: .7rem 1.6rem; }
+.catalogue-filter-selects .catalogue-sort { flex-wrap: nowrap; }
+.catalogue-filter-selects .catalogue-sort:last-child { grid-column: 3; }
+.catalogue-filter-selects select { min-width: 0; }
 .list-filters-phone { display: none; }
 .filter-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .filter-sizes > span { margin-right: .4rem; font-weight: 600; }
@@ -128,7 +134,14 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 .filter-price { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .filter-price legend { float: left; padding: 0; margin-right: .3rem; font-weight: 600; }
 .filter-price label { flex-wrap: nowrap; }
-.filter-price input { width: 8.6rem; }
+.filter-price label input { width: 8.6rem; }
+.filter-price-slider { flex-basis: 100%; min-width: 0; min-height: 2.75rem; }
+.list-filters-wide .filter-price { width: min(100%, 27rem); }
+.filter-price-slider [data-slot="slider-track"] { width: 100%; height: .25rem; background: var(--border); }
+.filter-price-slider [data-slot="slider-range"] { height: 100%; background: var(--primary); }
+.filter-price-slider [data-slot="slider-thumb"] { width: 1.35rem; height: 1.35rem; border: 2px solid var(--primary); background: var(--panel); transition: none; }
+.filter-price-slider [data-slot="slider-thumb"]:focus-within { z-index: 1; outline: 2px solid var(--primary); outline-offset: 2px; }
+.filter-price-slider [data-slot="slider"] > div { position: relative; display: flex; align-items: center; width: 100%; min-height: 2.75rem; touch-action: none; }
 .filter-price p { width: 100%; margin: 0; }
 .catalogue-sort { display: flex; align-items: center; gap: .5rem; }
 .catalogue-sort select { min-height: 2.75rem; padding: .4rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--background); color: var(--foreground); font: inherit; }
@@ -164,11 +177,11 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
   .list-filters-wide { display: none; }
   .list-filters-phone { display: block; }
   .list-filters-phone > button { width: 100%; }
-  .catalogue-filter-sheet .filter-price { display: grid; grid-template-columns: 1fr 1fr; }
+  .catalogue-filter-sheet .filter-price { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .catalogue-filter-sheet .filter-price legend { float: none; grid-column: 1 / -1; margin-bottom: .4rem; }
   .catalogue-filter-sheet .filter-price label { display: grid; gap: .25rem; }
-  .catalogue-filter-sheet .filter-price input { width: 100%; }
-  .catalogue-filter-sheet .filter-price p { grid-column: 1 / -1; }
+  .catalogue-filter-sheet .filter-price label input { width: 100%; }
+  .catalogue-filter-sheet .filter-price :is(.filter-price-slider, p) { grid-column: 1 / -1; }
 }
 
 /* Comparison */

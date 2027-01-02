@@ -6,16 +6,14 @@ import { getBike, getBikeCategories, getBikes } from "./api";
 import type { ProductCard, Currency, Locale } from "./api";
 import { finishPhotos } from "./media";
 import { pathTitle, tabTitle, usePageTitle } from "./page-title";
-import { ProductList } from "./product-list";
-import { RecentlyViewed, SimilarProducts } from "./product-extras";
+import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
-import { Ownership } from "./ownership";
 import { ProductWarranty } from "./warranty";
+import { Ownership } from "./ownership";
 import { ProductShape } from "./states";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
 import "./assistant.css";
-import { ProductReviews } from "./reviews";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
@@ -31,6 +29,8 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { NoticeBell } from "./notice-bell";
+import { SoundToggle, useShopSound } from "./sound-toggle";
+import { mountCatalogueTools } from "./webmcp-registration";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Switch } from "./components/ui/switch";
 // The styles of the lazy pages stay here: tokens.css must come after them.
@@ -42,7 +42,9 @@ import "./tokens.css";
 import "virtual:theme.css";
 import "./motion.css";
 
+const ProductReviews = extraPart(async () => (await import("./reviews")).ProductReviews);
 const Discussion = extraPart(async () => (await import("./discussion")).Discussion);
+const ProductList = lazyPage(async () => (await import("./product-list")).ProductList<ProductCard>);
 const Admin = lazyPage(async () => (await import("./admin")).Admin);
 const Account = lazyPage(async () => (await import("./account")).Account);
 const Privacy = lazyPage(async () => (await import("./privacy")).Privacy);
@@ -116,7 +118,7 @@ function Catalogue({ locale, currency }: Display) {
     ...bikeGroups.map(([key, cutout, nameVi, nameEn]) => ({ key, cutout, name: names.find(({ code }) => code === key)?.name ?? (vi ? nameVi : nameEn) })),
     ...names.filter(({ code }) => !bikeGroups.some(([key]) => key === code)).map(({ code, name }) => ({ key: code, cutout: "", name })),
   ];
-  return <ProductList title={vi ? "Khám phá xe đạp." : "Shop bikes."} groupBy="category" filterRows={3} load={load} locale={locale} currency={currency}
+  return <ProductList title={vi ? "Khám phá xe đạp." : "Shop bikes."} groupBy="category" load={load} locale={locale} currency={currency}
     groups={groups}
     stockLabel={vi ? "Còn hàng" : "In stock"} count={(items) => vi ? `${items} xe` : `${items} ${items === 1 ? "bike" : "bikes"}`} stock={messages[locale].stock} show={vi ? "Xem xe" : "Show bikes"}
     path={({ slug }) => `/bikes/${encodeURIComponent(slug)}`} tag={({ category, category_name, pre_owned }) => pre_owned ? `${vi ? "Xe cũ đã kiểm tra" : "Inspected pre-owned"} · ${pre_owned.unit_code}` : category_name ?? category} transitionName={transitionName}
@@ -171,9 +173,10 @@ function BikePage({ locale, currency }: Display) {
             extra={<div className="product-links"><Link className="link" to={`/compare?bike=${encodeURIComponent(bike.slug)}`}>{vi ? "So với xe khác" : "Compare"}</Link><Link className="link" to={`/test-ride?product=${encodeURIComponent(bike.slug)}${variant ? `&sku=${encodeURIComponent(variant.sku)}` : ""}`}>{vi ? "Đặt lịch thử xe" : "Test ride"}</Link></div>} />
           <SimilarProducts slug={bike.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
           {bike.pre_owned && <PreOwnedPanel preOwned={bike.pre_owned} locale={locale} />}
-          <ProductFacts product={bike} size={variant?.size} locale={locale} />
+          <ProductFacts product={bike} size={variant?.size} estimatedWeight={variant?.estimated_weight} locale={locale} />
           {!bike.pre_owned && <ProductWarranty slug={bike.slug} locale={locale} />}
           <Ownership locale={locale} />
+          <ProductGuides slug={bike.slug} locale={locale} />
           <RecentlyViewed locale={locale} excludeSlug={bike.slug} />
         </>} />
     </article>
@@ -192,10 +195,13 @@ function App() {
   const { dark, setDark } = useTheme(!!admin);
   const currency = locale === "vi" ? "VND" : "USD";
   const copy = messages[locale];
-  const { pathname } = useLocation();
+  const { pathname, key: locationKey } = useLocation();
   const navigation = useNavigationType();
+  const sound = useShopSound(!admin);
 
   useKeptFocus();
+
+  useEffect(() => mountCatalogueTools(pathname, locale), [pathname, locationKey, locale]);
 
   // A link opens the next page at its top; Back and Forward keep the browser's own position.
   const page = useRef("");
@@ -242,8 +248,9 @@ function App() {
           <NavLink to="/account">{locale === "vi" ? "Tài khoản" : "Account"}</NavLink>
           <SearchBar locale={locale} scanLabel={locale === "vi" ? "Quét nhãn" : "Scan a label"} />
           <NoticeBell locale={locale} />
+          <SoundToggle locale={locale} on={sound} />
           <CartTray locale={locale} currency={currency} />
-          <PhoneMenu locale={locale} />
+          <PhoneMenu locale={locale} sound={sound} />
         </div>
       </header>
       <main id="main" tabIndex={-1}>

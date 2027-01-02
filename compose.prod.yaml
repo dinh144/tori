@@ -137,6 +137,7 @@ services:
       context: ./frontend
       args:
         VITE_STRIPE_PUBLISHABLE_KEY: ${VITE_STRIPE_PUBLISHABLE_KEY:-}
+        VITE_WEBMCP_ENABLED: ${VITE_WEBMCP_ENABLED:-false}
         TORI_SITE: ${TORI_SITE:?Set TORI_SITE}
     mem_limit: 256m
     environment:

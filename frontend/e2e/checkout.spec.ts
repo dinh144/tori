@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { build, preview, type InlineConfig } from "vite";
 import { painted } from "./painted";
+import { watchCues } from "./sound";
 
 /** The shop built with `config`, as customers get it. A development server compiles the page while the test's time runs. */
 const builtTest = (name: string, config: InlineConfig) => test.extend<object, { outDir: string }>({
@@ -94,6 +95,8 @@ for (const [status, code] of [[404, "bike_not_found"], [409, "bike_unavailable"]
 
 test("reviews pickup then retries a lost zero-payment response without duplicating the sale", async ({ page, isMobile, browser }) => {
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: isMobile ? "dark" : "light" });
+  const cues = await watchCues(page);
+  await page.addInitScript(() => localStorage.setItem("tori-sound", "on"));
   const stock = await reviewPickup(page, true);
   const attempts: string[] = [];
   let firstOrder = "";
@@ -115,11 +118,13 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   await place.click();
   await expect(page.getByRole("heading", { name: "Liên hệ" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveText("Hãy kiểm tra lại các thông tin đã nhập.");
+  expect(await cues()).toBe(0);
   await page.getByRole("textbox", { name: "Họ và tên" }).fill(" Corrected Buyer ");
   await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
   await selectPickup(page, true);
   await place.click();
   await expect(page.getByRole("alert")).toHaveText("Không thể hoàn tất yêu cầu. Hãy thử lại.");
+  expect(await cues()).toBe(0);
   await expect(page.getByRole("button", { name: "Quay lại", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Giỏ hàng (1)", exact: true }).click();
   await expect(page.getByRole("dialog").getByText("Giỏ hàng đang trống.")).toBeVisible();
@@ -129,8 +134,10 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
   await expect(page.getByText(`Mã đầy đủ, để tìm lại đơn: ${firstOrder}`, { exact: true })).toBeVisible();
   await expect(page).toHaveURL(`/orders/${firstOrder}/result`);
+  await expect.poll(cues).toBe(1);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
+  expect(await cues()).toBe(0);
   await page.getByRole("link", { name: "Xem chi tiết đơn hàng" }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`/orders/${firstOrder}`);

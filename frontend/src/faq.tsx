@@ -1,15 +1,25 @@
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { formatPrice, type Locale } from "./api";
+import { Button } from "./components/ui/button";
 import rules from "./shop-rules.json";
 
+const topics = {
+  shipping: { vi: "Giao hàng và nhận hàng", en: "Delivery and pickup" },
+  payment: { vi: "Thanh toán", en: "Payment" },
+  aftercare: { vi: "Đổi trả và bảo hành", en: "Returns and warranty" },
+  bikes: { vi: "Thử xe và thu cũ", en: "Test rides and trade-ins" },
+  account: { vi: "Tài khoản", en: "Account" },
+};
+
 /** Short answers; the pages behind the links hold the whole rule. The server's tests compare the numbers with its own. */
-export function faq(locale: Locale): { question: string; answer: string; links: [path: string, name: string][] }[] {
+export function faq(locale: Locale, topic = ""): { topic: keyof typeof topics; question: string; answer: string; links: [path: string, name: string][] }[] {
   const vi = locale === "vi";
   const dong = (amount: number) => formatPrice(amount, locale, "VND");
   const shipping: [string, string] = ["/shipping", vi ? "Giao hàng và nhận hàng" : "Shipping and pickup"];
   const terms: [string, string] = ["/terms", vi ? "Điều khoản" : "Terms"];
-  return [
+  const questions: ReturnType<typeof faq> = [
     {
+      topic: "shipping",
       question: vi ? "Tori giao hàng tới đâu, phí bao nhiêu?" : "Where does Tori deliver, and what does it cost?",
       answer: vi
         ? "Tori giao tới các khu vực đang nhận giao hàng trên cả nước. Phí tính theo tỉnh, thành phố và cân nặng của đơn. Bạn thấy phí và ngày dự kiến giao trước khi đặt đơn. Món chưa có cân nặng thì chỉ nhận tại cửa hàng."
@@ -17,6 +27,7 @@ export function faq(locale: Locale): { question: string; answer: string; links: 
       links: [shipping],
     },
     {
+      topic: "shipping",
       question: vi ? "Tôi có thể nhận hàng tại cửa hàng không?" : "Can I pick up my order at a store?",
       answer: vi
         ? "Có, ở Hà Nội và TP.HCM, không mất phí. Nếu cửa hàng có sẵn hàng, bạn chọn giờ nhận khi thanh toán. Nếu phải chuyển hàng từ cửa hàng kia, bạn chọn giờ sau khi hàng về."
@@ -24,6 +35,7 @@ export function faq(locale: Locale): { question: string; answer: string; links: 
       links: [["/stores", vi ? "Cửa hàng" : "Stores"], shipping],
     },
     {
+      topic: "payment",
       question: vi ? "Tôi có thể trả tiền mặt không?" : "Can I pay in cash?",
       answer: vi
         ? `Khi cửa hàng bật trả tiền mặt, bạn chọn cách này ở bước Kiểm tra đơn. Bạn cần tài khoản đã xác minh email, và đơn không có dịch vụ xưởng. Bạn trả khi nhận tại cửa hàng có sẵn hàng, hoặc khi nhận phụ kiện giao tận nơi với tổng tiền dưới ${dong(rules.cash_delivery_below_vnd)}.`
@@ -31,6 +43,7 @@ export function faq(locale: Locale): { question: string; answer: string; links: 
       links: [terms],
     },
     {
+      topic: "payment",
       question: vi ? `Đơn trên ${dong(rules.card_maximum_vnd)} trả thế nào?` : `How do I pay for an order above ${dong(rules.card_maximum_vnd)}?`,
       answer: vi
         ? `Trả qua mạng thì bạn đặt cọc ${rules.deposit_percent}% bằng thẻ và trả phần còn lại tại cửa hàng. Cách này dành cho đơn tính bằng VND, nhận tại cửa hàng có sẵn hàng và không có dịch vụ xưởng. Cửa hàng giữ hàng ${rules.deposit_hold_days} ngày từ khi bạn trả cọc. Nếu đơn bị hủy hoặc quá hạn trước khi nhận hàng, bạn được hoàn toàn bộ tiền cọc. Khi cửa hàng bật trả tiền mặt và bạn chọn cách này, bạn trả tại cửa hàng và không cần đặt cọc.`
@@ -38,6 +51,7 @@ export function faq(locale: Locale): { question: string; answer: string; links: 
       links: [terms],
     },
     {
+      topic: "aftercare",
       question: vi ? "Tôi đổi ý thì có trả hàng được không?" : "Can I return something if I change my mind?",
       answer: vi
         ? `Được, đến hết ngày thứ ${rules.change_of_mind_days} kể từ ngày nhận hàng. Bạn gửi yêu cầu ở trang đơn hàng. Cửa hàng kiểm tra hàng rồi mới hoàn tiền, phí giao hàng không được hoàn. Phụ kiện do xưởng lắp có thể không trả được vì đổi ý.`
@@ -45,6 +59,7 @@ export function faq(locale: Locale): { question: string; answer: string; links: 
       links: [["/returns", vi ? "Đổi trả" : "Returns"]],
     },
     {
+      topic: "aftercare",
       question: vi ? "Bảo hành thế nào?" : "How does the warranty work?",
       answer: vi
         ? "Thời hạn và điều kiện của hãng nằm ở mục Bảo hành trên trang sản phẩm. Với món đã nhận, bạn gửi yêu cầu bảo hành ở trang đơn hàng. Cửa hàng xem rồi trả lời tại đó."
@@ -52,6 +67,7 @@ export function faq(locale: Locale): { question: string; answer: string; links: 
       links: [["/account", vi ? "Đơn hàng của tôi" : "My orders"], terms],
     },
     {
+      topic: "bikes",
       question: vi ? "Thu cũ đổi mới hoạt động thế nào?" : "How does a trade-in work?",
       answer: vi
         ? `Bạn đăng nhập, mô tả xe cũ và gửi ảnh. Cửa hàng báo khoản thu cũ, có hiệu lực ${rules.trade_in_days} ngày. Khoản này trừ một lần vào giá xe đạp trên đơn nhận tại cửa hàng và không đổi ra tiền mặt. Bạn mang xe cũ đến khi nhận xe mới.`
@@ -59,6 +75,7 @@ export function faq(locale: Locale): { question: string; answer: string; links: 
       links: [["/account/trade-in", vi ? "Gửi xe cũ" : "Trade in a bike"], terms],
     },
     {
+      topic: "bikes",
       question: vi ? "Tôi có thể thử xe trước khi mua không?" : "Can I try a bike before I buy it?",
       answer: vi
         ? "Có, miễn phí và không cần tài khoản. Bạn chọn mẫu xe mà cửa hàng đang có và giờ hẹn."
@@ -66,6 +83,7 @@ export function faq(locale: Locale): { question: string; answer: string; links: 
       links: [["/test-ride", vi ? "Đặt lịch thử xe" : "Book a test ride"]],
     },
     {
+      topic: "account",
       question: vi ? "Làm sao để xóa tài khoản?" : "How do I delete my account?",
       answer: vi
         ? "Bạn gửi yêu cầu ở trang Tài khoản, mục Bảo mật và dữ liệu. Quản trị viên xác nhận thì tài khoản mới bị xóa; trước đó bạn vẫn rút yêu cầu được. Đơn hàng, trả hàng, bảo hành hay lịch hẹn đang mở phải xong trước."
@@ -73,13 +91,27 @@ export function faq(locale: Locale): { question: string; answer: string; links: 
       links: [["/privacy", vi ? "Quyền riêng tư" : "Privacy"]],
     },
   ];
+  return Object.hasOwn(topics, topic) ? questions.filter((entry) => entry.topic === topic) : questions;
 }
 
 export function Faq({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("topic") ?? "";
+  const topic = Object.hasOwn(topics, requested) ? requested : "";
+  const choose = (value: string) => setParams((current) => {
+    const next = new URLSearchParams(current);
+    if (value) next.set("topic", value);
+    else next.delete("topic");
+    return next;
+  });
   return <article className="account-panel privacy-page">
     <h1>{vi ? "Câu hỏi thường gặp" : "Frequently asked questions"}</h1>
-    {faq(locale).map(({ question, answer, links }) => <section key={question}>
+    <div className="toolbar" role="group" aria-label={vi ? "Chủ đề" : "Topics"}>
+      <Button variant="outline" aria-pressed={!topic} onClick={() => choose("")}>{vi ? "Tất cả" : "All"}</Button>
+      {Object.entries(topics).map(([key, label]) => <Button key={key} variant="outline" aria-pressed={topic === key} onClick={() => choose(key)}>{label[locale]}</Button>)}
+    </div>
+    {faq(locale, topic).map(({ question, answer, links }) => <section key={question}>
       <h2>{question}</h2>
       <p>{answer}</p>
       <p>{vi ? "Xem thêm" : "Read more"}: {links.map(([path, name], index) => <span key={path}>{index > 0 && " · "}<Link to={path}>{name}</Link></span>)}</p>

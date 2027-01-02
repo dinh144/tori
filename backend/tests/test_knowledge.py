@@ -591,15 +591,19 @@ def test_the_journal_answers_by_paragraph(db: Session) -> None:
 
 
 def test_loading_again_keeps_what_staff_have_edited(db: Session) -> None:
-    edited, untouched = (db.get(KnowledgeAnswer, key) for key in ("gift", "return"))
+    edited, untouched = (
+        db.get(KnowledgeAnswer, key) for key in ("instalments", "return")
+    )
     assert edited is not None and untouched is not None
     old = untouched.body_vi
-    edited.body_vi, edited.revision = "Của nhân viên.", 2
+    edited.body_vi, edited.body_en = "Của nhân viên.", "Written by staff."
+    edited.revision = 2
     untouched.body_vi = "Bản cũ của mã nguồn."
     db.flush()
     assert seed_knowledge(db) == 1
     db.expire_all()
-    assert (edited.body_vi, untouched.body_vi) == ("Của nhân viên.", old)
+    assert (edited.body_vi, edited.body_en) == ("Của nhân viên.", "Written by staff.")
+    assert untouched.body_vi == old
 
 
 def test_a_question_that_staff_took_out_stays_out(db: Session) -> None:

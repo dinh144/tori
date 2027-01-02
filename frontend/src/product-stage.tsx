@@ -12,6 +12,7 @@ import { useBox, useReducedMotion } from "./home";
 import type { Zone } from "./delivery-estimate";
 import { extraPart } from "./lazy-page";
 import { ProductHeart } from "./product-heart";
+import { ProductShare } from "./product-share";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, type Store } from "./use-stores";
@@ -209,6 +210,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
         <ProductHeart slug={product.slug} name={product.name} locale={locale} />
       </div>
       <h1>{product.name}</h1>
+      <ProductShare key={`${product.slug}:${variant?.sku ?? ""}`} slug={product.slug} gear={gear} sku={variant?.sku} locale={locale} />
       {others.map(({ key, values }) => <fieldset className="finishes" key={key} data-many={values.length > 6 || undefined}>
         <legend>{choiceName(key, values, locale)}: <b>{variant?.options[key]}</b></legend>
         {values.length > 1 && values.map((value) => {
@@ -265,6 +267,9 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
               : nearby?.pickup && !transfer ? (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet") : null}{" "}
             {transfer && (vi ? `Chuyển hàng giữa các cửa hàng dự kiến ${transfer[0]}–${transfer[1]} ngày; chọn giờ sau khi hàng đến.` : `Estimated store transfer: ${transfer[0]}–${transfer[1]} days; choose a time after arrival.`)}{" "}{stock}</li>
           {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> <ProductDelivery variant={variant} limit={product.card_limit_vnd} zones={nearby.zones ?? []} stockedStores={nearby.stockedStores} locale={locale} currency={currency} /></li>}
+          <li><b>{vi ? "Trả góp tại cửa hàng" : "Pay in instalments at the store"}</b>{vi
+            ? "Bạn thu xếp trả góp trực tiếp tại cửa hàng. Trang web này là đồ án môn học của sinh viên và không hỗ trợ trả góp trực tuyến."
+            : "Instalments are arranged in person at the store. This website is a student project and does not offer online instalments."}</li>
           {/* The terms stand here because /support asks for a sign-in; link the public policy page when it exists. */}
           <li><b>{vi ? "Đổi ý" : "Changed your mind"}</b> {vi ? "trả hàng trong 7 ngày sau ngày nhận, trừ món xưởng đã lắp theo yêu cầu" : "return it within 7 days of receipt, except items the workshop fitted for you"}</li>
         </ul> : stock}
@@ -273,8 +278,8 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   </div>;
 }
 
-/** What the maker says about the product: the usual parts first, every raw line on request. */
-export function ProductFacts({ product, size, gear = false, locale }: { product: BikeDetail; size?: string | null; gear?: boolean; locale: Locale }) {
+/** Product details, with the usual parts first and every maker specification on request. */
+export function ProductFacts({ product, size, estimatedWeight, gear = false, locale }: { product: BikeDetail; size?: string | null; estimatedWeight?: Variant["estimated_weight"]; gear?: boolean; locale: Locale }) {
   const vi = locale === "vi";
   const specs = product.specs ?? {};
   const facts = mainFacts(specs, gear, locale);
@@ -283,7 +288,7 @@ export function ProductFacts({ product, size, gear = false, locale }: { product:
     { note: product.box_contents, title: vi ? "Trong hộp có gì" : "Box contents" },
     { note: product.assembly, title: vi ? "Lắp ráp" : "Assembly" },
   ];
-  if (!product.description && !facts.length && !notes.some(({ note }) => note)) return null;
+  if (!product.description && !facts.length && !estimatedWeight && !notes.some(({ note }) => note)) return null;
   return <section className="product-facts" aria-labelledby="facts-heading">
     <h2 id="facts-heading">{gear ? (vi ? "Thông tin." : "Details.") : (vi ? "Bên trong chiếc xe." : "Inside the bike.")}</h2>
     <div>
@@ -294,7 +299,15 @@ export function ProductFacts({ product, size, gear = false, locale }: { product:
         <a className="link" href={note.source_url} target="_blank" rel="noopener noreferrer">{vi ? "Nguồn của hãng" : "Maker’s source"}</a>{" · "}
         <time dateTime={note.accessed_on}>{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(note.accessed_on))}</time>
       </section>)}
-      {!!facts.length && <dl>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
+      {(facts.length > 0 || estimatedWeight) && <dl>
+        {estimatedWeight && <div>
+          <dt>{vi ? "Cân nặng ước tính" : "Estimated weight"}</dt>
+          <dd>{estimatedWeight.grams.toLocaleString(locale)} g · {vi ? "Dựa trên" : "Based on"}{" "}
+            <a className="link" href={estimatedWeight.source_url}>{estimatedWeight.source_name}</a>
+          </dd>
+        </div>}
+        {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+      </dl>}
       {all.length > facts.length && <details>
         <summary>{vi ? `Mọi thông số của hãng (${all.length})` : `Every specification from the maker (${all.length})`}</summary>
         <dl>{all.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>

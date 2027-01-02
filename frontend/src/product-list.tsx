@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
+import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { countMiss, formatPrice, getProducts, priceText, shopRequest } from "./api";
@@ -11,6 +11,7 @@ import { useChat } from "./chat";
 import { bikeCutout, cutouts, finishCutout } from "./cutouts";
 import { ProductPhoto } from "./media";
 import { RecentlyViewed } from "./product-extras";
+import { priceRangeChanges } from "./price-filter";
 import { dongBound, RateCredit, usdCents } from "./rate-credit";
 import { readPrice } from "./typed-numbers";
 import { pathTitle } from "./page-title";
@@ -22,6 +23,15 @@ import { filterSizes, sizeRange } from "./variant-choices";
 import { WheelTop } from "./wheel-top";
 
 const HeartButton = extraPart(async () => (await import("./favourites")).HeartButton);
+const loadSlider = () => import("./components/ui/slider");
+const Slider = extraPart(async () => (await loadSlider()).Slider);
+
+const filterSheet = matchMedia("(max-width: 760px)");
+const sheetSnapshot = () => filterSheet.matches;
+function watchFilterSheet(update: () => void) {
+  filterSheet.addEventListener("change", update);
+  return () => filterSheet.removeEventListener("change", update);
+}
 
 export type ProductGroup = { key: string; name: string; cutout: string };
 
@@ -34,6 +44,7 @@ const text = {
     noBikes: "Không có xe phù hợp.", filtering: "Đang lọc theo", noFilters: "Hiện không có xe trong danh mục.",
     brand: "Hãng", colour: "Màu", search: "Từ khóa", other: "Thử ít chữ hơn, tên hãng, loại hàng hoặc mã hàng (SKU).", lostBrand: (name: string) => `Bộ lọc theo hãng “${name}” không còn nữa.`,
     more: (left: number) => `Xem thêm (còn ${left})`,
+    noMinimum: "Không có giá tối thiểu", noMaximum: "Không có giá tối đa",
   },
   en: {
     loading: "Loading…", error: "Could not load products. Stock is unconfirmed.", empty: "No matching products.", hint: "Pick a type on the wheel.",
@@ -43,6 +54,7 @@ const text = {
     noBikes: "No matching bikes.", filtering: "Current filters", noFilters: "There are currently no bikes in the catalogue.",
     brand: "Brand", colour: "Colour", search: "Keywords", other: "Try fewer words, a brand, a type of product or a SKU.", lostBrand: (name: string) => `The brand filter “${name}” no longer exists.`,
     more: (left: number) => `Show more (${left} left)`,
+    noMinimum: "No minimum price", noMaximum: "No maximum price",
   },
 };
 
@@ -78,7 +90,7 @@ export function ProductTile({ card, path, tag, stock, transition, eager = false,
 }
 
 /** A list of products with its filters in the address, so a reload, a link and the back button keep them. */
-export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, sizesPerGroup, filterRows = 2, locale, currency, children }: Display & {
+export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, sizesPerGroup, locale, currency, children }: Display & {
   title: string;
   /** The address parameter and card field that hold the group. */
   groupBy: "category" | "kind"; groups: ProductGroup[];
@@ -87,8 +99,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   path: (card: Card) => string; tag: (card: Card) => string; actions?: (card: Card) => ReactNode; transitionName?: (slug: string) => string;
   /** A size means something else on a glove than on a bike: offer sizes only within a group. */
   sizesPerGroup?: boolean;
-  /** How many rows the filters take on a wide screen once they are all there. */
-  filterRows?: 2 | 3; children?: ReactNode;
+  children?: ReactNode;
 }) {
   const copy = text[locale];
   const [address, setAddress] = useSearchParams();
@@ -242,6 +253,24 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   // The text as typed ("30tr") stays in its field for as long as the filter is the one it gave.
   const [drafts, setDrafts] = useState<Record<string, { text: string; value: string; unit: string; wrong?: boolean }>>({});
   const live = (name: string, value: string) => drafts[name]?.value === value && drafts[name].unit === unit ? drafts[name] : undefined;
+  const [sliding, setSliding] = useState<readonly number[]>();
+  const phoneFilters = useSyncExternalStore(watchFilterSheet, sheetSnapshot);
+  const units = (vnd: number) => rate ? dollars(String(vnd)) : vnd;
+  const highest = (all ?? []).reduce((peak, card) => Math.max(peak, card.from_price_vnd ?? 0), 0);
+  const peak = units(highest);
+  const step = 10 ** Math.max(0, Math.floor(Math.log10(peak / 100)));
+  // The catalogue gives starting prices. Leave headroom, and let the top of the track remove the cap.
+  const ceiling = (Math.floor(Math.max(peak * 1.2, units(Number(min)), units(Number(max))) / step) + 1) * step;
+  const bounds = [units(Number(min)), max ? units(Number(max)) : ceiling];
+
+  function commitSlider(values: number | readonly number[]) {
+    setSliding(undefined);
+    if (swapped || typeof values === "number") return;
+    const changes = priceRangeChanges(min, max, ceiling, bounds, values, rate);
+    if (!Object.keys(changes).length) return;
+    setDrafts((previous) => Object.fromEntries(Object.entries(previous).filter(([name]) => !Object.hasOwn(changes, name))));
+    set(changes);
+  }
   const active: [string, string][] = [
     ...(q ? [["q", `${copy.search} “${q}”`] as [string, string]] : []),
     ...(group ? [[groupBy, groups.find((item) => item.key === group)!.name] as [string, string]] : []),
@@ -283,44 +312,54 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     <span aria-hidden="true">{copy.size}</span>
     {sizes.map(({ label, values }) => <Button variant="outline" key={label} aria-pressed={values.includes(size)} onClick={() => set({ size: values.includes(size) ? "" : values[0] })}>{label}</Button>)}
   </div>;
-  const fields = (where: "wide" | "sheet") => <>
-    {where === "sheet" && sizeButtons}
+  const priceSlider = <div className="filter-price-slider">
+    <Slider value={swapped ? [0, ceiling] : sliding ?? bounds}
+      max={ceiling} step={step} largeStep={step * 10} disabled={!highest || swapped} thumbCollisionBehavior="none"
+      getAriaLabel={(index) => `${index === 0 ? copy.from : copy.to} (${unit})`}
+      getAriaValueText={(_, value, index) => index === 0 && value === 0 ? copy.noMinimum : index === 1 && value === ceiling ? copy.noMaximum : formatPrice(value * (rate ? 100 : 1), locale, unit)}
+      onValueChange={(values) => { if (typeof values !== "number") setSliding(values); }}
+      onValueCommitted={commitSlider} />
+  </div>;
+  const priceFields = (where: "wide" | "sheet") =>
     <fieldset className="filter-price">
       <legend>{`${copy.price} (${unit})`}</legend>
-      {([["min_price_vnd", copy.above, copy.from, min, "from"], ["max_price_vnd", copy.below, copy.to, max, "to"]] as const).map(([name, short, label, value, side]) => {
+      {([["min_price_vnd", copy.above, copy.from, min, "from"], ["max_price_vnd", copy.below, copy.to, max, "to"]] as const).map(([name, short, label, value, side], index) => {
         const draft = live(name, value);
         const change = (text: string, value: string, wrong = false) => {
           setDrafts({ ...drafts, [name]: { text, value, unit, wrong } });
           set({ [name]: value });
         };
         const leave = () => { if (draft && typed(draft.text, side) === undefined) change(draft.text, "", true); };
-        return <label key={name}><span aria-hidden="true">{short}</span> <Input value={draft?.text ?? (value && rate ? dollars(value) : value)} aria-label={`${label} (${unit})`}
+        const preview = sliding?.[index];
+        const shown = preview !== undefined && preview !== bounds[index]
+          ? (preview === (index === 0 ? 0 : ceiling) ? "" : preview)
+          : draft?.text ?? (value && rate ? dollars(value) : value);
+        return <label key={name}><span aria-hidden="true">{short}</span> <Input value={shown} aria-label={`${label} (${unit})`}
           aria-invalid={swapped || draft?.wrong || undefined} aria-describedby={draft?.wrong ? `${where}-unread` : swapped ? `${where}-swapped` : undefined} inputMode="numeric" maxLength={rate ? 9 : 15}
           // Half a word ("30t") is no price yet: the filter stays as it is until the field is left.
           onChange={(event) => change(event.target.value, typed(event.target.value, side) ?? value)}
           onBlur={leave} onKeyDown={(event) => { if (event.key === "Enter") leave(); }} /></label>;
       })}
+      {(where === "sheet" || !phoneFilters) && priceSlider}
       {(live("min_price_vnd", min)?.wrong || live("max_price_vnd", max)?.wrong) && <p id={`${where}-unread`} role="alert">{copy.unread}</p>}
       {swapped && <p id={`${where}-swapped`} role="alert">{copy.swapped}</p>}
-    </fieldset>
-    <label><input type="checkbox" checked={inStock} onChange={(event) => set({ in_stock: event.target.checked ? "true" : "" })} /> {stockLabel}</label>
-    {!!stores?.length && <div className="filter-sizes filter-stores" role="group" aria-label={copy.at}>
+    </fieldset>;
+  const stockFilter = <label><input type="checkbox" checked={inStock} onChange={(event) => set({ in_stock: event.target.checked ? "true" : "" })} /> {stockLabel}</label>;
+  const storeButtons = !!stores?.length && <div className="filter-sizes filter-stores" role="group" aria-label={copy.at}>
       <span aria-hidden="true">{copy.at}</span>
       {stores.map((item) => <Button variant="outline" key={item.code} aria-pressed={item.code === store} onClick={() => set({ store: item.code === store ? "" : item.code })}>{storeName(item, locale)}</Button>)}
-    </div>}
-    {where === "wide" && sizeButtons}
-    {([["brand", copy.brand, brand, brands.map((name) => [name, name])], ["colour", copy.colour, colour, colours.map((name) => [name, colourNames[name][locale]])]] as const).map(([name, label, value, options]) =>
+    </div>;
+  const selectFilters = ([["brand", copy.brand, brand, brands.map((name) => [name, name])], ["colour", copy.colour, colour, colours.map((name) => [name, colourNames[name][locale]])]] as const).map(([name, label, value, options]) =>
       options.length > 0 && <label className="catalogue-sort" key={name}>{label} <select value={value} onChange={(event) => set({ [name]: event.target.value })}>
         <option value="">{copy.all}</option>
         {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-      </select></label>)}
-    <label className="catalogue-sort">{copy.sort} <select value={sort} onChange={(event) => set({ sort: event.target.value === "default" ? "" : event.target.value })}>
+      </select></label>);
+  const sortFilter = <label className="catalogue-sort">{copy.sort} <select value={sort} onChange={(event) => set({ sort: event.target.value === "default" ? "" : event.target.value })}>
       <option value="default">{copy.defaultSort}</option>
       <option value="popular">{copy.popular}</option>
       <option value="price_asc">{copy.ascending}</option>
       <option value="price_desc">{copy.descending}</option>
-    </select></label>
-  </>;
+    </select></label>;
   const allButton = <Button variant="outline" aria-pressed={!group} onClick={() => pickGroup("")}>{copy.all}</Button>;
 
   return <>
@@ -329,20 +368,35 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       <p>{copy.hint}</p>
     </WheelTop>
     <div className="list-filters">
-      <div className="list-filters-wide" data-loading={!all || !stores ? filterRows : undefined}>{allButton}
-        {/* A type without a cut-out has no place on the wheel. */}
-        {present.filter(({ cutout }) => !cutout).map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
-        {fields("wide")}</div>
+      <div className="list-filters-wide" data-loading={!all || !stores ? "" : undefined}>
+        <div className="catalogue-filter-primary">
+          {allButton}
+          {priceFields("wide")}
+          {stockFilter}
+        </div>
+        <div className="catalogue-filter-choices">
+          {/* A type without a cut-out has no place on the wheel. */}
+          {present.filter(({ cutout }) => !cutout).map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
+          {storeButtons}
+          {sizeButtons}
+        </div>
+        <div className="catalogue-filter-selects">{selectFilters}{sortFilter}</div>
+      </div>
       <div className="list-filters-phone">
         <Sheet>
-          <SheetTrigger render={<Button variant="outline" />}>{copy.filters}{active.length > 0 && ` (${active.length})`}</SheetTrigger>
+          <SheetTrigger render={<Button variant="outline" onPointerDown={() => void loadSlider().catch(() => {})} />}>{copy.filters}{active.length > 0 && ` (${active.length})`}</SheetTrigger>
           <SheetContent side="bottom" className="catalogue-filter-sheet">
             <SheetHeader><SheetTitle>{copy.filters}</SheetTitle></SheetHeader>
             <div className="toolbar" role="group" aria-label={copy.kind}>
               {allButton}
               {present.map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key)}>{name}</Button>)}
             </div>
-            {fields("sheet")}
+            {sizeButtons}
+            {priceFields("sheet")}
+            {stockFilter}
+            {storeButtons}
+            {selectFilters}
+            {sortFilter}
             <SheetFooter>
               {active.length > 0 && <Button variant="outline" onClick={clear}>{copy.clear}</Button>}
               <SheetClose render={<Button variant="outline" />}>{show}{items && ` (${items.length})`}</SheetClose>

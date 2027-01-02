@@ -5,6 +5,7 @@ import { Link, useMatch } from "react-router";
 import type { Locale } from "./api";
 import { readAssistant, type AssistantCard, type AssistantProposal } from "./assistant-stream";
 import { BirdMark } from "./bird-mark";
+import { playShopSound } from "./shop-sound";
 import { useCart } from "./cart";
 import { Button } from "./components/ui/button";
 import "./chat.css";
@@ -388,7 +389,7 @@ export function ChatDock({ locale }: { locale: Locale }) {
   }
 
   return <Dialog.Root open={open} onOpenChange={setOpen} modal={covers && !compact} disablePointerDismissal>
-    <Dialog.Trigger className="chat-open" aria-label={copy.open}><BirdMark /></Dialog.Trigger>
+    <Dialog.Trigger className="chat-open" aria-label={copy.open} onClick={() => { if (!open) playShopSound("bird"); }}><BirdMark /></Dialog.Trigger>
     <Dialog.Portal keepMounted={enabled}>
       <Dialog.Popup className="chat-panel" data-shop-peek={compact || undefined} onClick={follow} initialFocus={(type) => {
         focusOnMount.current = type !== "touch" && !input.current;

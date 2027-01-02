@@ -30,6 +30,8 @@ from tori.models import (
     KnowledgeGap,
     KnowledgeText,
     LoginLimit,
+    Product,
+    ProductTranslation,
     User,
 )
 from tori.vectors import Vector
@@ -224,22 +226,34 @@ def test_a_new_chat_and_a_deleted_account_take_the_questions_along(
 def test_a_question_is_forgotten_after_ninety_days_also_without_a_model(
     checkout_data: Data, admin: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client, _, _ = checkout_data
+    client, sku, _ = checkout_data
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    for question in (
-        f"câu hỏi chưa có câu trả lời {uuid4().hex}",
-        f"câu hỏi khác chưa có câu trả lời {uuid4().hex}",
-    ):
-        ask(client, question)
-    younger, older = gaps(admin)
-    with Session(database_engine()) as db, db.begin():
-        for gap, days in ((younger, 89), (older, 91)):
-            row = db.get(KnowledgeGap, gap["id"])
-            turn = db.get(AssistantTurn, row.turn_id if row else None)
-            assert turn
-            turn.at -= timedelta(days=days)
-    forget_old_turns(database_engine())
-    assert [gap["id"] for gap in gaps(admin)] == [younger["id"]]
+    monkeypatch.setattr(knowledge, "encoder", lambda: None)
+    with Session(database_engine()) as db:
+        product_id = db.scalars(select(Product.id).where(Product.slug == sku)).one()
+        translation = ProductTranslation(
+            product_id=product_id, locale="vi", name="Xe hoa sen", description=""
+        )
+        db.add(translation)
+        db.commit()
+        try:
+            for question in (
+                f"câu hỏi chưa có câu trả lời {uuid4().hex}",
+                f"câu hỏi khác chưa có câu trả lời {uuid4().hex}",
+            ):
+                ask(client, question)
+            younger, older = gaps(admin)
+            with db.begin():
+                for gap, days in ((younger, 89), (older, 91)):
+                    row = db.get(KnowledgeGap, gap["id"])
+                    turn = db.get(AssistantTurn, row.turn_id if row else None)
+                    assert turn
+                    turn.at -= timedelta(days=days)
+            forget_old_turns(database_engine())
+            assert [gap["id"] for gap in gaps(admin)] == [younger["id"]]
+        finally:
+            with db.begin():
+                db.delete(translation)
 
 
 def test_what_staff_write_answers_the_next_question(
