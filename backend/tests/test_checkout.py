@@ -3938,9 +3938,22 @@ def test_session_request_is_frozen_with_opaque_metadata_and_total(
         json=body,
     )
     assert replay.status_code == 201 and replay.json()["order_id"] == str(order_id)
+    retry = client.post(
+        "/api/orders",
+        headers={"Origin": "https://changed.example.test", "Idempotency-Key": "retry"},
+        json=body,
+    )
+    assert retry.status_code == 409, retry.text
+    assert retry.json()["detail"]["code"] == "payment_unresolved"
     with Session(database_engine()) as db:
         job = db.get(OutboxJob, f"create_session:{order_id}")
         assert job is not None and job.payload == saved
+        assert db.scalars(
+            select(Order.id).where(Order.checkout_id == UUID(str(body["checkout_id"])))
+        ).all() == [order_id]
+        assert db.scalars(
+            select(OutboxJob.kind).where(OutboxJob.order_id == order_id)
+        ).all() == ["create_session"]
 
 
 class FakeStripe:
