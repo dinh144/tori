@@ -498,6 +498,7 @@ export function Admin({ locale, setLocale, dark, setDark, shopHeader }: { locale
   const [busy, setBusy] = useState(false);
   const [counts, setCounts] = useState<Record<string, number | undefined>>({});
   const count = useCallback((path: string, value?: number) => setCounts((old) => ({ ...old, [path]: value })), []);
+  const loginAlert = useCallback((element: HTMLParagraphElement | null) => element?.focus(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -589,7 +590,6 @@ export function Admin({ locale, setLocale, dark, setDark, shopHeader }: { locale
     <PopoverTrigger className="desk-account-trigger" aria-label={accountLabel}><CircleUserRound aria-hidden="true" /></PopoverTrigger>
     <PopoverContent align="end" keepMounted className="desk-account-menu"><PopoverTitle>{accountLabel}</PopoverTitle>{accountSettings}</PopoverContent>
   </Popover>;
-  const loginAlert = useCallback((element: HTMLParagraphElement | null) => element?.focus(), []);
   const denied = <section className="admin-panel desk-denied">
     <PageHeader title={vi ? "Bạn không có quyền truy cập" : "Access denied"} description={vi ? "Trang này dành cho quản trị viên." : "This page is for administrators."} />
     <Button render={<Link to="/admin/orders" />}>{vi ? "Về đơn hàng" : "Back to orders"}</Button>
