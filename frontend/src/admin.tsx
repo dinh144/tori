@@ -43,6 +43,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { Loading, NavCount, Nothing, Rows, WaitButton } from "./states";
 import { kinds } from "./staff-desk-controls";
 import { StaffRevenue } from "./staff-revenue";
+import { StaffReconciliation } from "./staff-reconciliation";
 import "./staff-desk.css";
 
 // Loaded when opened: every staff page carries the rest of this file.
@@ -497,6 +498,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/refunds" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/refunds"><StaffRefunds locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/reviews" element={profile.role === "admin" ? <AllReviews locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/revenue" element={profile.role === "admin" ? <StaffRevenue locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/reconciliation" element={profile.role === "admin" ? <StaffReconciliation locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/forecast" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/forecast"><StaffForecast locale={locale} kinds={kinds} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/assistant" element={profile.role === "admin" ? <AssistantSettings locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/knowledge" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/knowledge"><StaffKnowledge locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />

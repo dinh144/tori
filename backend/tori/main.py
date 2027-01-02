@@ -70,6 +70,7 @@ from tori.product_photos import router as photo_router
 from tori.product_video import router as product_video_router
 from tori.public_stock import router as public_stock_router
 from tori.rates import refresh_daily
+from tori.reconciliation import router as reconciliation_router
 from tori.repair import router as repair_router
 from tori.repair_payment import router as repair_payment_router
 from tori.return_photos import drop_left_photos
@@ -185,6 +186,7 @@ app.include_router(staff_desk_router, prefix="/api")
 app.include_router(staff_invites_router, prefix="/api")
 app.include_router(staff_operations_router, prefix="/api")
 app.include_router(revenue_router, prefix="/api")
+app.include_router(reconciliation_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")
 app.include_router(assistant_ai_router, prefix="/api")
 app.include_router(assistant_internal_router)
