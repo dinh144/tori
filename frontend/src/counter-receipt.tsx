@@ -20,7 +20,7 @@ export function CounterReceipt({ locale, desktop = false }: { locale: Locale; de
   const money = (value: number) => formatPrice(value, locale, "VND");
   const repair = data?.repair_visit;
   return <>
-    <div className="staff-actions counter-screen">
+    <div className="staff-actions counter-screen counter-receipt-actions">
       {repair && !desktop ? <Button variant="outline" render={<Link to={`/admin/workshop/assessments?visit=${repair}`} />}>{vi ? "Lịch sửa xe" : "Repair visit"}</Button>
         : <Button variant="outline" render={<Link to="/admin/counter" />}>{vi ? "Bán tại quầy" : "Counter sales"}</Button>}
       {!desktop && <Button variant="outline" render={<Link to={`/admin/orders/${orderId}`} />}>{vi ? "Mở đơn hàng" : "Open the order"}</Button>}

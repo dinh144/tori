@@ -50,15 +50,20 @@ function Save-Screenshot($path) {
     if (!(Test-Path $path)) { throw "Screenshot missing: $path" }
 }
 
-function Close-Counter($process) {
+function Close-Counter($process, $exe) {
     if ($IsWindows) {
         if (!$process.CloseMainWindow()) { throw 'Could not close the counter window' }
-        Wait-Until 'the counter window to close' {
-            $process.Refresh()
-            $process.HasExited -or $process.MainWindowHandle -eq [IntPtr]::Zero
+    } elseif ($IsMacOS) {
+        Invoke-Installer $exe '--smoke-close'
+    }
+    if ($IsWindows -or $IsMacOS) {
+        Wait-Until 'the counter window to hide with the app still running' {
+            if ($process.HasExited) { throw 'Closing the counter window exited the app' }
+            Test-Path (Join-Path $fixture "hidden-$($process.Id)")
         } 5
-        # Closing the window leaves the tray app running.
-        if (!$process.HasExited) { $process.Kill() }
+    }
+    if ($IsWindows) {
+        Invoke-Installer $exe '--smoke-quit'
     } elseif ($IsMacOS) {
         osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(argv) { if (!$.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0])).terminate) throw Error("Could not quit the counter"); }' $process.Id
     } else {
@@ -66,6 +71,7 @@ function Close-Counter($process) {
         xdotool windowactivate --sync $window key alt+F4
     }
     if (!$process.WaitForExit(5000)) { throw 'Counter did not exit' }
+    if ($process.ExitCode -ne 0) { throw "Counter exited with $($process.ExitCode)" }
 }
 
 function Test-Counter($name, $exe) {
@@ -90,8 +96,8 @@ function Test-Counter($name, $exe) {
                     if (!$duplicate.HasExited) { $duplicate.Kill() }
                 }
             }
-            Close-Counter $process
-            Write-Host "$name launch $launch showed sign-in, refused login and closed"
+            Close-Counter $process $exe
+            Write-Host "$name launch $launch showed sign-in, refused login and quit"
         } catch {
             if (!(Test-Path $capture)) {
                 try { Save-Screenshot $capture } catch { Write-Warning $_ }
