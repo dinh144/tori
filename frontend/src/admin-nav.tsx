@@ -166,7 +166,7 @@ export function AdminNav({ locale, role, counts, account, accountSettings }: Pro
   const current = pages.find(([path]) => pathname === address(path) || (path && pathname.startsWith(address(path) + "/")));
   const label = vi ? "Quản trị" : "Administration";
   return <>
-    <Sidebar collapsible="icon" aria-label={isMobile ? (vi ? "Menu nhân viên" : "Staff menu") : label}>
+    <Sidebar collapsible="icon" role="complementary" aria-label={isMobile ? (vi ? "Menu nhân viên" : "Staff menu") : label}>
       <SidebarHeader className="desk-brand">
         {isMobile ? <strong className="desk-menu-title">{vi ? "Menu nhân viên" : "Staff menu"}</strong> : <BrandLink to="/admin" />}
         {isMobile && <button onClick={() => setOpenMobile(false)} aria-label={vi ? "Đóng" : "Close"}><X /></button>}
