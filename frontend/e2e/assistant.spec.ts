@@ -101,7 +101,7 @@ for (const locale of ["vi", "en"] as const) {
     await expect(panel.locator("[aria-live=polite]")).toContainText(vi ? "AI đã trả lời" : "AI replied");
     const confirm = panel.getByRole("button", { name: vi ? "Xác nhận thêm vào giỏ" : "Confirm add to cart" });
     await expect(confirm).toBeEnabled();
-    await expect(panel.getByText(vi ? "CamelBak Podium, Một cỡ, black" : "CamelBak Podium, One size, black", { exact: true })).toBeVisible();
+    await expect(panel.getByText(vi ? "CamelBak Podium, Một cỡ, Đen" : "CamelBak Podium, One size, black", { exact: true })).toBeVisible();
     expect(confirmations).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await confirm.press("Enter");
