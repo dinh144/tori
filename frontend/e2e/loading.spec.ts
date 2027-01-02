@@ -71,7 +71,7 @@ for (const [path, locale] of ["/bikes", "/riding-gear", "/parts-tools"].flatMap(
   });
 }
 
-test("the catalogue requests the slider early and keeps typed prices usable", async ({ page, isMobile }) => {
+test("the catalogue requests the slider when its filters show and keeps typed prices usable", async ({ page, isMobile }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -80,8 +80,9 @@ test("the catalogue requests the slider early and keeps typed prices usable", as
   const requested = page.waitForRequest(chunk);
   await page.goto("/bikes", { waitUntil: "domcontentloaded" });
   try {
-    await requested;
+    // A phone asks for it when the filters open, a wide page at once: neither waits for the prices.
     if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+    await requested;
     const filters = isMobile ? page.getByRole("dialog") : page.locator(".list-filters-wide");
     const price = filters.getByRole("group", { name: "Giá (VND)", exact: true });
     const space = price.locator(".filter-price-slider");

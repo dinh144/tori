@@ -340,7 +340,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
           onChange={(event) => change(event.target.value, typed(event.target.value, side) ?? value)}
           onBlur={leave} onKeyDown={(event) => { if (event.key === "Enter") leave(); }} /></label>;
       })}
-      {(phoneFilters ? where === "sheet" : where === "wide") && priceSlider}
+      {(where === "sheet" || !phoneFilters) && priceSlider}
       {(live("min_price_vnd", min)?.wrong || live("max_price_vnd", max)?.wrong) && <p id={`${where}-unread`} role="alert">{copy.unread}</p>}
       {swapped && <p id={`${where}-swapped`} role="alert">{copy.swapped}</p>}
     </fieldset>;
