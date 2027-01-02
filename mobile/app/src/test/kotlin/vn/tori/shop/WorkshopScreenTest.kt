@@ -12,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import vn.tori.shop.data.BOOKING_NOT_SENT
 import vn.tori.shop.data.api.FreeTimes
@@ -21,6 +22,7 @@ import vn.tori.shop.data.api.Service
 import vn.tori.shop.data.api.Services
 import vn.tori.shop.data.api.UsdRate
 import vn.tori.shop.data.api.WorkshopStore
+import vn.tori.shop.feature.cart.CartNotice
 import vn.tori.shop.feature.cart.CartState
 import vn.tori.shop.feature.workshop.WorkshopScreen
 import vn.tori.shop.feature.workshop.WorkshopState
@@ -52,11 +54,11 @@ class WorkshopScreenTest {
     private val identity = mutableStateOf<Load<*>>(Load.Ready(Unit))
     private var retries = 0
 
-    private fun show(state: WorkshopState) = rule.setContent {
+    private fun show(state: WorkshopState, cart: CartState = CartState()) = rule.setContent {
         ToriTheme {
             WorkshopScreen(
                 state = state,
-                cart = CartState(),
+                cart = cart,
                 onRetry = {},
                 onFaultWords = {},
                 onSuggest = {},
@@ -98,6 +100,24 @@ class WorkshopScreenTest {
     fun `workshop tells the visitor when their booking was not sent`() {
         show(workshopState(null).copy(problem = Load.Failed(LoadError.SERVER, BOOKING_NOT_SENT)))
         rule.onNodeWithText("Yêu cầu đặt lịch chưa được gửi. Hãy chọn giờ rồi thử lại.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `two open repair assessments are not called test rides`() {
+        show(workshopState(null).copy(problem = Load.Failed(LoadError.SERVER, "assessment_open_limit", 409)))
+        rule.onNodeWithText("You already have two repair assessments to come. Move or cancel one first.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a cart notice about another item is not shown, one about this service is`() {
+        val cart = mutableStateOf(CartState(notice = CartNotice.LIMIT, adding = "bike"))
+        rule.setContent {
+            ToriTheme { WorkshopScreen(workshopState(null).copy(selectedService = services[1]), cart.value, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+        }
+        rule.onNodeWithText("You can order at most 10 of one item.").assertDoesNotExist()
+        cart.value = CartState(notice = CartNotice.FULL, adding = "quick-check")
+        rule.onNodeWithText("Add service to cart").performScrollTo()
+        rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.cart_full)).performScrollTo().assertIsDisplayed()
     }
 
     @Test

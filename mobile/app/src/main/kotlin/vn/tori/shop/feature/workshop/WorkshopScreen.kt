@@ -74,7 +74,7 @@ private fun bookingProblem(problem: Load.Failed): Int = when {
     problem.code == "service_unavailable" -> R.string.workshop_off
     problem.code == "workshop_unavailable" -> R.string.ride_time_taken
     problem.code == "assessment_day_limit" -> R.string.ride_day_limit
-    problem.code == "assessment_open_limit" -> R.string.ride_open_limit
+    problem.code == "assessment_open_limit" -> R.string.workshop_open_limit
     problem.status == 422 -> R.string.ride_contact_wrong
     problem.error == LoadError.OFFLINE -> R.string.error_offline
     problem.error == LoadError.BUSY -> R.string.error_busy
@@ -363,7 +363,8 @@ private fun ActionSection(
             }
             if (state.busy) Loading()
         } else {
-            cart.notice?.let { Text(noticeText(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
+            // The cart is shared: a notice about another item is not for this page.
+            cart.notice?.takeIf { cart.adding == service.code }?.let { Text(noticeText(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
             if (state.addedToCart) {
                 Text(stringResource(R.string.workshop_added_to_cart), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 OutlinedButton(onOpenCart, Modifier.fillMaxWidth()) { Text(stringResource(R.string.cart_view)) }
