@@ -9,6 +9,7 @@ import type { Locale, MakerNote } from "./api";
 import { SidebarProvider } from "./components/ui/sidebar";
 import { AdminNav } from "./admin-nav";
 import { lazyPage, PageBoundary, PartBoundary } from "./lazy-page";
+import { courseworkNotice } from "./site-footer";
 import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
 import { clearRecentlyViewed } from "./recently-viewed";
@@ -143,8 +144,12 @@ function ProductList({ locale, role }: { locale: Locale; role: string }) {
 
 const emptyTranslation = { name: "", description: "" };
 
-function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
+function ProductPage(props: { locale: Locale; role: string }) {
   const { slug = "" } = useParams();
+  return <ProductEditor key={slug} slug={slug} {...props} />;
+}
+
+function ProductEditor({ locale, role, slug }: { locale: Locale; role: string; slug: string }) {
   const vi = locale === "vi";
   const path = `/admin/products/${encodeURIComponent(slug)}?locale=${locale}`;
   const [version, setVersion] = useState(0);
@@ -461,6 +466,7 @@ export function Admin({ locale, setLocale, dark, setDark, shopHeader }: { locale
   }
 
   const allowed = profile?.role === "admin" || profile?.role === "staff";
+  const notice = <footer className="desk-coursework">{courseworkNotice(locale)}</footer>;
   if (profile === undefined || sessionError || profile && !allowed) return <>
     <a className="skip-link" href="#main">{vi ? "Tới nội dung" : "Skip to content"}</a>
     {shopHeader}
@@ -474,6 +480,7 @@ export function Admin({ locale, setLocale, dark, setDark, shopHeader }: { locale
         <Link to="/">{vi ? "Về cửa hàng" : "Back to shop"}</Link>
       </section> : <Loading locale={locale} />}
     </main>
+    {notice}
   </>;
   const accountLabel = vi ? "Tài khoản" : "Account";
   const accountSettings = <>
@@ -526,6 +533,7 @@ export function Admin({ locale, setLocale, dark, setDark, shopHeader }: { locale
     {!allowed ? <div className="desk-access">
       <header className="desk-access-header"><BrandLink to="/admin" /><Link to="/">{vi ? "Cửa hàng" : "View shop"} ↗</Link></header>
       {signedOut}
+      {notice}
     </div> : <SidebarProvider className="desk-layout">
       <AdminNav locale={locale} role={profile.role} counts={counts} account={account} accountSettings={accountSettings} />
       <div className="desk-body">
@@ -560,7 +568,7 @@ export function Admin({ locale, setLocale, dark, setDark, shopHeader }: { locale
           <Route path="/admin/audit" element={profile.role === "admin" ? <StaffAudit locale={locale} /> : denied} />
           <Route path="/admin/products" element={<ProductList locale={locale} role={profile.role} />} />
           <Route path="/admin/products/new" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/products/new"><AdminProductNew locale={locale} /></PageBoundary> : denied} />
-          <Route path="/admin/products/:slug" element={<ProductEditor locale={locale} role={profile.role} />} />
+          <Route path="/admin/products/:slug" element={<ProductPage locale={locale} role={profile.role} />} />
           <Route path="/admin/products/:slug/photos" element={profile.role === "admin" ? <StaffProductPhotos locale={locale} /> : denied} />
           <Route path="/admin/categories" element={profile.role === "admin" ? <StaffCategories locale={locale} /> : denied} />
           <Route path="/admin/brands" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/brands"><AdminBrandsTags locale={locale} /></PageBoundary> : denied} />
@@ -583,6 +591,7 @@ export function Admin({ locale, setLocale, dark, setDark, shopHeader }: { locale
         </Routes></PageBoundary>
       {signOutError && <p role="alert">{vi ? "Không thể hoàn tất yêu cầu." : "Could not complete the request."}</p>}
     </main>
+      {notice}
       </div>
     </SidebarProvider>}
     <Toaster />

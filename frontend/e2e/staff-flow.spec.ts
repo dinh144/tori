@@ -11,6 +11,30 @@ async function desk(page: Page, locale: string, answers: Record<string, unknown>
   await page.route((url) => url.pathname in all, (route) => route.fulfill({ json: all[new URL(route.request().url()).pathname] }));
 }
 
+test("searching for another order resets the trade-in check", async ({ page }) => {
+  const nextId = "ec9aa5b0-6da9-4daf-8a83-56dace17bf45";
+  const pickup = { store_id: 1, starts_at: "2030-01-03T01:00:00Z", state: "booked" };
+  const trade_in = { received_order_id: null, photo_ids: [], currency: "VND", amount_minor: 100_000, store_id: 1 };
+  await desk(page, "en", {
+    [`/api/admin/orders/${orderId}`]: { ...order, pickup, trade_in },
+    [`/api/admin/orders/${nextId}`]: { ...order, id: nextId, pickup, trade_in },
+    "/api/admin/orders": [{ id: nextId, customer_name: "Next customer" }],
+    [`/api/admin/orders/${nextId}/warranty`]: [],
+  });
+  await page.goto(`/admin/orders/${orderId}`);
+  const checked = page.getByRole("checkbox", { name: "The old bike is here and matches the quote" });
+  const collect = page.getByRole("button", { name: "Mark collected" });
+  await checked.check();
+  await expect(collect).toBeEnabled();
+  await page.getByRole("button", { name: "Find a page or order" }).click();
+  await page.getByRole("combobox", { name: "Find a page or order" }).fill("EC9AA5B0");
+  await page.getByRole("option", { name: /EC9AA5B0/ }).click();
+  await expect(page).toHaveURL(`/admin/orders/${nextId}`);
+  await expect(checked).toBeVisible();
+  await expect(checked).not.toBeChecked();
+  await expect(collect).toBeDisabled();
+});
+
 for (const locale of ["vi", "en"]) {
   const vi = locale === "vi";
 

@@ -279,12 +279,16 @@ const paymentWays: Record<string, Record<Locale, string>> = {
   no_charge: { vi: "Không cần thanh toán", en: "No payment needed" },
 };
 
-export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
+export function StaffOrder(props: { locale: Locale; role: string }) {
+  const { orderId = "" } = useParams();
+  return <OrderDetail key={orderId} orderId={orderId} {...props} />;
+}
+
+function OrderDetail({ locale, role, orderId }: { locale: Locale; role: string; orderId: string }) {
   const vi = locale === "vi";
-  const { orderId } = useParams();
   const { state: opened } = useLocation();
   const from: string = opened?.from ?? "/admin/orders";
-  const path = `/admin/orders/${encodeURIComponent(orderId ?? "")}`;
+  const path = `/admin/orders/${encodeURIComponent(orderId)}`;
   const [read, retry] = useState(0);
   const { data, setData, error, status, refreshing } = useAdminData<Order>(read ? `${path}?v=${read}` : path);
   const [busy, setBusy] = useState(false);

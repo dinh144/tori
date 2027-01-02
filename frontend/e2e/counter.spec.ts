@@ -16,6 +16,27 @@ const receiptFixture = {
   lines: [{ name: "Cảm biến guồng chân Wahoo RPM", sku, options: {}, quantity: 1, unit_minor: 1_150_000 }],
 };
 
+test("closing a shift shows the discrepancy from the saved count", async ({ page }) => {
+  await setupReceipt(page, "en", "light");
+  const shift = { id: "shift", opened_at: "2027-01-02T01:00:00Z", opened_by: "clerk@example.test",
+    opening_vnd: 100_000, expected_vnd: 100_000, takings: { counter: 0, pickups: 0, deliveries: 0, paid_back: 0 } };
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
+  await page.route("**/api/admin/till/1?*", (route) => route.fulfill({ json: { shift, past: [] } }));
+  await page.route("**/api/admin/till/1/shift/close", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ counted_vnd: 120_000 });
+    return route.fulfill({ json: { shift: null, past: [{ ...shift, counted_vnd: 120_000, expected_vnd: 130_000, difference_vnd: -10_000 }] } });
+  });
+  await page.goto("/admin/counter");
+  await page.getByRole("button", { name: "Shift", exact: true }).click();
+  await page.getByLabel("Cash counted (₫)").fill("120000");
+  await page.getByRole("button", { name: "Close shift" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).not.toContainText(/\b20,000\b/);
+  await dialog.getByRole("button", { name: "Close shift" }).click();
+  await expect(page.getByText("Closed shifts", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Difference.*10,000/)).toBeVisible();
+});
+
 async function setupReceipt(page: Page, locale: string, theme: "light" | "dark") {
   await page.addInitScript(({ locale, theme }) => {
     localStorage.setItem("tori-locale", locale);

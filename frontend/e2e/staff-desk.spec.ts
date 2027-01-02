@@ -3,6 +3,38 @@ import { painted } from "./painted";
 
 const orderId = "fc9aa5b0-6da9-4daf-8a83-56dace17bf45";
 
+test("staff sign-in and counter show the coursework notice", async ({ page }) => {
+  let signedIn = false;
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/me", (route) => signedIn
+    ? route.fulfill({ json: { email: "staff@example.test", role: "staff" } })
+    : route.fulfill({ status: 401, json: {} }));
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [] }));
+  const notice = page.getByText(/^Student coursework\. Nothing is really sold/);
+  await page.goto("/admin/counter");
+  await expect(page.getByRole("heading", { name: "Staff sign-in" })).toBeVisible();
+  await expect(notice).toBeVisible();
+  signedIn = true;
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Counter sales" })).toBeVisible();
+  await expect(notice).toBeVisible();
+});
+
+test("the current staff menu group can be collapsed on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [] }));
+  await page.goto("/admin/pickup-calendar");
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  const sales = page.getByRole("button", { name: "Bán hàng", exact: true });
+  await expect(sales).toHaveAttribute("aria-expanded", "true");
+  await sales.click();
+  await expect(sales).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("link", { name: "Lịch nhận hàng" })).toHaveCount(0);
+  await sales.click();
+  await expect(page.getByRole("link", { name: "Lịch nhận hàng" })).toBeVisible();
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`staff desk navigation and restrictions in ${colorScheme}`, async ({ page, baseURL }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });

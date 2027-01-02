@@ -3,6 +3,19 @@ import { expect, test } from "@playwright/test";
 
 const order = "e0af9251-d199-4575-b2ca-59a20ae39ab2";
 
+test("the bell offers recovery when the notices chunk cannot load", async ({ page, isMobile }) => {
+  await page.route("**/api/me/notices", (route) => route.fulfill({ json: { unread: 0, items: [] } }));
+  await page.route(/\/assets\/notices-[^/]+\.js$/, (route) => route.abort());
+  await page.goto("/stores");
+  if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole(isMobile ? "menuitem" : "button", { name: "Thông báo", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Thông báo" });
+  await expect(dialog.getByRole("alert")).toContainText("Không tải được thông báo.");
+  await expect(dialog.getByRole("button", { name: "Tải lại trang" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Đóng" }).click();
+  await expect(dialog).toBeHidden();
+});
+
 test("the bell keeps notices unread until they are marked and leads to the page", async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const items = [

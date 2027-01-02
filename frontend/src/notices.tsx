@@ -1,5 +1,5 @@
 import { BellOff, BellRing } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { Link, useNavigate } from "react-router";
 import { orderCode } from "./api";
 import type { Locale } from "./api";
@@ -120,9 +120,6 @@ export function CustomerNotices({ locale, data, setData, cancel, close, load, lo
   const navigate = useNavigate();
   const [failed, setFailed] = useState(false);
   const [reading, setReading] = useState(false);
-  const title = useRef<HTMLHeadingElement>(null);
-  const label = vi ? "Thông báo" : "Notifications";
-  useLayoutEffect(() => { title.current?.focus(); }, []);
 
   function read(ids: string[], destination?: string) {
     if (!ids.length || reading) {
@@ -150,13 +147,7 @@ export function CustomerNotices({ locale, data, setData, cancel, close, load, lo
     if (destination) close(false);
   }
 
-  return <div role="dialog" aria-labelledby="notices-title" onKeyDown={(event) => {
-    if (event.key === "Escape") { event.preventDefault(); close(); }
-  }}>
-    <div className="notices-heading">
-      <h2 id="notices-title" ref={title} tabIndex={-1}>{label}</h2>
-      <Button variant="ghost" onClick={() => close()}>{vi ? "Đóng" : "Close"}</Button>
-    </div>
+  return <>
     {loadFailed ? <ErrorState title={vi ? "Không tải được thông báo." : "Couldn’t load notifications."}
       action={<Button variant="outline" disabled={loading} onClick={load}>{vi ? "Thử lại" : "Try again"}</Button>} />
       : data?.items.length ? <ul>
@@ -180,5 +171,5 @@ export function CustomerNotices({ locale, data, setData, cancel, close, load, lo
       <PushToggle locale={locale} />
     </div>}
     {failed && <p role="alert">{vi ? "Chưa đánh dấu được là đã đọc. Hãy thử lại." : "Could not mark as read. Try again."}</p>}
-  </div>;
+  </>;
 }
