@@ -7,7 +7,7 @@ test.use({ colorScheme: "light", reducedMotion: "reduce" });
 const vietnamese = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i;
 const code = /\b[a-z]+(?:_[a-z]+)+\b/;
 // Names, and words that Vietnamese writes the same way.
-const same = /^(Tori|Ctrl K|Email|SKU|TORI10|brake-tune|[\w.]+\.(com|vn)|Giant [\w ]+ \(\d{4}\))$/;
+const same = /^(Tori|Email|SKU|TORI10|brake-tune|[\w.]+\.(com|vn)|Giant [\w ]+ \(\d{4}\))$/;
 // The name of the language, and a town, stand in English sentences too.
 const names = /Tiếng Việt|Cần Thơ/g;
 

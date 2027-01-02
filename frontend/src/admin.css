@@ -26,6 +26,8 @@
 .desk-account-language select { min-height: 44px; }
 .desk-account-bird { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .desk-search kbd { margin-left: 1rem; color: var(--muted); white-space: nowrap; }
+/* Drawn here: visible text has to be part of the name of the button. */
+.desk-search kbd::after { content: "Ctrl K"; }
 .admin-nav { display: grid; gap: .15rem; padding: .6rem; }
 .admin-nav > div:first-child { border-bottom: 1px solid var(--line); padding-bottom: .6rem; margin-bottom: .5rem; }
 .admin-nav .desk-fold { width: 100%; font-weight: 600; color: var(--muted); }
