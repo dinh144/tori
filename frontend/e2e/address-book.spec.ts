@@ -1,5 +1,6 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { setLanguage } from "./preferences";
 
 interface MockAddress {
   id: string;
@@ -143,7 +144,7 @@ test("customer manages saved addresses and switches default in Vietnamese and En
   await page.getByRole("alertdialog").getByRole("button", { name: "Xóa" }).click();
   await expect(page.locator(".address-card")).toHaveCount(1);
 
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await setLanguage(page, "en");
   await expect(page.getByRole("heading", { level: 1, name: "Address book" })).toBeVisible();
   await expect(page.locator(".address-card").first()).toContainText("Default");
   await expect(page.locator(".address-card").first()).toContainText("55 Bạch Đằng, Phường Hải Châu, Da Nang City");

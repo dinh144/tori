@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { painted } from "./painted";
+import { setDark } from "./preferences";
 
 const devices = [
   { id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c1111", browser: "Edge", system: "Windows", created_at: "2026-12-22T02:00:00Z", last_used_at: "2026-12-23T03:10:00Z", current: true },
@@ -128,8 +129,7 @@ for (const locale of ["vi", "en"] as const) {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(viewport);
       for (const theme of ["light", "dark"]) {
-        const dark = page.getByRole("switch", { name: vi ? "Giao diện tối" : "Dark theme" });
-        if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+        await setDark(page, theme === "dark");
         await noOverflow(page);
       }
     }
@@ -157,8 +157,7 @@ for (const locale of ["vi", "en"] as const) {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(viewport);
       for (const theme of ["light", "dark"]) {
-        const dark = page.getByRole("switch", { name: vi ? "Giao diện tối" : "Dark theme" });
-        if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+        await setDark(page, theme === "dark");
         await expect(status).toBeVisible();
         await noOverflow(page);
       }
@@ -273,8 +272,7 @@ test("an old sign-in is sent to sign in again and comes back here", async ({ pag
     await expect(page).toHaveURL(/\/account\/login$/);
     await expect(page.getByRole("status")).toHaveText(vi ? "Để tải dữ liệu hoặc xóa tài khoản, bạn cần đăng nhập lại bằng mật khẩu. Sau đó bạn sẽ quay về trang bảo mật. Nếu bạn đăng nhập bằng Google hoặc Facebook, hãy đặt mật khẩu ở trang bảo mật trước." : "To download your data or delete your account, sign in again with your password. You will then return to the security page. If you sign in with Google or Facebook, set a password on the security page first.");
     for (const theme of ["light", "dark"]) {
-      const dark = page.getByRole("switch", { name: vi ? "Giao diện tối" : "Dark theme" });
-      if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+      await setDark(page, theme === "dark");
       await noOverflow(page);
     }
     await page.locator("input[type=email]").fill("test@example.test");
@@ -466,8 +464,7 @@ test("the privacy page is reached from every page and fits", async ({ page }, in
     await expect(page.getByText(locale === "vi" ? "vốn không kèm tên" : "never showed a name")).toHaveCount(0);
     await expect(page.getByText(locale === "vi" ? "Mô tả việc sửa xe và vị trí lắp phụ tùng cũng được giữ nguyên; nhân viên được nhắc không ghi tên hay số điện thoại vào đó." : "Descriptions of repair work and of where a part was fitted stay as they are too; staff are reminded not to write a name or phone number there.")).toBeVisible();
     for (const theme of ["light", "dark"]) {
-      const dark = page.getByRole("switch", { name: locale === "vi" ? "Giao diện tối" : "Dark theme" });
-      if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+      await setDark(page, theme === "dark");
       await noOverflow(page);
       const file = `privacy-${info.project.name}-${locale}-${theme}.png`;
       await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
@@ -481,8 +478,7 @@ test("the security page fits in both languages and themes", async ({ page }, inf
     await open(page, locale);
     await page.goto("/account/security");
     for (const theme of ["light", "dark"]) {
-      const dark = page.getByRole("switch", { name: locale === "vi" ? "Giao diện tối" : "Dark theme" });
-      if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+      await setDark(page, theme === "dark");
       await expect(page.getByLabel(locale === "vi" ? "Mật khẩu hiện tại" : "Current password")).toBeVisible();
       await expect(page.getByText(/^Edge (trên|on) Windows$/)).toBeVisible();
       await expect(page.getByRole("button", { name: /^(Tải dữ liệu|Download data)$/ })).toBeVisible();

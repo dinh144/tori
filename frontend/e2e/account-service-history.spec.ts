@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { setDark } from "./preferences";
 
 const job = {
   id: "61d5b235-0f0b-4c0c-9c11-89934d417bc1",
@@ -48,8 +49,7 @@ for (const locale of ["vi", "en"] as const) {
 
     for (const theme of ["light", "dark"]) {
       const root = page.locator("html");
-      const toggle = page.getByRole("switch", { name: vi ? "Giao diện tối" : "Dark theme" });
-      if (theme === "dark") await toggle.click();
+      if (theme === "dark") await setDark(page, true);
       await expect(root).toHaveAttribute("data-theme", theme);
       expect(await root.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     }

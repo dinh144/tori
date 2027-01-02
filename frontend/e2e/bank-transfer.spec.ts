@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
+import { setLanguage } from "./preferences";
 
 const secret = "e2e-only-webhook-secret";
 const origin = (page: Page) => ({ Origin: new URL(page.url()).origin });
@@ -56,7 +57,7 @@ for (const locale of ["vi", "en"] as const) test(`a guest pays by bank transfer 
   await choice.focus();
   await page.keyboard.press("Space");
   await expect(choice).toBeChecked();
-  if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  if (!vi) await setLanguage(page, "en");
   await accessible(page, `choice-${locale}`);
   await page.getByRole("button", { name: vi ? "Đặt hàng và xem mã QR" : "Place order and show the QR code" }).click();
   await expect(page).toHaveURL(/\/orders\/[^/]+\/result$/);

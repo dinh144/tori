@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { setLanguage } from "./preferences";
 
 test.use({ reducedMotion: "reduce" });
 
@@ -82,9 +83,7 @@ test("staff plan a ride, a customer signs up and leaves, and a cancelled one sho
   await buyer.reload();
   await expect(card).toContainText("Cửa hàng đã hủy chuyến này. Lý do: Dự báo có bão.");
   await expect(card.getByRole("button")).toHaveCount(0);
-  const menu = buyer.getByRole("button", { name: "Mở menu" });
-  if (await menu.isVisible()) await menu.click();
-  await buyer.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await setLanguage(buyer, "en");
   await expect(buyer.getByRole("heading", { level: 1, name: "Ride with Tori" })).toBeVisible();
   await narrow(buyer);
   await buyer.screenshot({ path: info.outputPath("cancelled-en.png"), fullPage: true });
