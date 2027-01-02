@@ -29,7 +29,7 @@ type Shift = {
 };
 type Till = { shift: Shift | null; past: Shift[] };
 type Sold = { order_id: string; total_minor: number; received_minor: number; change_minor: number };
-type Price = { of: string; total_minor?: number; discount_minor?: number; units?: Record<string, number>; problem?: string; lost?: boolean };
+type Price = { of: string; total_minor?: number; discount_minor?: number; units?: Record<string, number>; problem?: string; /** The try that got no answer. */ lost?: number };
 
 const problems: Record<string, { vi: string; en: string }> = {
   till_closed: { vi: "Ca bán hàng đã đóng. Hãy mở ca trước khi thu tiền.", en: "The shift is closed. Open a shift before you take cash." },
@@ -268,7 +268,7 @@ function Sale({ locale, store, storeName, connection, place, admin, reload, desk
     void request<{ total_minor: number; discount_minor: number; units: Record<string, number> }>(`/admin/counter/${store}/quote?${wanted}`, { signal: controller.signal })
       .then((answer) => setPrice({ of: wanted, ...answer }), (failure: unknown) => {
         if (controller.signal.aborted) return;
-        setPrice(failure instanceof RequestError && failure.status < 500 ? { of: wanted, problem: problemText(failure.code, locale) } : { of: wanted, lost: true });
+        setPrice(failure instanceof RequestError && failure.status < 500 ? { of: wanted, problem: problemText(failure.code, locale) } : { of: wanted, lost: tries });
       });
     return () => controller.abort();
   }, [wanted, store, online, cart.sent, cart.lines.length, tries, locale]);
@@ -277,7 +277,7 @@ function Sale({ locale, store, storeName, connection, place, admin, reload, desk
   const total = now?.total_minor;
   const paid = Number(cashDigits(received));
   const change = total === undefined || !received ? undefined : paid - total;
-  const cut = !online || !!now?.lost;
+  const cut = !online || now?.lost !== undefined;
   const canPay = !cut && !busy && !cart.sent && looking === 0 && change !== undefined && change >= 0;
   const money = (value: number) => formatPrice(value, locale, "VND");
 
@@ -367,7 +367,7 @@ function Sale({ locale, store, storeName, connection, place, admin, reload, desk
         {!desktop && <Button variant="outline" render={<Link to={`/admin/orders/${sold.order_id}`} />}>{vi ? "Mở đơn hàng" : "Open the order"}</Button>}
       </div>
     </section>}
-    {(connection?.lost || cut && !unknown) && <ConnectionLost locale={locale} cart={!!cart.lines.length} busy={!!connection?.busy}
+    {(connection?.lost || cut && !unknown) && <ConnectionLost locale={locale} cart={!!cart.lines.length} busy={!!connection?.busy || online && now?.lost !== undefined && now.lost !== tries}
       retry={connection ? connection.retry : () => setTries((value) => value + 1)} />}
     {unknown && <div role="alert" className="notice"><p>{vi ? "Chưa biết lần bán vừa rồi đã được ghi nhận hay chưa. Đừng bán lại giỏ này trước khi kiểm tra." : "It is not known whether the last sale was recorded. Check before you sell this cart again."}</p>
       <Button disabled={busy} onClick={() => void check()}>{vi ? "Kiểm tra" : "Check"}</Button></div>}
@@ -380,7 +380,7 @@ function Sale({ locale, store, storeName, connection, place, admin, reload, desk
           {!!cart.lines.length && !cart.sent && <ConfirmButton locale={locale} variant="ghost" disabled={busy || looking > 0} label={vi ? "Xóa giỏ" : "Clear cart"}
             title={vi ? "Xóa giỏ hàng?" : "Clear cart?"} keep={vi ? "Giữ giỏ" : "Keep cart"}
             text={<>{vi ? `Sẽ bỏ ${units} món và các mã giảm giá.` : `This removes ${units} ${units === 1 ? "item" : "items"} and any discount codes.`}{total !== undefined && ` ${vi ? "Tổng cộng" : "Total"}: ${money(total)}.`}</>}
-            onConfirm={() => edit(emptyCart)} />}
+            onConfirm={() => { edit(emptyCart); search.current?.focus(); }} />}
         </div>
         {!cart.lines.length ? <Nothing>{vi ? "Giỏ trống. Quét món đầu tiên." : "Cart empty. Scan the first item."}</Nothing> : <>
           <div className="counter-ticket">
@@ -428,7 +428,7 @@ function Sale({ locale, store, storeName, connection, place, admin, reload, desk
           </>}
           {problem && !busy && <p role="alert" ref={show}>{problem}</p>}
           {!cart.sent && <div className="counter-review">
-            <Button type="submit" form={paymentForm} disabled={!canPay}>{`${vi ? "Kiểm tra" : "Review"} ${total === undefined ? vi ? "tổng tiền" : "total" : money(total)}`}</Button>
+            <Button type="submit" form={paymentForm} disabled={!canPay || connection?.lost}>{`${vi ? "Kiểm tra" : "Review"} ${total === undefined ? vi ? "tổng tiền" : "total" : money(total)}`}</Button>
           </div>}
         </>}
       </section>

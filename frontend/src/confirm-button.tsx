@@ -5,6 +5,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "./components/ui/button";
 
 /** A button for what cannot be undone: it says what will happen and asks once more. `of` names the item of a list for a screen reader, `details` shows figures above the text. */
+// Here and below the window closes before the answer is acted on: closing gives the focus back, and the action may then move it.
 export function ConfirmButton({ locale, label, of, title, details, text, keep, variant = "outline", disabled, onConfirm, confirmation }: {
   locale: Locale; label: string; of?: string; title: string; details?: ReactNode; text: ReactNode; keep?: string; variant?: "outline" | "ghost"; disabled: boolean; onConfirm: () => void;
   confirmation?: { label: string; className: string; variant: "destructive" };
@@ -20,7 +21,7 @@ export function ConfirmButton({ locale, label, of, title, details, text, keep, v
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>{keep ?? (locale === "vi" ? "Hủy" : "Cancel")}</AlertDialogCancel>
-        <AlertDialogAction type="button" variant={confirmation?.variant ?? "outline"} onClick={() => { setOpen(false); onConfirm(); }}>{confirmation?.label ?? label}</AlertDialogAction>
+        <AlertDialogAction type="button" variant={confirmation?.variant ?? "outline"} onClick={() => { flushSync(() => setOpen(false)); onConfirm(); }}>{confirmation?.label ?? label}</AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>;
@@ -43,7 +44,6 @@ export function useLeaveQuestion(locale: Locale) {
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{vi ? "Viết tiếp" : "Keep editing"}</AlertDialogCancel>
-          {/* The window closes first: it gives the focus back, and the next item may move it. */}
           <AlertDialogAction type="button" variant="outline" onClick={() => { flushSync(() => setNext(undefined)); next?.(); }}>{vi ? "Bỏ nội dung" : "Discard"}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
