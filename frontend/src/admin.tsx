@@ -1,9 +1,3 @@
-import { Support } from "./support";
-import { StaffDeletions } from "./staff-deletions";
-import { StaffReturns } from "./staff-returns";
-import { AdminJournalEditor } from "./admin-journal-editor";
-import { AdminJournalList } from "./admin-journal-list";
-import { AdminJournalPreview } from "./admin-journal-preview";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router";
@@ -11,38 +5,28 @@ import { BirdControls } from "./bird-controls";
 import { CircleUserRound } from "lucide-react";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./components/ui/popover";
 import { BrandLink } from "./bird-mark";
-import { DeliveryAreas } from "./delivery-areas";
-import { DeliveryFees } from "./delivery-fees";
 import type { Locale, MakerNote } from "./api";
 import { SidebarProvider } from "./components/ui/sidebar";
 import { AdminNav } from "./admin-nav";
-import { AdminCsv } from "./admin-csv";
 import { lazyPage, PageBoundary, PartBoundary } from "./lazy-page";
-import { AdminRewards } from "./admin-rewards";
 import { useChat } from "./chat";
 import { DeskApp } from "./desk-app";
 import { clearDraft } from "./checkout-draft";
 import { clearRecentlyViewed } from "./recently-viewed";
 import { StaffOrder, StaffOrders } from "./staff-orders";
 import { AllReviews, ReviewDesk } from "./review-desk";
-import { StaffCategories, type Category } from "./staff-categories";
+import type { Category } from "./staff-categories";
 import { lifecycles, StaffProduct } from "./staff-product";
-import { StaffProductPhotos } from "./staff-product-photos";
 import { Button } from "./components/ui/button";
 import { pendingTwoStepSignOut, TwoStepPrompt, type SignInProfile, type SignInResult } from "./two-step";
 import { Input } from "./components/ui/input";
 import { Toaster } from "./components/ui/toast";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
-import { StaffPickupQueue } from "./staff-pickup-queue";
-import { StaffCalendar, StaffStock, StaffUsers } from "./staff-operations";
 import type { Brand, Tag } from "./admin-brands-tags";
-import { AdminDiscounts } from "./admin-discounts";
-import { AdminServices } from "./admin-services";
 import { DraftButton } from "./staff-draft";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { day } from "./warranty";
 import { workRefused } from "./staff-repair";
-import { TradeInDesk } from "./trade-in";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
 import { ErrorState, Loading, NavCount, Nothing, PageHeader, Rows, WaitButton } from "./states";
 import { kinds } from "./staff-desk-controls";
@@ -54,6 +38,25 @@ import "./staff-products.css";
 const AssessmentDesk = lazyPage(async () => (await import("./workshop")).AssessmentDesk);
 const StaffAudit = lazyPage(async () => (await import("./staff-audit")).StaffAudit);
 const StaffKnowledge = lazyPage(async () => (await import("./staff-knowledge")).StaffKnowledge);
+const Support = lazyPage(async () => (await import("./support")).Support);
+const StaffDeletions = lazyPage(async () => (await import("./staff-deletions")).StaffDeletions);
+const StaffReturns = lazyPage(async () => (await import("./staff-returns")).StaffReturns);
+const AdminJournalEditor = lazyPage(async () => (await import("./admin-journal-editor")).AdminJournalEditor);
+const AdminJournalList = lazyPage(async () => (await import("./admin-journal-list")).AdminJournalList);
+const AdminJournalPreview = lazyPage(async () => (await import("./admin-journal-preview")).AdminJournalPreview);
+const DeliveryAreas = lazyPage(async () => (await import("./delivery-areas")).DeliveryAreas);
+const DeliveryFees = lazyPage(async () => (await import("./delivery-fees")).DeliveryFees);
+const AdminCsv = lazyPage(async () => (await import("./admin-csv")).AdminCsv);
+const AdminRewards = lazyPage(async () => (await import("./admin-rewards")).AdminRewards);
+const StaffProductPhotos = lazyPage(async () => (await import("./staff-product-photos")).StaffProductPhotos);
+const StaffPickupQueue = lazyPage(async () => (await import("./staff-pickup-queue")).StaffPickupQueue);
+const StaffCalendar = lazyPage(async () => (await import("./staff-operations")).StaffCalendar);
+const StaffStock = lazyPage(async () => (await import("./staff-operations")).StaffStock);
+const StaffUsers = lazyPage(async () => (await import("./staff-operations")).StaffUsers);
+const AdminDiscounts = lazyPage(async () => (await import("./admin-discounts")).AdminDiscounts);
+const AdminServices = lazyPage(async () => (await import("./admin-services")).AdminServices);
+const TradeInDesk = lazyPage(async () => (await import("./trade-in")).TradeInDesk);
+const StaffCategories = lazyPage(async () => (await import("./staff-categories")).StaffCategories);
 const AdminProductNew = lazyPage(async () => (await import("./admin-products")).AdminProductNew);
 const ProductSale = lazyPage(async () => (await import("./admin-products")).ProductSale);
 const AdminCommunity = lazyPage(async () => (await import("./admin-community")).AdminCommunity);
@@ -487,6 +490,7 @@ function AssistantSettings({ locale }: { locale: Locale }) {
 }
 
 export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; setLocale: (locale: Locale) => void; dark: boolean; setDark: (dark: boolean) => void }) {
+  const { pathname } = useLocation();
   const vi = locale === "vi";
   const [profile, setProfile] = useState<Profile | null>();
   const [twoStep, setTwoStep] = useState(false);
@@ -591,7 +595,7 @@ export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; se
           <label>Email<input name="email" type="email" autoComplete="username" required /></label>
           <label>{vi ? "Mật khẩu" : "Password"}<input name="password" type="password" autoComplete="current-password" required /></label>
           <WaitButton type="submit" busy={busy}>{vi ? "Đăng nhập" : "Sign in"}</WaitButton>
-        </form> : !allowed ? <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1> : <Routes>
+        </form> : !allowed ? <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1> : <PageBoundary locale={locale} path={pathname}><Routes>
           <Route path="/admin" element={<PageBoundary locale={locale} path="/admin"><AdminOverview locale={locale} admin={profile.role === "admin"} /></PageBoundary>} />
           <Route path="/admin/orders" element={<StaffOrders locale={locale} />} />
           <Route path="/admin/counter" element={<PageBoundary locale={locale} path="/admin/counter"><CounterSales locale={locale} email={profile.email} admin={profile.role === "admin"} /></PageBoundary>} />
@@ -641,7 +645,7 @@ export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; se
           <Route path="/admin/trade-ins" element={<TradeInDesk locale={locale} admin={profile.role === "admin"} />} />
           <Route path="/admin/support" element={<Support locale={locale} />} />
           <Route path="*" element={<h1>{vi ? "Không tìm thấy trang" : "Page not found"}</h1>} />
-        </Routes>}
+        </Routes></PageBoundary>}
       {error && <p role="alert">{vi ? "Không thể hoàn tất yêu cầu." : "Could not complete the request."}</p>}
     </main>
       </div>
