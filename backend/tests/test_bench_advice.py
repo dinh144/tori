@@ -35,6 +35,7 @@ from tori.models import (
     AssistantSetting,
     AssistantTurn,
     LoginLimit,
+    Variant,
 )
 
 requires_db = pytest.mark.skipif(
@@ -676,15 +677,39 @@ def test_unpriced_item_has_stock_but_no_total_price(
     bench_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    response = explain(bench_client, "giant-escape-disc-2", ["topeak-cagemount"], "en")
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["summary"]["items"][0]["price_vnd"] is None
-    assert body["summary"]["items"][0]["in_stock"] is True
-    assert body["summary"]["total_price_vnd"] is None
-    assert body["summary"]["items"][0]["weight_grams"] == 45
-    assert "Topeak CAGEMOUNT" not in body["summary"]["missing_weight_items"]
-    assert body["summary"]["known_weight_grams"] == 45
+    with Session(database_engine()) as db, db.begin():
+        variant = db.scalars(
+            select(Variant).where(Variant.sku == "TORI-TOPEAK-CAGEMOUNT-1")
+        ).one()
+        variant_id, restored_price = variant.id, variant.price_vnd
+        variant.price_vnd = None
+    try:
+        for locale, unknown in (
+            ("en", "Total price is unknown"),
+            ("vi", "Tổng giá chưa biết"),
+        ):
+            response = explain(
+                bench_client, "giant-escape-disc-2", ["topeak-cagemount"], locale
+            )
+            assert response.status_code == 200, response.text
+            body = response.json()
+            summary = body["summary"]
+            [item] = summary["items"]
+            assert item["price_vnd"] is None
+            assert item["in_stock"] is True
+            assert summary["total_price_vnd"] is None
+            assert summary["missing_price_items"] == [item["name"]]
+            assert unknown in body["text"]
+            assert item["weight_grams"] == 45
+            assert item["name"] not in summary["missing_weight_items"]
+            assert summary["known_weight_grams"] == 45
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(
+                update(Variant)
+                .where(Variant.id == variant_id)
+                .values(price_vnd=restored_price)
+            )
 
 
 @requires_db

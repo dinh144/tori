@@ -87,16 +87,50 @@ Data = tuple[TestClient, str, list[int]]
 
 
 @pytest.fixture(autouse=True, scope="module")
-def nothing_of_an_earlier_run() -> None:
+def nothing_of_an_earlier_run() -> Iterator[None]:
     """Goods and places that an earlier run left would be found beside those of a test."""
-    if url := os.environ.get("TORI_TEST_DATABASE_URL"):
-        with create_engine(url).begin() as connection:
-            connection.execute(update(Product).values(lifecycle="archived"))
-            connection.execute(
+    url = os.environ.get("TORI_TEST_DATABASE_URL")
+    if url is None:
+        yield
+        return
+    engine = create_engine(url)
+    with engine.begin() as connection:
+        products = connection.execute(
+            select(Product.id, Product.lifecycle).where(Product.lifecycle != "archived")
+        ).all()
+        connection.execute(
+            update(Product)
+            .where(Product.lifecycle != "archived")
+            .values(lifecycle="archived")
+        )
+        localities = list(
+            connection.scalars(
                 update(DeliveryLocality)
                 .where(DeliveryLocality.name_vi == "Thành phố Cần Thơ")
                 .values(name_vi="Nơi cũ")
+                .returning(DeliveryLocality.code)
             )
+        )
+    try:
+        yield
+    finally:
+        with engine.begin() as connection:
+            for lifecycle in ("active", "draft"):
+                connection.execute(
+                    update(Product)
+                    .where(
+                        Product.id.in_(
+                            [row.id for row in products if row.lifecycle == lifecycle]
+                        )
+                    )
+                    .values(lifecycle=lifecycle)
+                )
+            connection.execute(
+                update(DeliveryLocality)
+                .where(DeliveryLocality.code.in_(localities))
+                .values(name_vi="Thành phố Cần Thơ")
+            )
+        engine.dispose()
 
 
 @pytest.fixture(autouse=True)
@@ -1523,7 +1557,8 @@ def test_no_cap_by_choice_admits_a_turn_and_records_the_spend(
     shop: Data, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, _, _ = shop
-    use_server(monkeypatch, Server([["Xin chào."]]))
+    server = Server([["Xin chào."]])
+    use_server(monkeypatch, server)
     with Session(database_engine()) as db, db.begin():
         today = database_time(db).astimezone(local_time).date()
         row = db.get(AssistantDailySpend, today)
@@ -1533,14 +1568,17 @@ def test_no_cap_by_choice_admits_a_turn_and_records_the_spend(
         row.nanodollars += 90_000_000_000
     try:
         before = spend()
-        assert of(ask(client, "Chào shop"), "notice") == [{"code": "budget"}]
         with caps(daily_nanodollars=None, monthly_nanodollars=None):
-            assert of(ask(client, "Chào shop"), "done")[0]["mode"] == "model"
+            answer = ask(client, "Chào shop")
+            assert of(answer, "notice") == []
+            assert of(answer, "done")[0]["mode"] == "model"
         assert spend() - before == 250_000
-        with caps(daily_nanodollars=before):
+        with caps(daily_nanodollars=before, monthly_nanodollars=None):
             assert of(ask(client, "Chào shop"), "notice") == [{"code": "budget"}]
-        with caps(monthly_nanodollars=before):
+        with caps(daily_nanodollars=None, monthly_nanodollars=before):
             assert of(ask(client, "Chào shop"), "notice") == [{"code": "budget"}]
+        assert len(server.requests) == 1
+        assert spend() - before == 250_000
     finally:
         with Session(database_engine()) as db, db.begin():
             db.execute(
