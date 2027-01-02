@@ -8,6 +8,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto("/bikes/giant-escape-disc-2");
 
     const label = locale === "vi" ? "Cân nặng ước tính" : "Estimated weight";
+    await page.locator(".product-disclosure > summary").first().click();
     const row = page.locator(".product-facts dl > div").filter({
       has: page.getByText(label, { exact: true }),
     });

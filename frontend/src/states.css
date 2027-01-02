@@ -5,19 +5,6 @@
 .loading-title { width: min(60%, 24rem); height: var(--h-1); margin-bottom: 1.5rem; }
 .loading-row { height: 3.4rem; border-radius: calc(var(--radius) * .5); }
 .bar { height: 1em; margin-block: .275em; }
-.product-shape { min-height: calc(100svh - 5rem); }
-.product-shape .product-head { width: min(18rem, 100%); }
-.product-shape .product-head .bar { width: 100%; }
-.product-shape .product-photo { display: grid; place-items: end center; }
-.product-shape [data-slot="skeleton"] { background: color-mix(in srgb, var(--sky), var(--text) 9%); }
-.product-shape .product-photo > * { width: min(70%, 34rem); height: 70%; margin-bottom: .8rem; border-radius: var(--radius); }
-/* As round as the wheel of the page (product-stage.tsx). */
-.product-shape-wheel { --r: max(1100px, 90vw); position: absolute; left: calc(50% - var(--r)); width: calc(2 * var(--r)); aspect-ratio: 1; border-radius: 50%; background: var(--wheel); }
-@media (max-width: 1100px) {
-  .product-shape-wheel { --r: max(520px, 120vw); }
-  .product-shape .product-head { min-height: 14.5rem; }
-  .product-shape .product-photo { height: min(70vw, 26rem); }
-}
 button[aria-busy="true"] { position: relative; }
 /* The words keep the width of the button and stay readable for screen readers. */
 /* Astryx marks a busy button aria-disabled, not disabled. */

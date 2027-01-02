@@ -37,17 +37,6 @@ export function CardShapes({ count }: { count: number }) {
   </li>)}</ul>;
 }
 
-/** The product page: the sky, the photo's place and the wheel below it. */
-export function ProductShape({ locale }: { locale: Locale }) {
-  return <div className="product"><Loading locale={locale}>
-    <div className="product-top product-shape">
-      <div className="product-head"><Bars widths={[45, 100, 70, 60]} /></div>
-      <div className="product-photo"><Skeleton /></div>
-      <div className="product-shape-wheel" />
-    </div>
-  </Loading></div>;
-}
-
 export function JournalShapes() {
   return <div className="journal-list">{[1, 2, 3, 4].map((item) => <div key={item}><span className="journal-photo" /><Bars widths={[80, 95, 60]} /></div>)}</div>;
 }

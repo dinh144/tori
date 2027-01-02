@@ -7,13 +7,14 @@ import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
 import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
-import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
-import { PageFailed } from "./lazy-page";
+import { DetailShape, firstVariant, ProductFacts, ProductStage } from "./product-stage";
+import { Button } from "./components/ui/button";
 import { gearEntries } from "./shop-menu";
 import { ProductQuestions } from "./chat";
 import { ProductWarranty } from "./warranty";
 import { ProductReviews } from "./reviews";
-import { ProductShape } from "./states";
+import { ErrorState, PageHeader } from "./states";
+import "./gear-detail.css";
 import { Discussion } from "./discussion";
 import { usePageTitle } from "./page-title";
 
@@ -58,7 +59,8 @@ export function GearPage({ locale, currency }: Display) {
   const { slug = "" } = useParams();
   const [result, setResult] = useState<{ key: string; product: GearDetail | "missing" | "error" }>();
   const [selection, setSelection] = useState<{ slug: string; sku: string }>();
-  const key = `${slug}:${locale}`;
+  const [attempt, setAttempt] = useState(0);
+  const key = `${slug}:${locale}:${attempt}`;
   const text = copy[locale];
 
   useEffect(() => {
@@ -80,9 +82,16 @@ export function GearPage({ locale, currency }: Display) {
     recordRecentlyViewed(toViewedProduct(readyProduct, readyProduct.kind, locale, media?.poster_path ?? readyProduct.photos?.[0]?.url ?? null));
   }, [readyProduct, locale]);
   usePageTitle(typeof product === "object" ? product.name : product === "missing" ? text.missing : undefined);
-  if (product === undefined) return <ProductShape locale={locale} />;
-  if (product === "error") return <PageFailed locale={locale} />;
-  if (product === "missing" || product.kind === "bike") return <><h1>{text.missing}</h1><p><Link className="button" to="/riding-gear">{gearEntries[0][1][locale]}</Link> <Link className="button" to="/parts-tools">{gearEntries[1][1][locale]}</Link></p></>;
+  const vi = locale === "vi";
+  if (product === undefined) return <DetailShape locale={locale} />;
+  if (product === "error") return <ErrorState title={vi ? "Không tải được sản phẩm." : "Couldn’t load product."}
+    action={<Button onClick={() => setAttempt((value) => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />;
+  if (product === "missing" || product.kind === "bike") return <div className="gear-missing">
+    <PageHeader title={text.missing} />
+    <Button popoverTarget="search-bar">{vi ? "Tìm sản phẩm khác" : "Find another product"}</Button>
+    <div>{gearEntries.map(([path, label]) => <Link key={path} to={`/${path}`}>{label[locale]}</Link>)}</div>
+  </div>;
+
 
   const variant = (selection?.slug === slug && product.variants.find((item) => item.sku === selection.sku))
     || firstVariant(product);
@@ -94,7 +103,7 @@ export function GearPage({ locale, currency }: Display) {
     <article className="product">
       <ProductStage product={product} variant={variant} choose={(sku) => setSelection({ slug, sku })} shown={shown} gear worn={product.kind === "wear"} locale={locale} currency={currency}
         back={<Link className="back-link" to={`/${path}?kind=${product.kind}`}>← {names[product.kind][locale]}<span className="sr-only">, {name[locale]}</span></Link>}
-        photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} video={product.video} name={product.name} locale={locale} gear stand={stand} />} />
+        photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} video={product.video} name={product.name} locale={locale} gear detail stand={stand} />} />
       <SimilarProducts slug={product.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
       <ProductFacts product={product} estimatedWeight={variant?.estimated_weight} gear locale={locale} />
       <ProductWarranty slug={product.slug} locale={locale} />

@@ -21,11 +21,11 @@ test("shows the brand's mark once on lists and product pages", async ({ page }, 
   await tile.scrollIntoViewIfNeeded();
   await pictures(page, "brand-list", info.project.name, info);
   await page.goto("/bikes/trek-fx-2-gen-4");
-  const mark = page.locator(".product-head .brand-mark img");
+  const mark = page.locator(".product-maker .brand-mark img");
   await expect.poll(() => mark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await pictures(page, "brand-product", info.project.name, info);
   await page.goto("/gear/bell-sidetrack-2");
-  await expect(page.locator(".product-head .brand-mark")).toHaveText("Bell");
+  await expect(page.locator(".product-maker .brand-mark")).toHaveText("Bell");
 });
 
 test("marks the step of the checkout and the ones done", async ({ page }, info) => {

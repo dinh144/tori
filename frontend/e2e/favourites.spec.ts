@@ -141,3 +141,12 @@ test("two products removed one after the other both stay away", async ({ page })
   await expect(page.getByText("Khung A")).toHaveCount(0);
   await expect(page.getByText("Khung C")).toBeVisible();
 });
+
+test("a guest sees the sign-in action and no saved products", async ({ page }) => {
+  await page.route("**/api/me/favourites?*", (route) => route.fulfill({ json: null }));
+  await page.goto("/favourites");
+  await expect(page.getByText("Đăng nhập để xem sản phẩm đã lưu.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Sản phẩm yêu thích" })).toHaveCount(0);
+  await page.locator(".favourites-empty").getByRole("link", { name: "Đăng nhập", exact: true }).click();
+  await expect(page).toHaveURL(/\/account\/login$/);
+});
