@@ -873,6 +873,60 @@ def test_reconciliation_never_applies_a_refund_to_a_capture_in_another_currency(
     ]
 
 
+@pytest.mark.parametrize("currency", ["USD", "VND"])
+@pytest.mark.parametrize("demo", [True, False])
+def test_store_reconciliation_hides_the_linked_payment_of_another_store(
+    till: Till, currency: str, demo: bool
+) -> None:
+    store, other_store = till.stores[:2]
+    captured, _ = till.sell(
+        at(35),
+        [(other_store, 975)],
+        currency=currency,
+        email=f"x@{demo_activity_domain}",
+    )
+    order, units = till.sell(at(35), [(store, 1_000)])
+    repayment = till.pay_back(order, units, at(0))
+    repayment.settlement_key = str(captured.id)
+
+    [vnd] = reconciliation_report(till.db, today, "30d", demo, store).currencies
+    assert (vnd.currency, vnd.refunded_minor, vnd.net_minor) == ("VND", 1_000, -1_000)
+    [difference] = vnd.differences
+    assert (difference.order_id, difference.reason) == (order.id, "refund_other_store")
+    assert difference.amount_minor is None
+    assert difference.actual is None and difference.expected is None
+
+
+def test_reconciliation_does_not_show_a_refund_before_it_existed(till: Till) -> None:
+    store = till.stores[0]
+    order, units = till.sell(at(35), [(store, 500), (store, 200)])
+    till.pay_back(order, units[:1], at(29, "00:00"), status="needs_review")
+    older = till.pay_back(order, units[1:], at(31), status="needs_review")
+    till.db.add(
+        RefundAttempt(
+            key=uuid4().hex,
+            refund_id=older.id,
+            generation=2,
+            first_sent_at=at(0),
+            status="needs_review",
+        )
+    )
+
+    [earlier] = reconciliation_report(
+        till.db, today - timedelta(days=30), "30d", True, store
+    ).currencies
+    [current] = reconciliation_report(till.db, today, "30d", True, store).currencies
+    assert [(row.reason, row.amount_minor) for row in earlier.differences] == [
+        ("refund_outstanding", -200)
+    ]
+    assert sorted(
+        (row.reason, row.amount_minor or 0) for row in current.differences
+    ) == [
+        ("refund_outstanding", -500),
+        ("refund_outstanding", -200),
+    ]
+
+
 def test_reconciliation_dates_an_unmatched_receipt_and_its_return_separately(
     till: Till,
 ) -> None:

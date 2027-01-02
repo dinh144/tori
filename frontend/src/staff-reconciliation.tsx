@@ -33,6 +33,7 @@ const reasons = {
   refund_evidence_missing: ["Thiếu xác nhận đã hoàn tiền", "Settled refund has no repayment evidence"],
   refund_amount: ["Số tiền trả lại lệch với khoản hoàn đã ghi nhận", "Repayment differs from the recorded refund"],
   refund_wrong_order: ["Khoản hoàn tiền gắn với giao dịch của đơn khác", "Refund points to another order’s capture"],
+  refund_other_store: ["Khoản hoàn tiền gắn với khoản thanh toán của cửa hàng khác", "Refund points to a payment from another store"],
   refund_capture_currency: ["Khoản hoàn tiền và khoản đã thu khác loại tiền", "Refund and original capture use different currencies"],
   refund_allocation: ["Khoản hoàn tiền lệch so với hàng, phí giao hoặc dịch vụ được hoàn", "Refund differs from the refunded items, delivery fee or service"],
   refund_over_capture: ["Tổng tiền hoàn vượt khoản đã thu", "Total refunded exceeds the original capture"],

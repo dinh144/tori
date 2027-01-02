@@ -173,12 +173,15 @@ def test_instalments_only_at_the_store(
         ("en", "You can arrange instalments online if you like."),
         ("en", "Online instalments are available if you prefer."),
         ("en", "If you like, you can arrange instalments on the website."),
+        ("en", "You can arrange instalments online and never leave home."),
+        ("en", "You never need to leave home to arrange instalments online."),
         ("en", "You cannot pay in instalments at the store."),
         ("en", "At the store, instalments aren't available."),
         ("en", "In-store instalments are unavailable."),
         ("vi", "Bạn có thể trả góp trực tuyến nếu muốn."),
         ("vi", "Trả góp trên website được nếu bạn muốn."),
         ("vi", "Nếu muốn, bạn có thể đăng ký trả góp trực tuyến."),
+        ("vi", "Bạn có thể trả góp trực tuyến mà chẳng cần đến cửa hàng."),
         ("vi", "Bạn không thể trả góp tại cửa hàng."),
         ("vi", "Tại cửa hàng, bạn không thể trả góp."),
         ("vi", "Trả góp tại cửa hàng không được hỗ trợ."),
@@ -191,6 +194,22 @@ def test_contradictory_instalment_claims_are_refused(locale: str, claim: str) ->
     document = f"{answer[f'title_{locale}']}\n{answer[f'body_{locale}']}"
     rules = Grounding(documents=[document])
     assert rules.unbacked(claim) == "rule"
+
+
+@pytest.mark.parametrize(
+    "denial",
+    [
+        "You can never arrange instalments online.",
+        "Online instalments are never available.",
+        "Instalments can never be arranged online.",
+        "Bạn chẳng thể trả góp trực tuyến.",
+        "Bạn chẳng thể nào đăng ký trả góp trực tuyến.",
+        "Tori chẳng bao giờ hỗ trợ trả góp trực tuyến.",
+        "Trả góp trực tuyến chẳng được hỗ trợ.",
+    ],
+)
+def test_online_instalment_denials_are_allowed(denial: str) -> None:
+    assert Grounding().unbacked(denial) is None
 
 
 @pytest.mark.parametrize(

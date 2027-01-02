@@ -10,6 +10,7 @@ from sqlalchemy import (
     ColumnElement,
     CompoundSelect,
     Uuid,
+    and_,
     any_,
     bindparam,
     case,
@@ -18,6 +19,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    true,
     union,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -79,7 +81,7 @@ class Balance(BaseModel):
     net_minor: int = 0
     differences: list[Difference] = Field(default_factory=list)
 
-    def flag(self, order_id: UUID | None, amount: int, reason: str) -> None:
+    def flag(self, order_id: UUID | None, amount: int | None, reason: str) -> None:
         self.differences.append(
             Difference(order_id=order_id, amount_minor=amount, reason=reason)
         )
@@ -157,14 +159,24 @@ def reconciliation_report(
     scoped_refunds = select(Refund.id, Refund.settlement_key).where(
         Refund.order_id == scoped_orders
     )
+    linked_capture: ColumnElement[bool] = CaptureDecision.settlement_key.in_(
+        scoped_refunds.with_only_columns(Refund.settlement_key)
+    )
+    store_orders = None
+    if store_id is not None:
+        store_orders = select(Order.id).where(order_scope(store_id))
+        if not demo:
+            # An out-of-store link still needs a warning when demo sales are hidden.
+            linked_capture = and_(
+                linked_capture,
+                or_(~by_demo_customer(), CaptureDecision.order_id.not_in(store_orders)),
+            )
     captures, settled = settlements(
-        demo,
+        demo or store_id is not None,
         sales_only=False,
         capture_scope=or_(
             CaptureDecision.order_id == scoped_orders,
-            CaptureDecision.settlement_key.in_(
-                scoped_refunds.with_only_columns(Refund.settlement_key)
-            ),
+            linked_capture,
         ),
     )
     ledger = (
@@ -374,6 +386,23 @@ def reconciliation_report(
         .group_by(RefundUnit.refund_id)
         .subquery()
     )
+    refund_attempt_dates = (
+        select(
+            func.min(RefundAttempt.first_sent_at).label("first_sent_at"),
+            func.bool_or(
+                and_(
+                    RefundAttempt.first_sent_at >= start,
+                    RefundAttempt.first_sent_at < end,
+                )
+            ).label("sent_in_period"),
+        )
+        .where(RefundAttempt.refund_id == Refund.id)
+        .correlate(Refund)
+        .lateral()
+    )
+    capture_in_store = (
+        ledger.c.order_id.in_(store_orders) if store_orders is not None else true()
+    )
     refund_rows = (
         select(
             Refund.order_id,
@@ -385,17 +414,20 @@ def reconciliation_report(
             func.coalesce(Payment.currency, Order.currency).label("refund_currency"),
             # There is no submission event for legacy refunds without a send attempt.
             func.coalesce(
-                select(func.max(RefundAttempt.first_sent_at))
-                .where(RefundAttempt.refund_id == Refund.id)
-                .scalar_subquery(),
+                refund_attempt_dates.c.first_sent_at,
                 Refund.next_attempt_at,
-            ).label("pending_at"),
+            ).label("opened_at"),
+            func.coalesce(
+                refund_attempt_dates.c.sent_in_period,
+                and_(Refund.next_attempt_at >= start, Refund.next_attempt_at < end),
+            ).label("sent_in_period"),
             ledger.c.settlement_key,
             ledger.c.currency,
             ledger.c.outcome,
             ledger.c.money_at,
             ledger.c.amount.label("captured"),
             ledger.c.order_id.label("capture_order_id"),
+            capture_in_store.label("capture_in_store"),
             settled.c.at,
             settled.c.evidence_at,
             settled.c.manual_amount,
@@ -420,6 +452,7 @@ def reconciliation_report(
         .join(Order, Order.id == Refund.order_id)
         .outerjoin(Payment, Payment.order_id == Refund.order_id)
         .join(ledger, ledger.c.settlement_key == Refund.settlement_key)
+        .join(refund_attempt_dates, true())
         .outerjoin(settled, settled.c.id == Refund.id)
         .outerjoin(refund_units, refund_units.c.refund_id == Refund.id)
         .outerjoin(Booking, Booking.id == Refund.booking_id)
@@ -442,10 +475,11 @@ def reconciliation_report(
     for row in rows:
         balance = balances[row.refund_currency]
         here = row.at is not None and start <= row.at < end
-        if row.outcome == "reversal":
-            if row.refund_currency == row.currency:
+        matching_capture = row.capture_in_store and row.refund_currency == row.currency
+        if row.capture_in_store and row.outcome == "reversal":
+            if matching_capture:
                 reversed_amounts[row.settlement_key] += row.amount_minor
-        else:
+        elif row.capture_in_store:
             operation = row.operation.removesuffix(":rest")
             operation_key = (row.order_id, operation)
             reserved_by_operation[operation_key][row.refund_currency] += (
@@ -462,24 +496,29 @@ def reconciliation_report(
             if here:
                 allocations_in_period[operation_key] = row.order_currency
         if row.status != "succeeded":
-            if start <= row.money_at < end or start <= row.pending_at < end:
+            if row.opened_at < end and (
+                row.sent_in_period
+                or (row.capture_in_store and start <= row.money_at < end)
+            ):
                 balance.flag(row.order_id, -row.amount_minor, "refund_outstanding")
+                if not row.capture_in_store:
+                    balance.flag(row.order_id, None, "refund_other_store")
             continue
         amount = (
             row.manual_amount if row.manual_amount is not None else row.amount_minor
         )
-        if row.refund_currency == row.currency:
+        if matching_capture:
             refunded[row.settlement_key] += amount
         if not here:
             continue
         balance.refunded_minor += amount
-        if row.refund_currency == row.currency:
+        if matching_capture:
             in_period_refunds[row.settlement_key] = (
                 row.currency,
                 row.capture_order_id,
                 row.captured,
             )
-        else:
+        elif row.capture_in_store:
             balances[row.currency].compare(
                 row.order_id,
                 "refund_capture_currency",
@@ -490,7 +529,9 @@ def reconciliation_report(
             balance.flag(row.order_id, row.amount_minor, "refund_evidence_missing")
         if amount != row.amount_minor:
             balance.flag(row.order_id, amount - row.amount_minor, "refund_amount")
-        if row.order_id != row.capture_order_id:
+        if not row.capture_in_store:
+            balance.flag(row.order_id, None, "refund_other_store")
+        elif row.order_id != row.capture_order_id:
             balance.flag(row.order_id, amount, "refund_wrong_order")
     for (order_id, operation), currency in allocations_in_period.items():
         operation_key = (order_id, operation)

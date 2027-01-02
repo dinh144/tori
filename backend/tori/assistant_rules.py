@@ -282,11 +282,11 @@ _store_instalments = re.compile(
     rf"(?=.*{_at_store}){_instalment_words}|{_at_store}.*{_instalment_words}",
     re.IGNORECASE,
 )
-_online = re.compile(
+_online_words = (
     r"\b(?:online|trực tuyến|(?:trên|qua) (?:trang web|website|web)"
-    r"|(?:on|through|via) (?:the |our |this )?(?:website|site))\b",
-    re.IGNORECASE,
+    r"|(?:on|through|via) (?:the |our |this )?(?:website|site))\b"
 )
+_online = re.compile(_online_words, re.IGNORECASE)
 _financing_terms = re.compile(
     r"\b(?:không (?:tính )?lãi(?: suất)?|no interest|interest[- ]free|lãi suất|tiền lãi"
     r"|interest(?: rates?)?|APR|(?:đối tác|công ty) tài chính|financ(?:e|ing) partners?"
@@ -295,8 +295,18 @@ _financing_terms = re.compile(
     re.IGNORECASE,
 )
 _no_instalments = re.compile(
-    r"\b(?:không(?! chỉ\b)|chưa|chẳng|no|not(?! only\b)|cannot|never|unavailable|unsupported)\b"
+    r"\b(?:không(?! chỉ\b)|chưa|no|not(?! only\b)|cannot|unavailable|unsupported)\b"
     r"|n['’]t\b",
+    re.IGNORECASE,
+)
+_instalment_denial = re.compile(
+    r"\b(?:never\s+(?:(?:arrange|offer|support|allow|provide|do|accept|apply for|(?:buy|pay) in)\s+)?"
+    r"|chẳng\s+(?:(?:thể(?: nào)?|có|bao giờ)\s+)?(?:(?:thu xếp|đăng ký|hỗ trợ|cho phép)\s+)?)"
+    rf"(?:{_online_words}\s+)?{_instalment_words}"
+    rf"|{_instalment_words}\s+(?:(?:{_online_words}|{_at_store})\s+)?"
+    r"(?:(?:(?:is|are|was|were|can|will|may|has|have)\s+)?never\s+(?:(?:be|been)\s+)?"
+    r"(?:available|offered|supported|allowed|arranged)\b"
+    r"|chẳng\s+(?:được (?:hỗ trợ|chấp nhận)\b|khả dụng\b|được(?=\s*[.!?]?\s*$)))",
     re.IGNORECASE,
 )
 # What many shops do. This one does it only when a document says so.
@@ -754,7 +764,7 @@ class Rules:
                     else clause
                 )
                 online = _online.search(claim)
-                if _no_instalments.search(claim):
+                if _no_instalments.search(claim) or _instalment_denial.search(claim):
                     if not online and not self._made_up(
                         _store_instalments, "Instalments at the store"
                     ):
