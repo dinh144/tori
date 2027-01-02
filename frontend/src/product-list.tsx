@@ -6,11 +6,13 @@ import type { Display, Locale, ProductCard } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
+import { Slider } from "./components/ui/slider";
 import { BrandLogo } from "./brand-logo";
 import { useChat } from "./chat";
 import { bikeCutout, cutouts, finishCutout } from "./cutouts";
 import { ProductPhoto } from "./media";
 import { RecentlyViewed } from "./product-extras";
+import { priceRangeChanges } from "./price-filter";
 import { dongBound, RateCredit, usdCents } from "./rate-credit";
 import { readPrice } from "./typed-numbers";
 import { pathTitle } from "./page-title";
@@ -34,6 +36,7 @@ const text = {
     noBikes: "Không có xe phù hợp.", filtering: "Đang lọc theo", noFilters: "Hiện không có xe trong danh mục.",
     brand: "Hãng", colour: "Màu", search: "Từ khóa", other: "Thử ít chữ hơn, tên hãng, loại hàng hoặc mã hàng (SKU).", lostBrand: (name: string) => `Bộ lọc theo hãng “${name}” không còn nữa.`,
     more: (left: number) => `Xem thêm (còn ${left})`,
+    noMinimum: "Không có giá tối thiểu", noMaximum: "Không có giá tối đa",
   },
   en: {
     loading: "Loading…", error: "Could not load products. Stock is unconfirmed.", empty: "No matching products.", hint: "Pick a type on the wheel.",
@@ -43,6 +46,7 @@ const text = {
     noBikes: "No matching bikes.", filtering: "Current filters", noFilters: "There are currently no bikes in the catalogue.",
     brand: "Brand", colour: "Colour", search: "Keywords", other: "Try fewer words, a brand, a type of product or a SKU.", lostBrand: (name: string) => `The brand filter “${name}” no longer exists.`,
     more: (left: number) => `Show more (${left} left)`,
+    noMinimum: "No minimum price", noMaximum: "No maximum price",
   },
 };
 
@@ -242,6 +246,23 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   // The text as typed ("30tr") stays in its field for as long as the filter is the one it gave.
   const [drafts, setDrafts] = useState<Record<string, { text: string; value: string; unit: string; wrong?: boolean }>>({});
   const live = (name: string, value: string) => drafts[name]?.value === value && drafts[name].unit === unit ? drafts[name] : undefined;
+  const [sliding, setSliding] = useState<readonly number[]>();
+  const units = (vnd: number) => rate ? dollars(String(vnd)) : vnd;
+  const highest = (all ?? []).reduce((peak, card) => Math.max(peak, card.from_price_vnd ?? 0), 0);
+  const peak = units(highest);
+  const step = 10 ** Math.max(0, Math.floor(Math.log10(peak / 100)));
+  // The catalogue gives starting prices. Leave headroom, and let the top of the track remove the cap.
+  const ceiling = (Math.floor(Math.max(peak * 1.2, units(Number(min)), units(Number(max))) / step) + 1) * step;
+  const bounds = [units(Number(min)), max ? units(Number(max)) : ceiling];
+
+  function commitSlider(values: number | readonly number[]) {
+    setSliding(undefined);
+    if (swapped || typeof values === "number") return;
+    const changes = priceRangeChanges(min, max, ceiling, bounds, values, rate);
+    if (!Object.keys(changes).length) return;
+    setDrafts((previous) => Object.fromEntries(Object.entries(previous).filter(([name]) => !Object.hasOwn(changes, name))));
+    set(changes);
+  }
   const active: [string, string][] = [
     ...(q ? [["q", `${copy.search} “${q}”`] as [string, string]] : []),
     ...(group ? [[groupBy, groups.find((item) => item.key === group)!.name] as [string, string]] : []),
@@ -287,19 +308,29 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     {where === "sheet" && sizeButtons}
     <fieldset className="filter-price">
       <legend>{`${copy.price} (${unit})`}</legend>
-      {([["min_price_vnd", copy.above, copy.from, min, "from"], ["max_price_vnd", copy.below, copy.to, max, "to"]] as const).map(([name, short, label, value, side]) => {
+      {([["min_price_vnd", copy.above, copy.from, min, "from"], ["max_price_vnd", copy.below, copy.to, max, "to"]] as const).map(([name, short, label, value, side], index) => {
         const draft = live(name, value);
         const change = (text: string, value: string, wrong = false) => {
           setDrafts({ ...drafts, [name]: { text, value, unit, wrong } });
           set({ [name]: value });
         };
         const leave = () => { if (draft && typed(draft.text, side) === undefined) change(draft.text, "", true); };
-        return <label key={name}><span aria-hidden="true">{short}</span> <Input value={draft?.text ?? (value && rate ? dollars(value) : value)} aria-label={`${label} (${unit})`}
+        const preview = sliding?.[index];
+        const shown = preview !== undefined && preview !== bounds[index]
+          ? (preview === (index === 0 ? 0 : ceiling) ? "" : preview)
+          : draft?.text ?? (value && rate ? dollars(value) : value);
+        return <label key={name}><span aria-hidden="true">{short}</span> <Input value={shown} aria-label={`${label} (${unit})`}
           aria-invalid={swapped || draft?.wrong || undefined} aria-describedby={draft?.wrong ? `${where}-unread` : swapped ? `${where}-swapped` : undefined} inputMode="numeric" maxLength={rate ? 9 : 15}
           // Half a word ("30t") is no price yet: the filter stays as it is until the field is left.
           onChange={(event) => change(event.target.value, typed(event.target.value, side) ?? value)}
           onBlur={leave} onKeyDown={(event) => { if (event.key === "Enter") leave(); }} /></label>;
       })}
+      <Slider className="filter-price-slider" value={swapped ? [0, ceiling] : sliding ?? bounds}
+        max={ceiling} step={step} largeStep={step * 10} disabled={!highest || swapped} thumbCollisionBehavior="none"
+        getAriaLabel={(index) => `${index === 0 ? copy.from : copy.to} (${unit})`}
+        getAriaValueText={(_, value, index) => index === 0 && value === 0 ? copy.noMinimum : index === 1 && value === ceiling ? copy.noMaximum : formatPrice(value * (rate ? 100 : 1), locale, unit)}
+        onValueChange={(values) => { if (typeof values !== "number") setSliding(values); }}
+        onValueCommitted={commitSlider} />
       {(live("min_price_vnd", min)?.wrong || live("max_price_vnd", max)?.wrong) && <p id={`${where}-unread`} role="alert">{copy.unread}</p>}
       {swapped && <p id={`${where}-swapped`} role="alert">{copy.swapped}</p>}
     </fieldset>
