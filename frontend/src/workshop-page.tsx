@@ -106,7 +106,7 @@ export function Workshop({ locale, currency }: Display) {
       {held && <p>{text("Your time is not booked yet.", "Giờ hẹn của bạn chưa được đặt.")}</p>}
     </div>}
     {error != null && <ErrorState title={text("Couldn’t load services", "Không tải được dịch vụ")} action={<Button variant="outline" onClick={load}>{text("Try again", "Thử lại")}</Button>} />}
-    {!catalogue && error == null && <div className="workshop-service-list">
+    {!catalogue && error == null && <div className="workshop-service-list workshop-service-loading">
       <p role="status">{text("Loading services…", "Đang tải dịch vụ…")}</p><Rows count={5} />
     </div>}
     {catalogue && !services.length && <Nothing next={<Link to="/support">{text("Contact support", "Liên hệ hỗ trợ")}</Link>}>{text("No services available", "Chưa có dịch vụ để đặt")}</Nothing>}

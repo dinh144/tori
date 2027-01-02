@@ -10,10 +10,10 @@ test("riding gear shows all four categories and toggles them from the catalogue"
   await expect(helmets).toBeFocused();
   await expect(helmets).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/kind=helmet/);
-  await expect(page.getByRole("link", { name: "Xem sản phẩm: Fizik Kudo MIPS" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Fizik Kudo MIPS/ })).toBeVisible();
   await helmets.press("Enter");
   await expect(page).toHaveURL(/\/riding-gear$/);
-  await expect(page.getByRole("link", { name: /^Xem sản phẩm: CamelBak Podium/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /CamelBak Podium/ })).toBeVisible();
 });
 
 test("riding gear retries the same failed request and never presents failure as no stock", async ({ page }) => {
@@ -24,16 +24,22 @@ test("riding gear retries the same failed request and never presents failure as 
   await expect(page.getByText("Không có sản phẩm phù hợp.")).toHaveCount(0);
   fail = false;
   await page.getByRole("button", { name: "Thử lại" }).click();
-  await expect(page.getByRole("link", { name: "Xem sản phẩm: Fizik Kudo MIPS" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Fizik Kudo MIPS/ })).toBeVisible();
   await expect(page).toHaveURL(/kind=helmet$/);
 });
 
 test("gear prices fall back to explicit VND and never invent an unverified price", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route(/\/api\/products\?.*kind=accessory/, async (route) => {
+    const response = await route.fetch();
+    const cards = await response.json();
+    await route.fulfill({ response, json: cards.map((card: { slug: string }) =>
+      card.slug === "topeak-cagemount" ? { ...card, from_price_vnd: null, from_price_usd_minor: 100 } : card) });
+  });
   await page.goto("/riding-gear?kind=accessory");
   await expect(page.getByText("USD unavailable. Prices shown in VND.")).toBeVisible();
-  await expect(page.getByRole("link", { name: /^View product: CamelBak Podium/ })).toContainText(/275,000\s+VND/);
-  await expect(page.getByRole("link", { name: "View product: Topeak CAGEMOUNT" })).toContainText("Price unverified");
+  await expect(page.getByRole("link", { name: /CamelBak Podium/ })).toContainText(/275,000\s+VND/);
+  await expect(page.getByRole("link", { name: /Topeak CAGEMOUNT/ })).toContainText("Price unverified");
 });
 
 test("a signed-out favourite opens sign-in and makes no save request", async ({ page }) => {
@@ -219,7 +225,7 @@ test("ignores a store the shop does not have", async ({ page }) => {
 });
 
 test("keeps every filter when they are chosen faster than the page draws", async ({ page, isMobile }) => {
-  await page.goto("/riding-gear");
+  await page.goto("/riding-gear?kind=helmet");
   if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
   const filters = isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page.locator(".list-filters-wide");
   await expect(filters.getByRole("button", { name: "Hà Nội" })).toBeVisible();
@@ -253,7 +259,7 @@ for (const [path, close] of [["/bikes", "Xem xe"], ["/riding-gear", "Xem sản p
       await typed.focus();
       await page.keyboard.press("Shift+Tab");
       if (path === "/bikes") await expect(filters.getByRole("group", { name: "Cỡ khác" }).getByRole("button").last()).toBeFocused();
-      else await expect(filters.getByRole("button").first()).toBeFocused();
+      else await expect(page.getByRole("group", { name: "Loại sản phẩm" }).getByRole("button").last()).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(typed).toBeFocused();
       await page.keyboard.press("Tab");

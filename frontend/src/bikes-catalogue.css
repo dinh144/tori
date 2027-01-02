@@ -60,13 +60,13 @@
 }
 .bike-list-card .shop-tile { grid-row: 2 / 7; }
 .bike-list-card .shop-tile .shop-photo { grid-row: 1; }
-.bike-list-card .shop-tile h2 { grid-area: 2 / 1 / 3 / -1; align-self: start; line-height: 1.25; }
-.bike-list-card .shop-tile strong { grid-row: 3; white-space: normal; }
+.bike-list-card .shop-tile h2 { grid-area: 3 / 1 / 4 / 2; align-self: center; line-height: 1.25; }
+.bike-list-card .shop-tile strong { grid-row: 2; white-space: normal; }
 .bike-list-card .bike-price-vnd { white-space: nowrap; }
 .bike-list-card .shop-tile small:not([data-in]) { grid-row: 4; }
 .bike-list-card .shop-tile small[data-in] { grid-row: 5; }
 .bike-list-card .card-favourite, .bike-list-card .heart { display: contents; }
-.bike-list-card .heart button { grid-area: 1 / 2; align-self: start; }
+.bike-list-card .heart button { grid-area: 4 / 2; align-self: start; }
 .bike-list-card .heart small { grid-area: 7 / 1 / 8 / -1; position: static; width: auto; }
 .bike-results .shop-compare { grid-row: 8; margin-inline-start: var(--space-8); }
 

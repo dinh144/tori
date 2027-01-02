@@ -113,15 +113,17 @@ for (const locale of ["vi", "en"]) {
         }
       }
       for (const hide of [true, false]) {
-        await page.goto("/admin/products/giant-escape-disc-2");
-        const form = section.locator("form").filter({ hasText: body });
+        await page.goto("/admin/products/giant-escape-disc-2", { waitUntil: "domcontentloaded" });
+        const row = section.locator(".review-moderation-row").filter({ hasText: body });
+        await row.locator("summary").press("Enter");
+        const form = row.locator("form");
         const reason = form.getByRole("textbox", { name: vi ? "Lý do thay đổi" : "Reason for change" });
         await reason.fill("Test");
         await check(hide ? "hide" : "restore");
         const action = form.getByRole("button", { name: hide ? (vi ? "Ẩn đánh giá" : "Hide review") : (vi ? "Hiện lại đánh giá" : "Restore review") });
         await action.press("Enter");
         await expect(action).toHaveCount(0);
-        await page.goto("/bikes/giant-escape-disc-2");
+        await page.goto("/bikes/giant-escape-disc-2", { waitUntil: "domcontentloaded" });
         if (hide) {
           await expect(section.getByText(vi ? "Chưa có đánh giá thật." : "No real reviews yet.")).toBeVisible();
           await expect(section.locator(".review-score")).toHaveCount(0);

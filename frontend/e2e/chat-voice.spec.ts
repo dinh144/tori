@@ -123,6 +123,7 @@ test("listening stops with typing, sending, another language and leaving", async
   await listen(page);
   await setLanguage(page, "en");
   await expect.poll(aborted).toBe(true);
+  await page.getByText("Bike filters", { exact: true }).press("Enter");
   await page.getByRole("button", { name: "Speak your question" }).click();
   expect((await opened(page)).at(-1)).toMatchObject({ lang: "en-US", aborted: false });
   await page.getByRole("link", { name: "Check size charts" }).click();

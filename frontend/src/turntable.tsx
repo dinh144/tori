@@ -19,7 +19,7 @@ export function Turntable({ slug, name, price, bike, still, locale, ref }: {
   const vi = locale === "vi";
   const section = useRef<HTMLElement>(null);
   const viewer = useRef<ModelSceneHandle>(null);
-  const near = useNear(section);
+  const near = useNear(section, "0px");
   const wanted = near && !still && !savesData();
   const [scene, setScene] = useState<typeof import("./model-scene")>();
   const [loaded, setLoaded] = useState(false);

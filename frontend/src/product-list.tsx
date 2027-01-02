@@ -20,6 +20,7 @@ import { useReflow } from "./reflow";
 import { CardShapes, ErrorState, Nothing, PageHeader } from "./states";
 import { storeName, useStores } from "./use-stores";
 import { filterSizes, isFrameSize, isHandlebar, sizeRange } from "./variant-choices";
+import "./shop.css";
 import "./bikes-catalogue.css";
 
 const HeartButton = extraPart(async () => (await import("./favourites")).HeartButton);
@@ -87,14 +88,13 @@ export function ProductTile({ card, path, tag, stock, transition, eager = false,
 }) {
   const fallback = (showVnd || bikeCatalogue) && card.from_price_vnd !== null && card.from_price_usd_minor === null && currency === "USD";
   const price = fallback
-    ? priceText(card.from_price_vnd, null, card.price_converted, { locale, currency: "VND" }).replace(/₫\s*|\s*₫/g, "").trim() + "\u00a0VND"
+    ? `${priceText(card.from_price_vnd, null, card.price_converted, { locale, currency: "VND" }).replace("₫", "").trim()}\u00a0VND`
     : priceText(card.from_price_vnd, showVnd && card.from_price_vnd === null ? null : card.from_price_usd_minor, card.price_converted, { locale, currency });
   const brand = bikeCatalogue && card.brand && !card.name.toLowerCase().startsWith(card.brand.toLowerCase()) ? card.brand : "";
   const name = brand ? `${brand} ${card.name}` : card.name;
   return <div className={bikeCatalogue ? "product-card bike-list-card" : "product-card"}>
     {bikeCatalogue && <small className="bike-list-type">{tag}</small>}
-    <Link className="shop-tile" to={path} viewTransition={!!transition}
-      aria-label={gear ? `${locale === "vi" ? "Xem sản phẩm" : "View product"}: ${card.name}` : bikeCatalogue ? `${locale === "vi" ? "Xem xe" : "View bike"} ${name}` : undefined}>
+    <Link className="shop-tile" to={path} viewTransition={!!transition}>
       <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transition }}>
         <ProductPhoto slug={cardPhoto(card)} path={card.poster_path} name="" locale={locale} upload loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} sizes="(max-width: 760px) 45vw, 25vw" />
       </span>
@@ -440,7 +440,11 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     return <div className={gear ? "gear-catalogue" : "search-page"} data-parts={gear?.parts || undefined} data-empty={simpleEmpty || undefined}>
       {search ? search.header({ empty, filtered }) : <PageHeader title={title} />}
       <div className={gear ? "gear-layout" : "search-catalogue"} data-empty={simpleEmpty || undefined}>
-        <div className="list-state" ref={listState} tabIndex={-1}><p role="status">{swapped ? "" : items === undefined ? (narrowed ? vi ? "Đang lọc…" : "Filtering…" : gear?.loading ?? (vi ? "Đang tìm…" : "Searching…")) : items?.length ? count(items.length, items) : ""}</p></div>
+        <div className="list-state" ref={listState} tabIndex={-1}><p role="status">{swapped ? "" : items === undefined ? (narrowed ? vi ? "Đang lọc…" : "Filtering…" : gear?.loading ?? (vi ? "Đang tìm…" : "Searching…")) : items?.length ? count(items.length, items) : ""}</p>
+          {gear && currency === "USD" && <p className="search-price-note">{fallback ? allFallback
+            ? vi ? "Chưa có giá USD. Giá hiển thị bằng VND." : "USD unavailable. Prices shown in VND."
+            : vi ? "Sản phẩm chưa có giá USD hiển thị giá VND." : "Products without USD prices are shown in VND." : null}</p>}
+        </div>
         {!simpleEmpty && <>
           {kindButtons}
           <div className={gear ? "gear-filter-rail list-filters-wide" : "search-filter-rail"} role="group" aria-label={copy.filters}
@@ -488,7 +492,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
               {lost && known?.name === null && ` ${copy.lostBrand(brand)}`}
             </Nothing>
           </section>}
-          {fallback && <p className="search-price-note">{allFallback
+          {!gear && fallback && <p className="search-price-note">{allFallback
             ? vi ? "Chưa có giá USD. Giá hiển thị bằng VND." : "USD unavailable. Prices shown in VND."
             : vi ? "Sản phẩm chưa có giá USD hiển thị giá VND." : "Products without USD prices are shown in VND."}</p>}
           {skeleton}{cards}{showMore}{credit}
@@ -512,7 +516,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
           <Link className="link" to="/faq">{vi ? "Câu hỏi thường gặp" : "Frequently asked questions"}</Link>
         </div>
       </> : <Button render={<Link to="/riding-gear" />}>{vi ? "Xem đồ đi xe" : "Shop riding gear"}</Button>}>
-        {filters.length ? copy.noBikes : (vi ? "Chưa có xe để xem." : "No bikes listed yet.")}{lost && known?.name === null && " " + copy.lostBrand(brand)}
+        <span role="status">{filters.length ? copy.noBikes : (vi ? "Chưa có xe để xem." : "No bikes listed yet.")}{lost && known?.name === null && " " + copy.lostBrand(brand)}</span>
       </Nothing>
     </section>}
     {cards}{showMore}{credit}
@@ -540,7 +544,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     <div className="bike-count" id="bike-results" tabIndex={-1} ref={bikeCount}>
       <p role="status">{swapped || items === null ? "" : items === undefined
         ? (filters.length ? (vi ? "Đang lọc…" : "Filtering…") : (vi ? "Đang tải xe…" : "Loading bikes…"))
-        : count(items.length, items)}</p>
+        : items.length ? count(items.length, items) : ""}</p>
       {fallback && <p>{vi ? "Chưa có giá USD. Giá hiển thị bằng VND." : "USD unavailable. Prices shown in VND."}</p>}
     </div>
     {/* Stays mounted when a turned phone gets the wide layout: an open sheet must close by itself and hand on the focus. */}
