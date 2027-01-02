@@ -8,7 +8,7 @@ import { mainFacts, namedSpecs, sameSizeName, sizeTable } from "./bike-facts";
 import { AddToCart, DepositRule, PickupOnly } from "./cart";
 import { bikeCutout, cutoutFile, cutouts, finishCutout } from "./cutouts";
 import type { BikeCutout, Cutout } from "./cutouts";
-import { useBox, useReducedMotion } from "./home";
+import { useBox, useReducedMotion } from "./use-viewport";
 import type { Zone } from "./delivery-estimate";
 import { extraPart, lazyPage, PartBoundary } from "./lazy-page";
 import { ProductHeart } from "./product-heart";

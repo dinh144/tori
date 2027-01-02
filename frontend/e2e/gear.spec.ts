@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { setLanguage } from "./preferences";
 
 test("riding gear shows all four categories and toggles them from the catalogue", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -107,7 +108,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(sizes.getByRole("radio", { name: "L", exact: true })).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 
-    await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+    await setLanguage(page, "en");
     await expect(page.getByRole("group", { name: "Size", exact: true }).getByRole("radio", { name: "L", exact: true })).toBeChecked();
     await expect(page.getByRole("radio", { name: "White" })).toBeChecked();
     await expect(page.getByRole("status").filter({ hasText: "in stock" })).toHaveText("4 in stock");
@@ -377,7 +378,7 @@ test("the words about a price leave with the text they are about", async ({ page
   await from.press("Enter");
   await expect(unread).toBeVisible();
   if (isMobile) await page.keyboard.press("Escape");
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  await setLanguage(page, "en");
   await open(/^Filters/);
   await expect(filters.getByRole("textbox", { name: "Minimum price (USD)" })).toHaveValue("");
   await expect(unread).toHaveCount(0);
