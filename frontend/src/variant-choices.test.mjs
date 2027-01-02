@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { chooseVariant, filterSizes, isRealSize, optionText, pairedVariant, sizeName, sizeRange, sortSizes, variantChoices } from "./variant-choices.ts";
+import { chooseVariant, filterSizes, finishName, isRealSize, optionText, pairedVariant, sizeName, sizeRange, sortSizes, variantChoices } from "./variant-choices.ts";
+
+test("plain finish labels are translated without changing manufacturer finishes", () => {
+  assert.equal(finishName("Purple", "vi"), "Tím");
+  assert.equal(finishName("Green", "vi"), "Xanh lá");
+  assert.equal(finishName("Purple", "en"), "Purple");
+  assert.equal(finishName("Racing Green", "vi"), "Racing Green");
+});
 
 const variant = (size, finish, available = 1) => ({ sku: `${size}-${finish}`, options: { size, finish }, available, purchasable: available > 0 });
 const variants = [variant("S", "Red"), variant("M", "Red"), variant("M", "Blue", 0), variant("L", "Blue")];

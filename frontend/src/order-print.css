@@ -122,6 +122,7 @@
   }
 
   .order-slip-notice,
+  .order-pickup,
   .checkout-totals,
   .order-sheet li {
     break-inside: avoid;

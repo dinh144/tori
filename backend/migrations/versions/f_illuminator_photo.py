@@ -3,7 +3,7 @@
 from alembic import op
 
 revision = "f_illuminator_photo"
-down_revision = "f_two_step"
+down_revision = "f_money_event_dates"
 branch_labels = None
 depends_on = None
 

@@ -160,6 +160,8 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   }));
   const size = variant?.options.size;
   const finish = variant?.options.finish;
+  const optionLabel = (key: string, value: string) =>
+    key === "size" ? sizeName(value, locale) : key === "finish" ? finishName(value, locale) : value;
   const labels = sizes?.values.map((value) => sizeName(value, locale)) ?? [];
   const chip = Math.max(53, ...labels.map((label) => 26 + label.length * 11));
   const wrapSizes = labels.length * (chip + 8) > width - 16;
@@ -184,7 +186,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
     const next = chooseVariant(product.variants, variant, key, value);
     const lost = Object.keys(variant.options).find((name) => name !== key && next.options[name] !== variant.options[name]);
     setMoved(!lost ? "" : vi
-      ? `${value} không có ${choiceName(lost, [variant.options[lost]], locale).toLowerCase()} ${sizeName(variant.options[lost], locale)}. Đang chọn ${sizeName(next.options[lost], locale)}.`
+      ? `${optionLabel(key, value)} không có ${choiceName(lost, [variant.options[lost]], locale).toLowerCase()} ${optionLabel(lost, variant.options[lost])}. Đang chọn ${optionLabel(lost, next.options[lost])}.`
       : `${value} is not made in ${sizeName(variant.options[lost], locale)}. ${sizeName(next.options[lost], locale)} is chosen.`);
     choose(next.sku);
   }
@@ -193,7 +195,8 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
     const pair = variant && (key === "finish" ? product.variants.find(({ options }) => options.finish === value) : pairedVariant(product.variants, variant, key, value));
     const state = !pair ? "none" : key === "size" && pair.available < 1 ? "out" : undefined;
     const note = state === "none" ? (vi ? ", không có" : ", not made") : state === "out" ? (vi ? ", tạm hết" : ", out of stock") : "";
-    return { state, note, input: <input type="radio" name={`product-${key}`} value={value} aria-label={`${key === "size" ? sizeName(value, locale) : value}${note}`} checked={variant?.options[key] === value} disabled={state === "none"} onChange={() => pick(key, value)} /> };
+    const label = optionLabel(key, value);
+    return { state, note, label, input: <input type="radio" name={`product-${key}`} value={value} aria-label={`${label}${note}`} checked={variant?.options[key] === value} disabled={state === "none"} onChange={() => pick(key, value)} /> };
   }
 
   const missing = variant && sizes ? sizes.values.filter((value) => !pairedVariant(product.variants, variant, "size", value)) : [];
@@ -213,10 +216,10 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
       <h1>{product.name}</h1>
       <ProductShare key={`${product.slug}:${variant?.sku ?? ""}`} slug={product.slug} gear={gear} sku={variant?.sku} locale={locale} />
       {others.map(({ key, values }) => <fieldset className="finishes" key={key} data-many={values.length > 6 || undefined}>
-        <legend>{choiceName(key, values, locale)}: <b>{variant?.options[key]}</b></legend>
+        <legend>{choiceName(key, values, locale)}: <b>{variant && optionLabel(key, variant.options[key] ?? "")}</b></legend>
         {values.length > 1 && values.map((value) => {
-          const { note, input } = option(key, value);
-          return <label key={value} title={key === "finish" ? finishName(value, locale) : value}>{input}{key === "finish" && <Swatch slug={product.slug} finish={value} />}<span>{key === "finish" ? finishName(value, locale) : value}{note}</span></label>;
+          const { note, label, input } = option(key, value);
+          return <label key={value} title={label}>{input}{key === "finish" && <Swatch slug={product.slug} finish={value} />}<span>{label}{note}</span></label>;
         })}
       </fieldset>)}
       {finish && shown && shown !== finish && <p className="photo-note">{vi ? `Ảnh đang hiện màu ${finishName(shown, locale)}. Chưa có ảnh màu ${finishName(finish, locale)}.` : `The photo shows ${shown}. There is no photo of ${finish} yet.`}</p>}

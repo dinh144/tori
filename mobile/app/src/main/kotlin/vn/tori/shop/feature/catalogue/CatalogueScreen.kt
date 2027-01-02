@@ -217,7 +217,10 @@ private fun BikeTile(bike: BikeCard, gear: Boolean, store: Store?, onClick: () -
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Small(bike.categoryName)
             Text(bike.name, style = MaterialTheme.typography.titleMedium)
-            Text(priceText(bike.fromPriceVnd, bike.fromPriceUsdMinor, bike.priceConverted), style = MaterialTheme.typography.labelLarge)
+            Text(
+                priceText(bike.fromPriceVnd, bike.fromPriceUsdMinor, bike.priceConverted, fallbackToVnd = true),
+                style = MaterialTheme.typography.labelLarge,
+            )
             if (!bike.sizes.isNullOrEmpty()) Small(sizeRange(bike.sizes, vi))
             val stock = if (bike.available > 0) stringResource(if (gear) R.string.stock_items else R.string.stock_bikes, bike.available) else stringResource(R.string.out_of_stock)
             Small(if (store == null) stock else stringResource(R.string.stock_at, stock, store.name(vi)))

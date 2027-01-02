@@ -352,6 +352,34 @@ test("multi-item order slip prints cleanly in dark mode with page-1 notice, hidd
   expect(badResponses).toEqual([]);
 });
 
+test("a booked pickup prints with its heading and a refused order has no slip", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
+  await page.route("**/api/orders/*/warranty", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/orders/*/first-service", (route) => route.fulfill({ json: [] }));
+  let allowed = false;
+  await page.route(`**/api/orders/${sampleOrder.id}`, (route) => allowed
+    ? route.fulfill({ json: {
+      ...sampleOrder, appointment: { state: "booked", starts_at: "2027-01-04T02:00:00Z" },
+    } })
+    : route.fulfill({ status: 404, json: { detail: "Order unavailable" } }));
+
+  const print = page.getByRole("button", { name: "In phiếu đơn hàng" });
+  await page.goto(`/orders/${sampleOrder.id}`);
+  await expect(page.getByRole("alert")).toContainText("Không thể mở đơn hàng.");
+  await expect(print).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Nhận tại cửa hàng" })).toHaveCount(0);
+
+  allowed = true;
+  await page.reload();
+  await expect(print).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  const pickup = page.locator(".order-pickup");
+  await expect(pickup.getByRole("heading", { name: "Nhận tại cửa hàng" })).toBeVisible();
+  await expect(pickup.getByText(/Đã đặt lịch · 09:00/)).toBeVisible();
+  await expect(pickup).toHaveCSS("break-inside", "avoid");
+});
+
 test("official product video only loads after click and respects reduced motion", async ({ page }) => {
   const { errors, badResponses } = trackErrors(page);
   const videoRequests: string[] = [];

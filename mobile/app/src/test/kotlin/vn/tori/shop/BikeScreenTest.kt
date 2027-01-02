@@ -1,6 +1,7 @@
 package vn.tori.shop
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -35,9 +36,11 @@ class BikeScreenTest {
 
     private val chosen = mutableListOf<Pair<String, String>>()
     private val done = mutableListOf<String>()
+    private lateinit var assistantLabel: String
 
     private fun show(state: BikeState = bikeState(), cart: CartState = CartState()) = rule.setContent {
         ToriTheme {
+            assistantLabel = LocalContext.current.getString(R.string.assistant_open)
             BikeScreen(
                 state,
                 onBack = { done += "back" },
@@ -50,6 +53,7 @@ class BikeScreenTest {
                 onOpenCart = { done += "cart" },
                 onTestRide = { done += "ride" },
                 onDeliveryArea = { done += "deliver to $it" },
+                onAssistant = { done += "assistant" },
             )
         }
     }
@@ -119,6 +123,18 @@ class BikeScreenTest {
         rule.onNodeWithText("Add to cart").performScrollTo().performClick()
         rule.onNodeWithText("Book a free test ride").performScrollTo().performClick()
         assertEquals(listOf("back", "add SC3-Green-S", "ride"), done)
+    }
+
+    @Test
+    @Config(qualifiers = "+vi-night")
+    fun `the ride and assistant buttons have separate touch targets`() {
+        show()
+        val ride = rule.onNodeWithText("Đặt lịch thử xe miễn phí").performScrollTo().assertIsDisplayed()
+        val assistant = rule.onNodeWithContentDescription(assistantLabel).assertIsDisplayed()
+        assertTrue(assistant.getUnclippedBoundsInRoot().bottom <= ride.getUnclippedBoundsInRoot().top)
+        ride.performClick()
+        assistant.performClick()
+        assertEquals(listOf("ride", "assistant"), done)
     }
 
     @Test

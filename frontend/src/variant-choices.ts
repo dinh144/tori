@@ -7,6 +7,13 @@ export const sizeLetters = ["XXS", "2XS", "XS", "S", "S/M", "M", "ML", "M/L", "L
 // Makers write one size in two ways; the shop shows one name for both.
 const sameSize: Record<string, string> = { XXS: "2XS", ML: "M/L", XXL: "2XL", XXXL: "3XL" };
 
+const finishNamesVi = new Map([["Green", "Xanh lá"], ["Purple", "Tím"]]);
+
+/** The name to show for a finish. Selection still uses its original value. */
+export function finishName(value: string, locale: Locale) {
+  return locale === "vi" ? finishNamesVi.get(value) ?? value : value;
+}
+
 /** Smallest first; sizes without a known order keep the shop's. */
 export function sortSizes(sizes: string[]) {
   const names = ["Low", "Small", "Mid", "Medium", "High", "Large"];

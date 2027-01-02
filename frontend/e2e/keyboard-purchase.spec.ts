@@ -77,8 +77,11 @@ for (const colorScheme of ["light", "dark"] as const) test(`a bike is bought wit
   await expect(page).toHaveURL(/\/bikes\/trek-marlin-6-gen-3/);
   await expect(main).toBeFocused();
   const colours = main.locator('input[name="product-finish"]');
+  const purple = colours.and(main.getByRole("radio", { name: "Tím", exact: true }));
+  await expect(purple).toHaveValue("Purple");
+  await expect(colours.and(main.getByRole("radio", { name: "Xanh lá", exact: true }))).toHaveValue("Green");
   await tabTo(page, colours.and(page.locator(":checked")));
-  await arrowTo(page, () => colours.and(page.locator('[value="Purple"]')).isChecked());
+  await arrowTo(page, () => purple.isChecked());
   await seen(page);
   const sizes = main.locator('input[name="product-size"]');
   await tabTo(page, sizes.and(page.locator(":checked")));
