@@ -350,7 +350,7 @@ test("a large quote waits until an administrator approves or refuses it", async 
   await page.goto("/admin/trade-ins");
   await page.getByLabel("Credit (VND)").fill("21000000");
   await page.getByLabel("Note to the customer").fill("Carbon");
-  await page.getByRole("button", { name: "Send quote" }).click();
+  await page.getByRole("button", { name: "Submit for approval" }).click();
   await expect(page.getByText("Sent to an administrator. The customer sees nothing yet.")).toBeVisible();
   await expect(page.getByText("Waiting for an administrator: ₫21,000,000 · Carbon")).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);

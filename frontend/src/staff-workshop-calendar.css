@@ -1,0 +1,22 @@
+.workshop-day { display: grid; gap: var(--space-16); min-width: 0; }
+.workshop-day > :is(h2, p, details, form) { margin: 0; }
+.workshop-day > h2 { font-size: 1.375rem; }
+.workshop-times, .workshop-times ul { margin: 0; padding: 0; list-style: none; }
+.workshop-times { padding: 0 var(--space-16); border-radius: var(--radius); background: var(--panel); }
+.workshop-times > li { display: grid; gap: var(--space-4); padding-block: var(--space-16); }
+.workshop-times > li + li { border-top: 1px solid var(--line); }
+.workshop-times > li > time { font: 700 1.125rem/1.5 "Manrope Variable", sans-serif; font-variant-numeric: tabular-nums; }
+.workshop-times small { display: block; color: var(--muted); font: 400 .875rem/1.5 "Be Vietnam Pro", sans-serif; }
+.workshop-times ul > li { display: grid; gap: var(--space-4); padding-block: var(--space-12); overflow-wrap: anywhere; }
+.workshop-times ul > li + li { border-top: 1px solid var(--line); }
+.workshop-times :is(h3, p) { margin: 0; }
+.workshop-times h3 { font-size: 1rem; }
+.workshop-times p { color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.workshop-times ul a { display: inline-flex; align-items: center; justify-self: start; min-height: 2.75rem; }
+@media (width >= 64em) {
+  .workshop-day > h2 { font-size: 1.5rem; }
+  .workshop-times { padding-inline: var(--space-24); }
+  .workshop-times > li { grid-template-columns: 6rem minmax(0, 1fr); gap: var(--space-24); padding-block: var(--space-8); }
+  .workshop-times > li > time { padding-block: var(--space-12); }
+  .workshop-times ul > li { grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr) minmax(0, 1fr) 7rem; align-items: center; gap: var(--space-16); min-height: 48px; padding-block: var(--space-4); }
+}

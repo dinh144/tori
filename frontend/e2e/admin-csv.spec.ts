@@ -13,6 +13,7 @@ for (const locale of ["vi", "en"] as const) {
     expect(login.ok(), await login.text()).toBe(true);
     await page.goto("/admin/csv");
     await expect(page.getByRole("heading", { name: vi ? "Dữ liệu CSV" : "CSV data" })).toBeVisible();
+    await page.getByLabel(vi ? "Dữ liệu cần xuất" : "Data to export").selectOption("stock");
     const link = page.getByRole("link", { name: vi ? "Tải CSV: Tồn kho" : "Download CSV: Stock" });
     async function exported() {
       const download = page.waitForEvent("download");
