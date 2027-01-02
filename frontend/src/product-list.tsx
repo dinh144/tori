@@ -102,7 +102,6 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   children?: ReactNode;
 }) {
   const copy = text[locale];
-  useEffect(() => { void loadSlider().catch(() => {}); }, []);
   const [address, setAddress] = useSearchParams();
   const [params, showParams] = useOptimistic(address);
   const group = groups.find(({ key }) => key === params.get(groupBy))?.key;
@@ -385,7 +384,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       </div>
       <div className="list-filters-phone">
         <Sheet>
-          <SheetTrigger render={<Button variant="outline" />}>{copy.filters}{active.length > 0 && ` (${active.length})`}</SheetTrigger>
+          <SheetTrigger render={<Button variant="outline" onPointerDown={() => void loadSlider().catch(() => {})} />}>{copy.filters}{active.length > 0 && ` (${active.length})`}</SheetTrigger>
           <SheetContent side="bottom" className="catalogue-filter-sheet">
             <SheetHeader><SheetTitle>{copy.filters}</SheetTitle></SheetHeader>
             <div className="toolbar" role="group" aria-label={copy.kind}>
