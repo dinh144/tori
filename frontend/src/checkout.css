@@ -22,7 +22,7 @@
 .checkout-step-panel .checkout-fields > button { min-height: 3rem; }
 .checkout-step-panel .checkout-fields :is(input, select) { max-width: 100%; }
 .checkout-basket { align-self: start; font-variant-numeric: tabular-nums; }
-.checkout-basket summary { cursor: pointer; min-height: 3rem; align-content: center; }
+.checkout-basket summary { flex-wrap: wrap; cursor: pointer; min-height: 3rem; align-content: center; }
 .checkout-basket summary > strong { display: block; margin-inline-start: 1rem; }
 .checkout-basket-wide { display: none; }
 .checkout-basket ul, .checkout-contact-errors ul {

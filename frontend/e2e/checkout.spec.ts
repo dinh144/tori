@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { build, preview, type InlineConfig } from "vite";
 import { painted } from "./painted";
 import { watchCues } from "./sound";
+import { setLanguage } from "./preferences";
 
 /** The shop built with `config`, as customers get it. A development server compiles the page while the test's time runs. */
 const builtTest = (name: string, config: InlineConfig) => test.extend<object, { outDir: string }>({
@@ -153,7 +154,8 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   await place.click();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
   await expect(page.getByText(firstOrder.slice(0, 8).toUpperCase(), { exact: true })).toBeVisible();
-  await expect(page.getByRole("main")).not.toContainText(firstOrder);
+  // The order lookup of a guest takes only the whole ID.
+  await expect(page.getByText(firstOrder, { exact: true })).toBeVisible();
   await expect(page).toHaveURL(`/orders/${firstOrder}/result`);
   await expect.poll(cues).toBe(1);
   await page.reload();
@@ -174,7 +176,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
     expect((await stranger.request.post(new URL("/api/bookings/assessment-session", url).href, { headers: { Origin: new URL(url).origin } })).status()).toBe(204);
     expect((await stranger.request.get(orderURL)).status()).toBe(404);
     await stranger.goto(url);
-    await expect(stranger.getByText("Chưa kiểm tra được kết quả")).toBeVisible();
+    await expect(stranger.getByRole("heading", { name: "Không thể mở đơn hàng." })).toBeVisible();
     await expect(stranger.getByText(firstOrder)).toHaveCount(0);
   } finally {
     await stranger.close();
@@ -196,7 +198,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   expect(secondOrder).not.toBe(firstOrder);
   await expect(page).toHaveURL(`/orders/${secondOrder}/result`);
   await expect(page.getByText(secondOrder.slice(0, 8).toUpperCase(), { exact: true })).toBeVisible();
-  await expect(page.getByRole("main")).not.toContainText(secondOrder);
+  await expect(page.getByText(secondOrder, { exact: true })).toBeVisible();
   expect((await page.request.get(`/api/orders/${firstOrder}`)).status()).toBe(200);
 });
 
@@ -353,7 +355,7 @@ stripeTest("confirms through Stripe Elements, including decline and authenticati
   await page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "text/javascript", body: stripeScript }));
   await reviewPickup(page);
   const orderPath = await placePositiveOrder(page);
-  if (!isMobile) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  if (!isMobile) await setLanguage(page, "en");
   await page.getByRole("button", { name: isMobile ? "Mở phiên thanh toán" : "Open payment session" }).click();
   const frame = page.locator('iframe[title="Test Stripe payment element"]');
   await expect(frame).toHaveAttribute("data-theme", isMobile ? "night" : "stripe");
@@ -566,7 +568,7 @@ stripeTest("says before a card payment what happens to a parcel nobody takes, an
   await page.getByRole("textbox", { name: "Số nhà, tên đường" }).fill("12 Lê Lợi");
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
   await expect(page.getByText(notes.vi)).toBeVisible();
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await setLanguage(page, "en");
   await expect(page.getByText(notes.en)).toBeVisible();
 });
 
