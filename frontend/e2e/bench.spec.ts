@@ -2,9 +2,216 @@ import { expect, test } from "@playwright/test";
 import { painted } from "./painted";
 test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
+const benchPath = "**/api/bench/trek-fx-2-gen-4";
+const blackRack = "TORI-JETT-ALLOY-REAR-RACK-1";
+const silverRack = "TORI-JETT-ALLOY-REAR-RACK-2";
+const rack = {
+  slug: "jett-alloy-rear-rack",
+  sku: blackRack,
+  name: "Jett Alloy Rear Rack",
+  finish: "Black",
+  price_vnd: 499_000,
+  poster_path: null,
+  place: "rack",
+  visible: true,
+  fit: { result: "fits_by_specification", reason: "specifications_match", host_spec: null, attachment_spec: null },
+};
+
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(colorScheme, () => {
     test.use({ colorScheme });
+
+    test("updates the shop summary, riding tip and rounded price with the selection", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.route(`${benchPath}?*`, (route) => route.fulfill({ json: [rack] }));
+      await page.route("**/api/bikes?*", (route) => route.fulfill({
+        json: [{
+          slug: "trek-fx-2-gen-4", name: "Trek FX 2 Gen 4", from_price_vnd: 19_900_000,
+          usd_rate: { source: "Test", effective_on: "2026-12-25", vnd_per_usd: "26000" },
+        }],
+      }));
+      await page.route(`${benchPath}/explanation`, async (route) => {
+        const body = route.request().postDataJSON() as { items: unknown[]; locale: "vi" | "en" };
+        const hasItems = body.items.length > 0;
+        if (hasItems) expect(body.items).toEqual([{ slug: rack.slug, sku: blackRack }]);
+        const vi = body.locale === "vi";
+        const price = hasItems ? "20,399,000" : "19,900,000";
+        const weight = hasItems ? "12.49" : "11.81";
+        await route.fulfill({
+          json: {
+            text: vi
+              ? `Tổng giá bộ xe là ${price.replaceAll(",", ".")} ₫. Tổng cân nặng khoảng ${weight.replace(".", ",")} kg.`
+              : `Total build price is ${price} VND. Total weight is about ${weight} kg.`,
+            tip: hasItems
+              ? (vi
+                ? "Baga sau tiện để chở túi đồ khi đạp xe đi làm."
+                : "A rear rack is useful for carrying a bag on the ride to work.")
+              : null,
+            source: hasItems ? "model" : "fallback",
+            answered: hasItems,
+            summary: {
+              bike_slug: "trek-fx-2-gen-4",
+              bike_name: "Trek FX 2 Gen 4",
+              bike_price_vnd: 19_900_000,
+              bike_price_varies: false,
+              bike_weight_grams: 11_810,
+              bike_weight_note: null,
+              total_price_vnd: hasItems ? 20_399_000 : 19_900_000,
+              total_weight_grams: hasItems ? 12_490 : 11_810,
+              known_weight_grams: null,
+              weight_approximate: true,
+              missing_price_items: [],
+              missing_weight_items: [],
+              fit_status: hasItems ? "check_at_store" : "no_items",
+              items: hasItems ? [{
+                slug: rack.slug, name: rack.name, price_vnd: rack.price_vnd, weight_grams: 680,
+                in_stock: true, weight_note: null, fit: rack.fit,
+              }] : [],
+            },
+          },
+        });
+      });
+      await page.goto("/bench");
+      const rackButton = page.getByRole("button", { name: /^Jett Alloy Rear Rack/ });
+      const explain = page.getByTestId("bench-explain-button");
+      const explanation = page.getByTestId("bench-explanation");
+      const prose = explanation.locator(":scope > p").first();
+      const facts = explanation.locator("dd");
+      const tip = page.getByTestId("bench-explanation-tip");
+      const total = page.getByTestId("bench-total");
+
+      await rackButton.press("Enter");
+      await explain.press("Enter");
+      await expect(explanation).toContainText("Tóm tắt từ dữ liệu cửa hàng");
+      await expect(prose).toContainText("20.399.000 ₫");
+      await expect(prose).toContainText("12,49 kg");
+      await expect(tip).toContainText("Gợi ý từ cửa hàng");
+      await expect(tip).toContainText("Baga sau tiện để chở túi đồ");
+
+      await page.locator(".site-header select").selectOption("en");
+      await expect(rackButton).toHaveAttribute("aria-pressed", "true");
+      await explain.press("Enter");
+      await expect(explanation).toContainText("Summary from shop records");
+      await expect(prose).toContainText("20,399,000 VND");
+      await expect(prose).toContainText("12.49 kg");
+      await expect(total).toHaveText("$784.57");
+      await expect(facts.nth(0)).toHaveText("$784.57");
+      await expect(facts.nth(1)).toContainText("12.49 kg");
+      await expect(tip).toContainText("Shop riding tip");
+      await expect(tip).toContainText("A rear rack is useful");
+
+      await rackButton.press("Enter");
+      await explain.press("Enter");
+      await expect(prose).toContainText("19,900,000 VND");
+      await expect(prose).toContainText("11.81 kg");
+      await expect(total).toHaveText("$765.38");
+      await expect(facts.nth(0)).toHaveText("$765.38");
+      await expect(facts.nth(1)).toContainText("11.81 kg");
+      await expect(tip).toHaveCount(0);
+      let releaseBikes = () => {};
+      const pendingBikes = new Promise<void>((resolve) => { releaseBikes = resolve; });
+      let holdBikes = true;
+      await page.route("**/api/bikes?*", async (route) => {
+        if (holdBikes) {
+          holdBikes = false;
+          await pendingBikes;
+        }
+        return route.fulfill({ status: 503 });
+      });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      try {
+        await expect(total).toHaveText("Loading…");
+      } finally {
+        releaseBikes();
+      }
+      await expect(total).toHaveText("Unknown");
+      await page.locator(".site-header select").selectOption("vi");
+      await rackButton.press("Enter");
+      await explain.press("Enter");
+      await expect(prose).toContainText("20.399.000 ₫");
+      await expect(total).toHaveText("Chưa biết");
+      await page.locator(".site-header select").selectOption("en");
+      await expect(total).toHaveText("Unknown");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    });
+
+    test("requires a refresh and reselection when a language change shows a replacement SKU", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      let soldOut = false;
+      const submitted: string[] = [];
+      await page.route(`${benchPath}?*`, (route) => route.fulfill({
+        json: [soldOut ? { ...rack, sku: silverRack, finish: "Silver" } : rack],
+      }));
+      await page.route(`${benchPath}/explanation`, (route) => {
+        const { items } = route.request().postDataJSON() as { items: { sku: string }[] };
+        submitted.push(...items.map(({ sku }) => sku));
+        soldOut = true;
+        return route.fulfill({ status: 409 });
+      });
+      await page.goto("/bench");
+      const rackButton = page.getByRole("button", { name: /^Jett Alloy Rear Rack · Black/ });
+      const explain = page.getByTestId("bench-explain-button");
+      await rackButton.press("Enter");
+      await explain.press("Enter");
+      await expect(explain).toHaveText("Tải lại bàn lắp ráp");
+      await expect(page.getByRole("alert").filter({ hasText: "không còn khả dụng" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Vào giỏ" })).toBeDisabled();
+
+      await page.locator(".site-header select").selectOption("en");
+      const silver = page.getByRole("button", { name: /^Jett Alloy Rear Rack · Silver/ });
+      const buy = page.getByRole("button", { name: "Add to cart", exact: true });
+      await expect(silver).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByRole("alert").filter({ hasText: "no longer available" })).toBeVisible();
+      await expect(buy).toBeDisabled();
+
+      await explain.press("Enter");
+      await expect(explain).toHaveText("Explain this build");
+      await expect(silver).toHaveAttribute("aria-pressed", "false");
+      await expect(buy).toBeDisabled();
+      expect(submitted).toEqual([blackRack]);
+      await silver.press("Enter");
+      await expect(buy).toBeEnabled();
+      await explain.press("Enter");
+      await expect(explain).toHaveText("Refresh Ride Bench");
+      expect(submitted).toEqual([blackRack, silverRack]);
+    });
+
+    test("announces a failed refresh only after it fails and allows retry", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      let loads = 0;
+      let release = () => {};
+      const pending = new Promise<void>((resolve) => { release = resolve; });
+      await page.route(`${benchPath}?*`, async (route) => {
+        if (++loads === 2) {
+          await pending;
+          return route.fulfill({ status: 503 });
+        }
+        return route.fulfill({ json: [rack] });
+      });
+      await page.route(`${benchPath}/explanation`, (route) => route.fulfill({ status: 409 }));
+      await page.goto("/bench");
+      const rackButton = page.getByRole("button", { name: /^Jett Alloy Rear Rack/ });
+      const explain = page.getByTestId("bench-explain-button");
+      const loadError = page.getByRole("alert").filter({ hasText: "Chưa tải được phụ kiện" });
+      await rackButton.press("Enter");
+      await explain.press("Enter");
+      await expect(explain).toHaveText("Tải lại bàn lắp ráp");
+      await explain.press("Enter");
+      try {
+        await expect(loadError).toHaveCount(0);
+        await expect(explain).toHaveAttribute("aria-busy", "true");
+        await expect(explain).toBeDisabled();
+      } finally {
+        release();
+      }
+      await expect(loadError).toBeVisible();
+      await expect(explain).toBeEnabled();
+
+      await explain.press("Enter");
+      await expect(explain).toHaveText("Giải thích xe vừa ráp");
+      await expect(loadError).toHaveCount(0);
+      await expect(rackButton).toHaveAttribute("aria-pressed", "false");
+    });
 
     test("checks catalogue items against the chosen bike and adds them to the cart", async ({ page, isMobile }) => {
       await page.goto("/bench");

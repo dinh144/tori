@@ -1,4 +1,4 @@
-import type { BenchItem } from "./bench-data";
+import type { BenchItem, BuildExplanation } from "./bench-data";
 import { ask } from "./early";
 export type Locale = "vi" | "en";
 export type Currency = "VND" | "USD";
@@ -150,6 +150,18 @@ export const getBikes = (locale: Locale, signal: AbortSignal, filters?: Record<s
 
 export const getBench = (bike: string, locale: Locale, signal: AbortSignal) =>
   request<BenchItem[]>("/bench/" + encodeURIComponent(bike), locale, signal);
+
+export async function explainBench(bike: string, items: Pick<BenchItem, "slug" | "sku">[], locale: Locale, signal?: AbortSignal): Promise<BuildExplanation> {
+  const response = await fetch(`/api/bench/${encodeURIComponent(bike)}/explanation`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ items, locale }),
+    signal,
+  });
+  if (!response.ok) throw new Response(null, { status: response.status });
+  return response.json() as Promise<BuildExplanation>;
+}
 
 export const getBikeCategories = (locale: Locale, signal: AbortSignal) =>
   request<{ code: string; name: string }[]>("/catalogue/categories", locale, signal, { kind: "bike" });
