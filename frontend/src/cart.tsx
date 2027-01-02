@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { ShoppingBag } from "lucide-react";
+import { playShopSound } from "./shop-sound";
 import { changeCartLine, formatPrice, getCart, getProducts, priceText, removeCartService, shopRequest, ShopApiError } from "./api";
 import type { Cart, CartLine, Currency, Locale, ProductCard } from "./api";
 import type { CartBike, Misfit } from "./cart-fit";
@@ -172,15 +173,20 @@ export function AddToCart({ sku, locale, loose = false, label, name }: { sku: st
   async function add() {
     setResult(undefined);
     let present = 0;
+    let changed = false;
     const added = await run(async (cart) => {
       present = 0;
       for (const one of skus) {
         const quantity = cart.lines.find((line) => line.sku === one)?.quantity ?? 0;
-        if (typeof sku === "string" || !quantity) cart = await changeCartLine(cart.checkout_id, cart.revision, one, quantity + 1);
+        if (typeof sku === "string" || !quantity) {
+          cart = await changeCartLine(cart.checkout_id, cart.revision, one, quantity + 1);
+          changed = true;
+        }
         present++;
       }
       return cart;
     });
+    if (added && changed) playShopSound("cart");
     setResult(added ? "added" : present || "failed");
   }
 

@@ -31,6 +31,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { NoticeBell } from "./notice-bell";
+import { SoundToggle } from "./sound-toggle";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Switch } from "./components/ui/switch";
 // The styles of the lazy pages stay here: tokens.css must come after them.
@@ -241,6 +242,7 @@ function App() {
           <NavLink to="/account">{locale === "vi" ? "Tài khoản" : "Account"}</NavLink>
           <SearchBar locale={locale} />
           <NoticeBell locale={locale} />
+          <SoundToggle locale={locale} />
           <CartTray locale={locale} currency={currency} />
           <PhoneMenu locale={locale} />
         </div>

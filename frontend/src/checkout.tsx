@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { playShopSound } from "./shop-sound";
 import { formatPrice, getCart, rewardNumber, ShopApiError, shopRequest } from "./api";
 import type { Cart, CartLine, Currency, Locale } from "./api";
 import { CashChoice, cashErrorKey, cashReason, type PayMethod } from "./cash-choice";
@@ -543,6 +544,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     setSubmitted(body);
     try {
       const placed = await shopRequest<PayResult>("/orders", "POST", body, { "Idempotency-Key": requestKey.current });
+      if (placed.state === "kept" || placed.state === "pending") playShopSound("order");
       const next = placed.state === "pending" && quote.total_minor > 0 && !quote.payment_method ? `/checkout?payment=${placed.order_id}` : `/orders/${placed.order_id}/result`;
       clearDraft();
       void navigate(next, { replace: true });
